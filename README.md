@@ -2,9 +2,9 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
-[v0.5 开发实测与连续帧工具](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
+[v0.5 第二轮画质与测速](BENCHMARK-v0.5-dev2.md) · [首轮实测与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 在最细层使用 9 点搜索，保留 v0.4.0 的默认权重。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版采用 9 点精细搜索，用另一帧的光流估计采样起点，再沿源帧光流修正两次。默认权重保持不变。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -82,7 +82,7 @@ python -m unittest discover -s tests -v
 
 GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
-已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-grid9`。v0.4.0 使用 `d3d11-block-v4`。旧版 GPU 检查点需在原版本续训，包括开发版 a4d4692 的 `d3d11-block-v3`。升级后训练请另建目录。CPU 检查点不受影响。
+已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-cross`。旧版 GPU 检查点需在对应版本续训。首轮 `d3d11-block-v5-grid9` 使用提交 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
 
 ### 复现 GPU 默认权重（在 v0.4.0 标签下执行）
 
@@ -168,7 +168,7 @@ python -m frayxel evaluate data/demo/val --model runs/demo/model.json --csv runs
 ## 算法
 
 1. CPU 调用 OpenCV DIS Fast。D3D11 在 [midpoint.hlsl](frayxel/midpoint.hlsl) 中实现分层块匹配，在最多六级亮度金字塔上从粗到细搜索，每个 4×4 块保存一对正反向运动矢量。两种光流实现会得到不同的位移。
-2. 在目标时间反向查找两个源像素，做两次位置迭代，计算颜色差、双向一致性、重投影误差、位移及越界情况。
+2. 在目标时间反向查找两个源像素。CPU 用源帧光流估计初值并修正一次，GPU 用另一帧光流估计初值并按源帧光流修正两次。随后计算颜色差、双向一致性、重投影误差、位移及越界情况。
 3. 两个方向共享同一个 8 → 12 → 1 的微型网络，共 121 个可训练参数。每一侧的分数和原图平均候选的固定分数共同经过 softmax，越界的源像素被屏蔽。
 4. 用三组权重混合两个运动补偿结果和原图均值。损失为 Charbonnier，优化器为 Adam。CPU 推理按 64 行分块，GPU 计算着色器按 8×8 线程组调度。
 
