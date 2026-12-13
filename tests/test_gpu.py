@@ -8,6 +8,7 @@ import unittest
 import numpy as np
 
 from frayxel.data import make_dataset, synthetic
+from frayxel.__main__ import edge_error
 from frayxel.gpu import D3D11
 from frayxel.model import load_model, predict
 from frayxel.train import train
@@ -39,6 +40,26 @@ class GpuTests(unittest.TestCase):
             self.assertFalse(np.array_equal(result, flow))
             with self.assertRaises(ValueError):
                 self.gpu.samples(left, right, [width * height])
+
+    def test_moving_posts(self):
+        # Render three instants independently. A foreground post occludes a
+        # different part of the same textured background at each instant.
+        y, x = np.indices((144, 256))
+        wall = np.stack((25 + (x*3 + y//5) % 112, 64 + (x//10 + y//12) % 2 * 80,
+                         60 + (x*2 + y) % 90), axis=2).astype(np.uint8)
+        for color in [(16, 13, 10), (252, 249, 246)]:
+            for shift in (4, 6):
+                with self.subTest(color=color, shift=shift):
+                    frames = []
+                    for step in (-1, 0, 1):
+                        frame = wall.copy()
+                        frame[(x - step * shift) % 50 < 12] = color
+                        frames.append(frame)
+                    a, target, b = frames
+                    mid = self.gpu.interpolate(a, b)
+                    np.testing.assert_allclose(self.gpu.interpolate(b, a), mid, atol=1)
+                    blend = np.rint((a.astype(np.float32) + b) * .5).astype(np.uint8)
+                    self.assertLess(edge_error(target, mid)[0], edge_error(target, blend)[0])
 
     def test_stationary_crosshair(self):
         rng = np.random.default_rng(42)

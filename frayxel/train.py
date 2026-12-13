@@ -77,7 +77,7 @@ def train(root, out, epochs, seed, resume, gpu=None):
     groups = {"model": params, "first": first, "second": second}
     start, step = 0, 0
     expected_hash = None
-    backend = "d3d11-block-v2" if gpu is not None else "dis"
+    backend = "d3d11-block-v3" if gpu is not None else "dis"
     if resume:
         with np.load(state_path, allow_pickle=False) as saved:
             metadata = json.loads(saved["metadata"].item())

@@ -119,6 +119,7 @@ struct Candidate {
     float4 f0;
     float4 f1;
     float3 rgb;
+    float2 opposite;
 };
 
 Candidate warp(float2 p, bool reverse) {
@@ -128,12 +129,32 @@ Candidate warp(float2 p, bool reverse) {
     float2 end = q + v;
     float2 back = motion(end, !reverse);
     Candidate c;
+    c.opposite = 2 * p - q;
     c.rgb = colorAt(q, reverse);
     c.f0 = float4(difference(c.rgb, colorAt(end, !reverse)),
                   min(length(v + back) / (1 + 0.1 * length(v)), 4),
                   min(length(q + v * 0.5 - p), 4), min(length(v) / 16, 4));
     c.f1 = float4(outside(end), 0, 0, outside(q));
     return c;
+}
+
+// At t=0.5 a constant-velocity trajectory has endpoints q and 2*p-q.
+// Each independent warp suggests one such trajectory. Only correct the
+// weaker side if the better pair also beats the original color agreement.
+float repairWeight(float error, float otherError, float disagreement) {
+    float margin = min(otherError, disagreement) - error;
+    return saturate(8 * margin) * saturate(1 - 3 * error);
+}
+
+void repairPair(inout Candidate a, inout Candidate b) {
+    float3 fromA = colorAt(a.opposite, true);
+    float3 fromB = colorAt(b.opposite, false);
+    float mismatch = difference(a.rgb, b.rgb);
+    // A clamped sample must never provide evidence for a replacement.
+    float errA = (a.f1.w > 0 || outside(a.opposite)) ? 1 : difference(a.rgb, fromA);
+    float errB = (b.f1.w > 0 || outside(b.opposite)) ? 1 : difference(b.rgb, fromB);
+    a.rgb = lerp(a.rgb, fromB, repairWeight(errB, errA, mismatch));
+    b.rgb = lerp(b.rgb, fromA, repairWeight(errA, errB, mismatch));
 }
 
 // Only protect fixed near-white strokes. Matching a single pixel would also
@@ -152,6 +173,7 @@ bool stableWhite(int2 p) {
 void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     a = warp(p, false);
     b = warp(p, true);
+    repairPair(a, b);
     float3 left = imageA[p].rgb;
     float3 right = imageB[p].rgb;
     raw = (left + right) * 0.5;
