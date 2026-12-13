@@ -2,9 +2,9 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
-[v0.5 第二轮画质与测速](BENCHMARK-v0.5-dev2.md) · [首轮实测与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
+[v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 的 GPU 版采用 9 点精细搜索，用另一帧的光流估计采样起点，再沿源帧光流修正两次。默认权重保持不变。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版在运动搜索时额外比较四个邻近区域的位移，按层使用 25、13 或 9 个采样点。中点反向查找和默认权重沿用第二轮。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -82,7 +82,7 @@ python -m unittest discover -s tests -v
 
 GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
-已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-cross`。旧版 GPU 检查点需在对应版本续训。首轮 `d3d11-block-v5-grid9` 使用提交 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
+已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-neighbors`。旧版 GPU 检查点需在对应版本续训。第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
 
 ### 复现 GPU 默认权重（在 v0.4.0 标签下执行）
 
@@ -176,9 +176,11 @@ v0.3 的 HLSL 用相邻四个块和中心块的分量中值约束粗层位移，
 
 这条规则可保护部分白色准星和文字，也可能误判雪地、高光等区域，无法覆盖全部彩色或透明 HUD。网络只能为候选像素分配权重。光流丢失的细线、两端都不可见的区域、快速遮挡和半透明粒子仍可能出现重影或局部拉伸。
 
-### v0.5 开发版的精细搜索
+### v0.5 开发版的运动搜索
 
-最细层在横纵各 −3、0、3 像素的交点采样，共 9 个位置。上一版在同一范围交错采样 13 个位置。粗层保留 25 点，搜索半径和网络结构不变。重新构建可将新着色器复制到独立程序目录。
+当运动边界两侧速度不同时，上一级光流的插值可能两边都对不上。除最粗层和 9 点精细层外，第三轮额外从上一级四个对角区域取样，将各自位移放大两倍，与原来的局部搜索结果一起比较。
+
+长边超过 400 像素且有上一级光流时，最细层在横纵各 −3、0、3 像素的交点采样，共 9 个位置。其余层按当前层尺寸选择匹配方式，长边超过 400 像素用 13 点交错采样，否则用 25 点。重新构建可同步独立程序目录的着色器。
 
 ### v0.4 的遮挡边缘修正（历史版本）
 
