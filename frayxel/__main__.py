@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from time import perf_counter
 
+import cv2
 import numpy as np
 
 from .core import interpolate
@@ -27,17 +28,29 @@ def psnr(mse):
     return 10 * math.log10(255 ** 2 / mse) if mse else math.inf
 
 
+def edge_error(target, result):
+    """Sum absolute RGB error and count channels within 2 px of reference edges."""
+    gray = cv2.cvtColor(target, cv2.COLOR_RGB2GRAY)
+    edges = cv2.Canny(gray, 60, 140)
+    mask = cv2.dilate(edges, np.ones((5, 5), np.uint8))
+    pixels = cv2.countNonZero(mask)
+    error = cv2.absdiff(target, result)
+    return int(error[mask != 0].sum()), 3 * pixels
+
+
 def evaluate(root, model, output, gpu=None):
     csv_text = io.StringIO()
     writer = csv.writer(csv_text)
     methods = ("blend", "flow", "frayxel")
     headers = ["sample", "blend_db", "flow_db", "frayxel_db"]
     headers += ["wall_ms", "gpu_flow_ms", "gpu_fusion_ms"] if gpu else ["frayxel_cpu_ms"]
+    headers += ["edge_pixels", "frayxel_edge_mae"]
     writer.writerow(headers)
     generate = gpu.interpolate if gpu else interpolate
     gpu_times = []
     errors = np.zeros(3, dtype=np.float64)
     count = 0
+    edge_sum = edge_count = 0
     timings = []
     for name, a, target, b in triplets(root):
         blend = np.rint((a.astype(np.float32) + b) * .5).astype(np.uint8)
@@ -58,9 +71,15 @@ def evaluate(root, model, output, gpu=None):
                 row.extend(f"{value:.4f}" for value in times)
             else:
                 row.extend(["", ""])
+        absolute, channels = edge_error(target, result)
+        edge_sum += absolute
+        edge_count += channels
+        row.extend([channels // 3, f"{absolute / channels:.4f}" if channels else ""])
         writer.writerow(row)
     for method, error in zip(methods, errors):
         print(f"{method}: {psnr(error / count):.3f} dB")
+    if edge_count:
+        print(f"frayxel edge MAE={edge_sum / edge_count:.4f} pixels={edge_count // 3}")
     print(f"pairs={len(timings)} wall median={np.median(timings):.2f} ms "
           f"p95={np.percentile(timings, 95):.2f} ms")
     if gpu_times:

@@ -5,12 +5,24 @@ from pathlib import Path
 import numpy as np
 
 from frayxel import interpolate, load_model
+from frayxel.__main__ import edge_error
 from frayxel.data import make_dataset, synthetic
 from frayxel.model import gradients, initialize
 from frayxel.train import train
 
 
 class ReferenceTests(unittest.TestCase):
+    def test_edge_error_uses_only_reference_edges(self):
+        target = np.zeros((32, 32, 3), np.uint8)
+        result = target.copy()
+        result[:, :4] = 255
+        self.assertEqual(edge_error(target, result), (0, 0))
+        target[:, 16:] = 255
+        result[:, 16:] = 255
+        result[:, 16, 0] = 0
+        # Only one channel at the actual edge differs inside the 5-pixel band.
+        self.assertEqual(edge_error(target, result), (32 * 255, 32 * 5 * 3))
+
     def test_rgb_and_symmetry(self):
         a, _, b = synthetic(12)
         static = interpolate(a, a)
