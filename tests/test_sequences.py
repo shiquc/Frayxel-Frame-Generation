@@ -8,7 +8,7 @@ import numpy as np
 
 from frayxel.data import make_dataset, write_rgb
 from frayxel.model import gradients, initialize, load_model
-from frayxel.sequences import compare, measure, prepare
+from frayxel.sequences import compare, contour_counts, contours, measure, prepare
 from frayxel.train import train
 
 
@@ -70,6 +70,9 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual((row["pairs"], row["transitions"]), ("4", "2"))
         self.assertEqual(float(row["temporal_mae"]), 0)
         self.assertFalse(row["moving_mae"])
+        self.assertEqual(row["reference_edges"], "0")
+        self.assertFalse(row["extra_edge_pct"])
+        self.assertFalse(row["missing_edge_pct"])
         write_rgb(self.out / "val/game1/first/00003/a.png", np.zeros((32, 32, 3), np.uint8))
         with self.assertRaisesRegex(ValueError, "Discontinuous"):
             run()
@@ -80,6 +83,18 @@ class SequenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "train split"):
                 train(folder, self.root / "model", 1, 42, False)
         train(self.out / "train", self.root / "model", 1, 42, False)
+
+    def test_edge_tolerance(self):
+        image = np.zeros((32, 32, 3), np.uint8)
+        image[:, 16:] = 255
+        reference = contours(image)
+        def shifted(x):
+            result = np.zeros_like(image)
+            result[:, 16+x:] = 255
+            return contour_counts(result, reference)
+        self.assertEqual(shifted(2), (0, 0, 32))
+        self.assertEqual(shifted(3), (32, 32, 32))
+        self.assertEqual(contour_counts(np.zeros_like(image), reference), (0, 32, 32))
 
     def test_signed_residual(self):
         a = np.zeros((32, 32, 3), np.uint8)

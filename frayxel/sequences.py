@@ -79,14 +79,27 @@ def prepare(manifest, output):
         staging.rename(output)
 
 
+def contours(image):
+    edges = cv2.Canny(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY), 60, 140)
+    return edges, cv2.dilate(edges, np.ones((5, 5), np.uint8))
+
+
+def contour_counts(result, reference):
+    """Unmatched output and reference edges outside a two-pixel square tolerance."""
+    edges, band = reference
+    predicted, covered = contours(result)
+    return (cv2.countNonZero(cv2.subtract(predicted, band)),
+            cv2.countNonZero(cv2.subtract(edges, covered)), cv2.countNonZero(edges))
+
+
 def measure(result, target, moving, previous):
     """Return additive totals. Temporal error compares adjacent signed residuals."""
-    residual = result.astype(np.int16) - target
-    err = np.abs(residual)
-    delta = np.abs(residual - previous) if previous is not None else None
-    values = [target.size, np.square(residual, dtype=np.int32).sum(dtype=np.int64),
-              err[moving].sum(), 3 * np.count_nonzero(moving),
-              delta.sum() if delta is not None else 0, delta.size if delta is not None else 0]
+    residual = cv2.subtract(result, target, dtype=cv2.CV_16S)
+    mask = moving.astype(np.uint8, copy=False)
+    values = [target.size, cv2.norm(result, target, cv2.NORM_L2SQR),
+              cv2.norm(result, target, cv2.NORM_L1, mask), 3 * cv2.countNonZero(mask),
+              cv2.norm(residual, previous, cv2.NORM_L1) if previous is not None else 0,
+              target.size if previous is not None else 0]
     return np.array(values, dtype=np.float64), residual
 
 
@@ -95,19 +108,23 @@ def compare(root, methods, output):
     root = Path(root)
     rows = io.StringIO()
     writer = csv.writer(rows)
-    writer.writerow(["shot", "mode", "pairs", "transitions", "psnr_db", "moving_mae", "temporal_mae"])
-    totals = {name: np.zeros(6) for name in methods}
+    writer.writerow(["shot", "mode", "pairs", "transitions", "psnr_db", "moving_mae", "temporal_mae",
+                     "extra_edge_pct", "missing_edge_pct", "reference_edges"])
+    totals = {name: np.zeros(9) for name in methods}
     count = transitions = 0
 
     def report(shot, sums, pairs, links):
-        for mode, (channels, squared, error, moved, change, linked) in sums.items():
+        for mode, values in sums.items():
+            channels, squared, error, moved, change, linked, extra, missed, edges = values
             db = 10 * math.log10(255 ** 2 * channels / squared) if squared else math.inf
             writer.writerow([shot, mode, pairs, links, f"{db:.5f}",
                              f"{error/moved:.5f}" if moved else "",
-                             f"{change/linked:.5f}" if linked else ""])
+                             f"{change/linked:.5f}" if linked else "",
+                             f"{100*extra/edges:.5f}" if edges else "",
+                             f"{100*missed/edges:.5f}" if edges else "", int(edges)])
 
     for shot in sorted(p for p in root.glob("*/*") if p.is_dir()):
-        sums = {name: np.zeros(6) for name in methods}
+        sums = {name: np.zeros(9) for name in methods}
         previous = {}
         end = last = None
         pairs = links = 0
@@ -117,15 +134,18 @@ def compare(root, methods, output):
                 if index != last + 2 or not np.array_equal(end, a):
                     raise ValueError(f"Discontinuous triplets at {shot}/{name}")
                 links += 1
-            moving = cv2.absdiff(a, b).max(axis=2) > 12
+            moving = cv2.bitwise_not(cv2.inRange(cv2.absdiff(a, b), (0, 0, 0), (12, 12, 12)))
+            reference = contours(target)
             for mode, (generate, model) in methods.items():
                 result = generate(a, b, model, flow_only=model is None)
                 values, previous[mode] = measure(result, target, moving, previous.get(mode))
-                sums[mode] += values
-                totals[mode] += values
+                sums[mode][:6] += values
+                sums[mode][6:] += contour_counts(result, reference)
             pairs += 1
             last, end = index, b
         report(shot.relative_to(root).as_posix(), sums, pairs, links)
+        for mode in methods:
+            totals[mode] += sums[mode]
         count += pairs
         transitions += links
     if not count:
