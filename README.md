@@ -2,7 +2,7 @@
 
 **v0.4.0 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
-[开发路线](ROADMAP.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
+[开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -163,7 +163,7 @@ python -m frayxel evaluate data/demo/val --model runs/demo/model.json --csv runs
 
 ## 算法
 
-1. CPU 使用 OpenCV DIS Fast。D3D11 使用自研 HLSL 分层块匹配，在最多六级亮度金字塔上从粗到细搜索，每个 4×4 块保存一对正反向运动矢量。两种光流实现会得到不同的位移。
+1. CPU 调用 OpenCV DIS Fast。D3D11 在 [midpoint.hlsl](frayxel/midpoint.hlsl) 中实现分层块匹配，在最多六级亮度金字塔上从粗到细搜索，每个 4×4 块保存一对正反向运动矢量。两种光流实现会得到不同的位移。
 2. 在目标时间反向查找两个源像素，做两次位置迭代，计算颜色差、双向一致性、重投影误差、位移及越界情况。
 3. 两个方向共享同一个 8 → 12 → 1 的微型网络，共 121 个可训练参数。每一侧的分数和原图平均候选的固定分数共同经过 softmax，越界的源像素被屏蔽。
 4. 用三组权重混合两个运动补偿结果和原图均值。损失为 Charbonnier，优化器为 Adam。CPU 推理按 64 行分块，GPU 计算着色器按 8×8 线程组调度。
