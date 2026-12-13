@@ -76,6 +76,35 @@ class GpuTests(unittest.TestCase):
                     blend = np.rint((a.astype(np.float32) + b) * .5).astype(np.uint8)
                     self.assertLess(edge_error(target, mid)[0], edge_error(target, blend)[0])
 
+    def test_opposing_motion_at_silhouette(self):
+        # The background slides left while the foreground moves down-right.
+        # Odd dimensions exercise the 13-tap intermediate and 9-tap final pass.
+        y, x = np.indices((481, 853))
+        for shift in (14, 32):
+            frames = []
+            for t in (-1, 0, 1):
+                z = x + 16*t
+                frame = np.stack((36 + z//24 % 2 * 63, 60 + (z//47 + y//41) % 2 * 36,
+                                  72 + (z*3 + y//9) % 95), axis=2).astype(np.uint8)
+                u, v = x - 426 - shift*t, y - 240 - (shift//2)*t
+                body = (abs(u) < 114) & (abs(v) < 58)
+                frame[body] = (229, 49, 30)
+                frame[body & (abs(u) < 91) & (v < 0) & (v > -46)] = (19, 43, 58)
+                frame[body & (abs(u) % 32 < 8) & (v > 18) & (v < 34)] = (253, 202, 108)
+                frames.append(frame)
+            a, target, b = frames
+            # Score only the object and its immediate surroundings.
+            roi = np.s_[156:324, 290:562]
+            truth = target[roi].astype(np.float32)
+            blend = (a[roi].astype(np.float32) + b[roi]) * 0.5
+            for pure in (True, False):
+                with self.subTest(shift=shift, pure=pure):
+                    mid = self.gpu.interpolate(a, b, flow_only=pure)
+                    self.assertLess(np.abs(mid[roi] - truth).mean(),
+                                    0.40 * np.abs(blend - truth).mean())
+                    reverse = self.gpu.interpolate(b, a, flow_only=pure)
+                    np.testing.assert_allclose(reverse, mid, atol=1)
+
     def test_stationary_crosshair(self):
         rng = np.random.default_rng(42)
         a = rng.integers(0, 210, (144, 256, 3), dtype=np.uint8)
@@ -106,8 +135,8 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-cross")
-            for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9"):
+            self.assertEqual(meta["backend"], "d3d11-block-v5-neighbors")
+            for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross"):
                 meta["backend"] = legacy
                 arrays["metadata"] = json.dumps(meta)
                 np.savez(path, **arrays)

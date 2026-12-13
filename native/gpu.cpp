@@ -282,8 +282,7 @@ struct FxContext {
         ID3D11ShaderResourceView* coarse = nullptr;
         for (auto it = frames->levels.rbegin(); it != frames->levels.rend(); ++it) {
             Settings settings{it->width, it->height, coarse ? 0u : 1u, 0, {}};
-            // Keep the dense cost for all coarse levels, including the one
-            // that determines the displacement in small input images.
+            // Only the full-resolution pass uses the local 9-tap refinement.
             bool fine = &*it == &frames->levels.front() && coarse && std::max(it->width, it->height) > 400;
             run(fine ? refine.Get() : estimate.Get(), settings, (it->width+31)/32, (it->height+31)/32,
                 it->luma.srv.Get(), coarse, 1, it->flow.uav.Get());

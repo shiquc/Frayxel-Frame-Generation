@@ -87,7 +87,7 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None):
     expected_hash = None
     if gpu is not None and gpu.custom_shader:
         raise ValueError("Custom comparison shaders cannot produce training checkpoints")
-    backend = "d3d11-block-v5-cross" if gpu is not None else "dis"
+    backend = "d3d11-block-v5-neighbors" if gpu is not None else "dis"
     if resume:
         with np.load(state_path, allow_pickle=False) as saved:
             metadata = json.loads(saved["metadata"].item())

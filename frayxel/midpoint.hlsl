@@ -52,23 +52,31 @@ float4 consistentPrior(float2 p) {
 
 float patchCost(float2 center, float2 delta, bool reverse) {
 #ifdef FX_FINE_GRID
-    // Nine samples near the target block. Keep the full 5x5 search patch
-    // for coarse levels where choosing the right object matters most.
+    // The final full-resolution pass only refines local motion.
     const int extent = 1;
     const float spacing = 3.0;
 #else
     const int extent = 2;
-    const float spacing = 1.5;
+    // Keep the footprint compact on the smallest pyramid levels.
+    float spacing = max(size.x, size.y) > 100 ? 1.85 : 1.5;
+    bool sparse = max(size.x, size.y) > 400;
 #endif
     float cost = 0;
     [unroll] for (int y = -extent; y <= extent; y++) {
         [unroll] for (int x = -extent; x <= extent; x++) {
+#ifndef FX_FINE_GRID
+            if (sparse && ((x + y) & 1)) continue;
+#endif
             float2 p = center + float2(x,y) * spacing + 0.5;
             float2 a = luma.SampleLevel(linearClamp, p / size, 0);
             float2 b = luma.SampleLevel(linearClamp, (p + delta) / size, 0);
             cost += abs(reverse ? a.y - b.x : a.x - b.y);
         }
     }
+#ifndef FX_FINE_GRID
+    // Keep the penalty relative to a 25-tap cost on intermediate levels.
+    if (sparse) cost *= 25.0 / 13.0;
+#endif
     return cost;
 }
 
@@ -92,6 +100,27 @@ float2 search(float2 p, float2 prior, bool reverse) {
             }
         }
     }
+#ifndef FX_FINE_GRID
+    // At a silhouette the interpolated prior can lie between two objects'
+    // velocities. Try motion from four surrounding regions independently.
+    if (!coarsest) {
+        // A coarse grid step spans 8 current pixels. Sample diagonally
+        // outside the interpolation cell, 1.5 grid steps from its center.
+        float2 cell = floor((p + 0.5) / 8 - 0.5);
+        [loop] for (int i = 0; i < 4; ++i) {
+            float2 corner = float2(i & 1, i >> 1);
+            float2 neighbor = cell + 0.5 + (corner - 0.5) * 3;
+            float4 v = atGrid(4 * neighbor - 0.5);
+            float2 d = 2 * (reverse ? v.zw : v.xy);
+            // Limit the penalty so a clear match can change motion layers.
+            float trial = patchCost(p, d, reverse) + 0.08 * min(length(d - prior), 4);
+            if (trial < cost) {
+                cost = trial;
+                best = d;
+            }
+        }
+    }
+#endif
     return best;
 }
 
