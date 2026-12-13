@@ -9,6 +9,7 @@ import numpy as np
 
 SCHEMA = "frayxel-dis-midpoint-v1"
 DEFAULT_MODEL = Path(__file__).with_name("starter.json")
+GPU_MODEL = Path(__file__).with_name("motion.json")
 SHAPES = {"w": (8, 12), "b": (12,), "out": (12,), "bias": (1,)}
 
 

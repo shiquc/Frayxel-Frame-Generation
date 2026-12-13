@@ -13,7 +13,7 @@ import numpy as np
 
 from .core import interpolate
 from .data import make_dataset, read_rgb, triplets, write_rgb
-from .model import DEFAULT_MODEL, atomic_write, load_model
+from .model import DEFAULT_MODEL, GPU_MODEL, atomic_write, load_model
 from .train import train
 
 
@@ -108,11 +108,11 @@ def main():
     infer.add_argument("b", type=Path)
     infer.add_argument("output", type=Path)
     mode = infer.add_mutually_exclusive_group()
-    mode.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    mode.add_argument("--model", type=Path)
     mode.add_argument("--flow-only", action="store_true")
     score = commands.add_parser("evaluate", help="compare blend, optical flow and learned fusion")
     score.add_argument("directory", type=Path)
-    score.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    score.add_argument("--model", type=Path)
     score.add_argument("--csv", type=Path)
     for command in (fit, infer, score):
         command.add_argument("--backend", choices=("cpu", "d3d11"), default="cpu")
@@ -126,6 +126,8 @@ def main():
             return
         if args.adapter is not None and (args.backend != "d3d11" or args.adapter < 0):
             parser.error("--adapter requires --backend d3d11 and a nonnegative index")
+        if args.command in ("interpolate", "evaluate") and args.model is None:
+            args.model = GPU_MODEL if args.backend == "d3d11" else DEFAULT_MODEL
         context = nullcontext()
         if args.backend == "d3d11":
             from .gpu import D3D11

@@ -10,7 +10,8 @@ import numpy as np
 from frayxel.data import make_dataset, synthetic
 from frayxel.__main__ import edge_error
 from frayxel.gpu import D3D11
-from frayxel.model import load_model, predict
+from frayxel.model import GPU_MODEL, load_model, predict
+from frayxel.motion import motion_triplet
 from frayxel.train import train
 
 DLL = Path(os.environ.get("FRAYXEL_DLL", "build/Release/frayxel_gpu.dll"))
@@ -24,11 +25,11 @@ class GpuTests(unittest.TestCase):
         cls.addClassCleanup(cls.gpu.close)
 
     def test_sample_inference_parity(self):
-        model = load_model()
+        model = load_model(GPU_MODEL)
         a, _, b = synthetic(7)
         for width, height in [(253, 141), (32, 32), (256, 144)]:
             left, right = a[:height, :width], b[:height, :width]
-            result = self.gpu.interpolate(left, right, model)
+            result = self.gpu.interpolate(left, right)
             indices = np.arange(width * height)
             features, colors = self.gpu.samples(left, right, indices)
             expected = predict(features, colors, model)[0].reshape(result.shape)
@@ -40,6 +41,19 @@ class GpuTests(unittest.TestCase):
             self.assertFalse(np.array_equal(result, flow))
             with self.assertRaises(ValueError):
                 self.gpu.samples(left, right, [width * height])
+
+    def test_fine_grid_and_model_override(self):
+        a, _, b = motion_triplet(200)
+        # Odd dimensions and a nontrivial pyramid exercise the fine-grid shader.
+        a, b = a[:-1, :-1], b[:-1, :-1]
+        result = self.gpu.interpolate(a, b)
+        old = self.gpu.interpolate(a, b, load_model())
+        self.assertFalse(np.array_equal(result, old))
+        indices = np.arange(0, a.shape[0] * a.shape[1], 11)
+        features, colors = self.gpu.samples(a, b, indices)
+        expected = predict(features, colors, load_model(GPU_MODEL))[0]
+        np.testing.assert_allclose(result.reshape(-1, 3)[indices], expected * 255, atol=1)
+        np.testing.assert_allclose(result, self.gpu.interpolate(b, a), atol=1)
 
     def test_moving_posts(self):
         # Render three instants independently. A foreground post occludes a
@@ -68,9 +82,13 @@ class GpuTests(unittest.TestCase):
         strokes = np.zeros(a.shape[:2], dtype=bool)
         strokes[72, 118:139] = True
         strokes[62:83, 128] = True
+        strokes[:9, 0] = True
+        strokes[-1, -10:] = True
         a[strokes] = b[strokes] = 255
         result = self.gpu.interpolate(a, b)
         np.testing.assert_array_equal(result[strokes], a[strokes])
+        flow = self.gpu.interpolate(a, b, flow_only=True)
+        np.testing.assert_array_equal(flow[strokes], a[strokes])
         features, _ = self.gpu.samples(a, b, np.flatnonzero(strokes))
         self.assertTrue(np.all(features[..., 7] > 0))
 

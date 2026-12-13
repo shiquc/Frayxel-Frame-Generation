@@ -1,8 +1,8 @@
 # Frayxel Frame Generation
 
-**v0.4 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
+**v0.4.0 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
-[开发路线](ROADMAP.md) · [本轮遮挡边缘测试](ROADMAP.md#v04-第一轮结果) · [稳定版 v0.3.0](https://github.com/shiquc/Frayxel/tree/v0.3.0)
+[开发路线](ROADMAP.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel/tree/v0.3.0)
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -16,10 +16,11 @@
 cmake -S . -B build -A x64
 cmake --build build --config Release
 .\build\Release\frayxel.exe A.png B.png outputs\mid.png
+.\build\Release\frayxel.exe A.png B.png outputs\flow.png --flow-only
 .\build\Release\frayxel.exe A.png B.png outputs\custom.png runs\gpu\model.json
 ~~~
 
-前三条命令可直接使用已有的 8 位 SDR 图片。最后一条使用自训模型。独立运行时将 `frayxel.exe`、`frayxel_gpu.dll`、`midpoint.hlsl` 和 `starter.json` 放在同一目录，目标电脑需要 x64 Visual C++ 运行库。修改着色器或默认权重后重新构建即可同步到输出目录。程序启动时编译着色器，默认选择独立显存最多的硬件适配器。
+前三条命令可直接使用已有的 8 位 SDR 图片。第四条使用纯光流，跳过融合网络并保留固定白色笔画保护。最后一条使用自训模型。独立运行时将 `frayxel.exe`、`frayxel_gpu.dll`、`midpoint.hlsl` 和 `motion.json` 放在同一目录，目标电脑需要 x64 Visual C++ 运行库。程序启动时编译着色器，默认选择独立显存最多的硬件适配器。升级时重新构建并同步全部文件，旧 DLL 不会编译新版的精细搜索变体。
 
 C++ 调用接口见 [native/frayxel.h](native/frayxel.h)。每个工作线程创建一个上下文，顺序复用，结束时调用 `fxDestroy`。传入紧密排列的 RGBA8 内存和 121 个 float 权重，按 `w[8][12]`、`b[12]`、`out[12]`、`bias[1]` 排列。权重指针为空时输出两个运动补偿候选的均值。使用返回码检查失败，并在同一线程读取 `fxLastError()`。
 
@@ -77,9 +78,19 @@ python -m frayxel train data/demo/train --backend d3d11 --out runs/gpu --epochs 
 python -m unittest discover -s tests -v
 ~~~
 
-GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。起始权重来自 CPU 版。训练新权重后应在独立游戏镜头上对比，再决定是否替换。
+GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
-已有 `model.json` 可直接推理。D3D11 训练后端在 v0.2、v0.3、v0.4 分别使用 `d3d11-block-v1`、`d3d11-block-v2`、`d3d11-block-v3`。v0.4 改变了候选颜色及其差异特征。已有 GPU 检查点请在对应版本续训，升级后训练请另建目录。CPU 检查点不受影响。
+已有 `model.json` 可直接推理。v0.4.0 的 D3D11 训练标识为 `d3d11-block-v4`。旧版 GPU 检查点需在原版本续训，包括开发版 a4d4692 的 `d3d11-block-v3`。升级后训练请另建目录。CPU 检查点不受影响。
+
+### 复现 GPU 默认权重
+
+以下命令从零生成 144 组 640×360 的分层运动场景，包含镜头平移、旋转、缩放、不同速度的前景、细杆和固定文字。训练共采样 294,912 个位置，使用 16 轮优化。验证时另用未参与训练的镜头。不同 GPU、驱动和数值库可能造成权重差异。
+
+~~~powershell
+python -m frayxel.motion data/motion-train --count 144 --seed 42
+python -m frayxel train data/motion-train --backend d3d11 --out runs/motion --epochs 16 --seed 42
+python -m frayxel evaluate data/demo/val --backend d3d11 --model runs/motion/model.json --csv runs/motion/demo.csv
+~~~
 
 评测 CSV 的 `gpu_flow_ms` 含亮度金字塔和双向搜索，`gpu_fusion_ms` 包含重投影和像素融合。两者均使用 GPU 时间戳，时间戳无效时留空。`wall_ms` 还包含 Python 调用、通道转换、上传、同步和读回。文件解码、着色器编译、游戏渲染与显示等待均在计时范围以外。
 
@@ -92,7 +103,7 @@ python -m frayxel interpolate A.png B.png outputs/mid.png
 python -m frayxel interpolate A.png B.png outputs/flow.png --flow-only
 ~~~
 
-输入需同尺寸，8 位 RGB 或 RGBA，长宽分别为 32 到 16384 像素。读取 RGBA 时会丢弃透明通道。输出为 RGB PNG。选择同一镜头、连续时间的画面，跨镜头请跳过插帧。默认权重位于 `frayxel/starter.json`。
+输入需同尺寸，8 位 RGB 或 RGBA，长宽分别为 32 到 16384 像素。读取 RGBA 时会丢弃透明通道。输出为 RGB PNG。选择同一镜头、连续时间的画面，跨镜头请跳过插帧。CPU 和无参数的 `load_model()` 使用 `frayxel/starter.json`。EXE、D3D11 命令行及 `D3D11.interpolate` 默认使用 `frayxel/motion.json`。显式传入权重时以传入文件为准。
 
 ~~~python
 from frayxel import interpolate, load_model
@@ -162,6 +173,8 @@ v0.3 的 HLSL 用相邻四个块和中心块的分量中值约束粗层位移，
 这条规则可保护部分白色准星和文字，也可能误判雪地、高光等区域，无法覆盖全部彩色或透明 HUD。网络只能为候选像素分配权重。光流丢失的细线、两端都不可见的区域、快速遮挡和半透明粒子仍可能出现重影或局部拉伸。
 
 ### v0.4 的遮挡边缘修正
+
+粗层用 5×5 的 25 个点确定大范围运动。长边大于 400 像素且已有粗层位移时，最细一级在相同区域交错采样 13 个点，保留中心和四角。DLL 在初始化时编译两套搜索着色器，按金字塔层选择，避免在每次匹配时判断取样方式。纯光流和 AI 模式都对符合固定白色笔画条件的像素保留原位置均值。
 
 中间帧像素位于 p。若一个物体匀速运动，A 帧中的位置 q 对应 B 帧中的位置就是 2p − q。正向和反向的光流会各给出一条运动轨迹。在车辆边缘，一条可能跟着车辆走，另一条可能跟着背景走。
 

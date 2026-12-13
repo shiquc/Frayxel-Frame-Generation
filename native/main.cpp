@@ -107,7 +107,9 @@ int process(wchar_t** args, int argc) {
     if (!length || length >= exe.size()) throw std::runtime_error("Cannot locate executable");
     exe.resize(length);
     auto folder = fs::path(exe).parent_path();
-    auto model = readModel(argc == 5 ? fs::path(args[4]) : folder / "starter.json");
+    const bool flowOnly = argc == 5 && std::wstring(args[4]) == L"--flow-only";
+    std::array<float, 121> model{};
+    if (!flowOnly) model = readModel(argc == 5 ? fs::path(args[4]) : folder / "motion.json");
     auto factory = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
     auto left = readImage(factory.get(), a);
     auto right = readImage(factory.get(), b);
@@ -119,7 +121,7 @@ int process(wchar_t** args, int argc) {
     Image result{left.width, left.height, std::vector<uint8_t>(left.rgba.size())};
     FxTiming time{};
     if (fxMidpoint(gpu.get(), result.width, result.height, left.rgba.data(), right.rgba.data(),
-                   model.data(), result.rgba.data(), &time))
+                   flowOnly ? nullptr : model.data(), result.rgba.data(), &time))
         throw std::runtime_error(fxLastError());
     auto temporary = output;
     temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
@@ -141,7 +143,7 @@ int process(wchar_t** args, int argc) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc != 4 && argc != 5) {
-        std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json]\n";
+        std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only]\n";
         return 2;
     }
     try {

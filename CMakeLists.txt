@@ -17,6 +17,7 @@ add_custom_target(frayxel_assets ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/starter.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/motion.json"
         "$<TARGET_FILE_DIR:frayxel_gpu>"
     DEPENDS frayxel_gpu
     VERBATIM)

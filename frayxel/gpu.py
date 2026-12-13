@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from .core import validate
-from .model import SHAPES, load_model
+from .model import GPU_MODEL, SHAPES, load_model
 
 
 class Timing(ct.Structure):
@@ -80,7 +80,7 @@ class D3D11:
         weights = None
         if not flow_only:
             if model is None:
-                model = load_model()
+                model = load_model(GPU_MODEL)
             if any(model[k].shape != shape for k, shape in SHAPES.items()):
                 raise ValueError("Invalid model shape")
             weights = np.concatenate([model[k].ravel() for k in SHAPES]).astype(np.float32)
