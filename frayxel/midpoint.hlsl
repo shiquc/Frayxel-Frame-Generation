@@ -132,7 +132,11 @@ struct Candidate {
 };
 
 Candidate warp(float2 p, bool reverse) {
-    float2 q = p - 0.5 * motion(p, reverse);
+    // The opposite field points towards this source. Start there so an
+    // edge moving across p need not start on the same layer in both frames.
+    // Refine twice in the source field to satisfy q + flow(q)/2 = p.
+    float2 q = p + 0.5 * motion(p, !reverse);
+    q = p - 0.5 * motion(q, reverse);
     q = p - 0.5 * motion(q, reverse);
     float2 v = motion(q, reverse);
     float2 end = q + v;

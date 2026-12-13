@@ -106,12 +106,13 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-grid9")
-            meta["backend"] = "d3d11-block-v4"
-            arrays["metadata"] = json.dumps(meta)
-            np.savez(path, **arrays)
-            with self.assertRaisesRegex(ValueError, "original training backend"):
-                train(data, run, 2, 42, True, self.gpu)
+            self.assertEqual(meta["backend"], "d3d11-block-v5-cross")
+            for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9"):
+                meta["backend"] = legacy
+                arrays["metadata"] = json.dumps(meta)
+                np.savez(path, **arrays)
+                with self.assertRaisesRegex(ValueError, "original training backend"):
+                    train(data, run, 2, 42, True, self.gpu)
             path.write_bytes(original)
             train(data, run, 2, 42, True, self.gpu)
             train(data, root / "full", 2, 42, False, self.gpu)
