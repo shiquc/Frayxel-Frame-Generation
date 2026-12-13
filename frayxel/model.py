@@ -1,0 +1,92 @@
+"""A shared 8 -> 12 -> 1 visibility scorer for the two warped candidates."""
+
+import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import numpy as np
+
+SCHEMA = "frayxel-dis-midpoint-v1"
+DEFAULT_MODEL = Path(__file__).with_name("starter.json")
+SHAPES = {"w": (8, 12), "b": (12,), "out": (12,), "bias": (1,)}
+
+
+def initialize(seed):
+    rng = np.random.default_rng(seed)
+    return {
+        "w": rng.normal(0, 0.35, SHAPES["w"]).astype(np.float32),
+        "b": np.zeros(12, np.float32),
+        "out": rng.normal(0, 0.15, 12).astype(np.float32),
+        "bias": np.ones(1, np.float32),
+    }
+
+
+def atomic_write(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        name = Path(tmp.name)
+        try:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        except BaseException:
+            tmp.close()
+            name.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(name, path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def save_model(path, params, metadata):
+    model = {"schema": SCHEMA, "metadata": metadata,
+             "weights": {key: value.tolist() for key, value in params.items()}}
+    atomic_write(path, (json.dumps(model, indent=2, allow_nan=False) + "\n").encode())
+
+
+def load_model(path=DEFAULT_MODEL):
+    model = json.loads(Path(path).read_text(encoding="utf-8"))
+    if model["schema"] != SCHEMA:
+        raise ValueError("Incompatible Frayxel model format")
+    params = {}
+    for key, shape in SHAPES.items():
+        value = np.asarray(model["weights"][key], dtype=np.float32)
+        if value.shape != shape or not np.isfinite(value).all():
+            raise ValueError(f"Invalid model parameter: {key}")
+        params[key] = value
+    return params
+
+
+def predict(features, colors, params):
+    # Two shared logits plus a fixed zero logit for the unwarped midpoint.
+    hidden = np.tanh(features @ params["w"] + params["b"])
+    scores = hidden @ params["out"] + params["bias"]
+    # Feature 7 flags missing source samples. Never use a padded border as evidence.
+    scores = np.where(features[..., 7] > 0, -1e9, scores)
+    scores = np.column_stack((scores, np.zeros(len(scores), np.float32)))
+    weights = np.exp(scores - scores.max(axis=1, keepdims=True))
+    weights /= weights.sum(axis=1, keepdims=True)
+    result = np.einsum("nc,nck->nk", weights, colors)
+    return result, weights, hidden
+
+
+def gradients(features, colors, target, params):
+    result, weights, hidden = predict(features, colors, params)
+    residual = result - target
+    # Charbonnier loss behaves like absolute error, with a smooth minimum.
+    smooth = np.sqrt(residual ** 2 + 1e-5)
+    d_rgb = residual / smooth / residual.size
+    d_score = weights[:, :2] * np.einsum(
+        "nck,nk->nc", colors[:, :2] - result[:, None, :], d_rgb
+    )
+    d_hidden = d_score[..., None] * params["out"] * (1 - hidden ** 2)
+    grads = {
+        "w": features.reshape(-1, 8).T @ d_hidden.reshape(-1, 12),
+        "b": d_hidden.sum(axis=(0, 1)),
+        "out": np.einsum("nc,nch->h", d_score, hidden),
+        "bias": np.array([d_score.sum()], np.float32),
+    }
+    return float(smooth.mean()), grads

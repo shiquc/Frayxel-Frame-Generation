@@ -1,0 +1,105 @@
+"""Command line tools for data generation, training, inference and evaluation."""
+
+import argparse
+import csv
+import io
+import math
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+
+from .core import interpolate
+from .data import make_dataset, read_rgb, triplets, write_rgb
+from .model import DEFAULT_MODEL, atomic_write, load_model
+from .train import train
+
+
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return number
+
+
+def psnr(mse):
+    return 10 * math.log10(255 ** 2 / mse) if mse else math.inf
+
+
+def evaluate(root, model, output):
+    csv_text = io.StringIO()
+    writer = csv.writer(csv_text)
+    methods = ("blend", "flow", "frayxel")
+    writer.writerow(["sample", "blend_db", "flow_db", "frayxel_db", "frayxel_cpu_ms"])
+    errors = np.zeros(3, dtype=np.float64)
+    count = 0
+    timings = []
+    for name, a, target, b in triplets(root):
+        blend = np.rint((a.astype(np.float32) + b) * .5).astype(np.uint8)
+        flow = interpolate(a, b, flow_only=True)
+        start = perf_counter()
+        result = interpolate(a, b, model)
+        elapsed = (perf_counter() - start) * 1000
+        timings.append(elapsed)
+        reference = target.astype(np.float32)
+        squared = [np.sum((im - reference) ** 2, dtype=np.float64) for im in (blend, flow, result)]
+        errors += squared
+        count += target.size
+        writer.writerow([name, *[f"{psnr(value / target.size):.4f}" for value in squared],
+                         f"{elapsed:.3f}"])
+    for method, error in zip(methods, errors):
+        print(f"{method}: {psnr(error / count):.3f} dB")
+    print(f"pairs={len(timings)} CPU median={np.median(timings):.2f} ms "
+          f"p95={np.percentile(timings, 95):.2f} ms")
+    if output:
+        atomic_write(output, csv_text.getvalue().encode("utf-8"))
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="python -m frayxel")
+    commands = parser.add_subparsers(dest="command", required=True)
+    demo = commands.add_parser("demo", help="create deterministic train/val triplets")
+    demo.add_argument("directory", type=Path)
+    demo.add_argument("--count", type=positive, default=100)
+    demo.add_argument("--seed", type=int, default=42)
+    fit = commands.add_parser("train", help="train or resume the midpoint fusion scorer")
+    fit.add_argument("directory", type=Path)
+    fit.add_argument("--out", type=Path, required=True)
+    fit.add_argument("--epochs", type=positive, default=12)
+    fit.add_argument("--seed", type=int, default=42)
+    fit.add_argument("--resume", action="store_true")
+    infer = commands.add_parser("interpolate", help="generate one midpoint PNG")
+    infer.add_argument("a", type=Path)
+    infer.add_argument("b", type=Path)
+    infer.add_argument("output", type=Path)
+    mode = infer.add_mutually_exclusive_group()
+    mode.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    mode.add_argument("--flow-only", action="store_true")
+    score = commands.add_parser("evaluate", help="compare blend, optical flow and learned fusion")
+    score.add_argument("directory", type=Path)
+    score.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    score.add_argument("--csv", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command == "demo":
+            if args.count < 2:
+                parser.error("demo needs at least two samples for train and val")
+            make_dataset(args.directory, args.count, args.seed)
+        elif args.command == "train":
+            train(args.directory, args.out, args.epochs, args.seed, args.resume)
+        elif args.command == "interpolate":
+            if args.output.resolve() in (args.a.resolve(), args.b.resolve()):
+                parser.error("Output must differ from both inputs")
+            model = None if args.flow_only else load_model(args.model)
+            result = interpolate(read_rgb(args.a), read_rgb(args.b), model, flow_only=args.flow_only)
+            write_rgb(args.output, result)
+        else:
+            if args.csv and args.csv.suffix.lower() != ".csv":
+                parser.error("Use a .csv output path")
+            evaluate(args.directory, load_model(args.model), args.csv)
+    except (ValueError, OSError, KeyError, FloatingPointError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
