@@ -2,7 +2,7 @@
 
 **v0.4.0 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
-[开发路线](ROADMAP.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel/tree/v0.3.0)
+[开发路线](ROADMAP.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -49,11 +49,11 @@ fxDestroy(fx);
 
 ## 在新电脑上安装训练与评测工具
 
-建议使用 64 位 Python 3.12。Windows PowerShell 下执行以下命令，私有仓库需要有读取权限的 GitHub 账号。
+建议使用 64 位 Python 3.12。Windows PowerShell 下执行以下命令。
 
 ~~~powershell
-git clone https://github.com/shiquc/Frayxel.git
-cd Frayxel
+git clone https://github.com/shiquc/Frayxel-Frame-Generation.git
+cd Frayxel-Frame-Generation
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m frayxel demo data/demo
