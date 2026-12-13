@@ -40,6 +40,19 @@ class GpuTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.gpu.samples(left, right, [width * height])
 
+    def test_stationary_crosshair(self):
+        rng = np.random.default_rng(42)
+        a = rng.integers(0, 210, (144, 256, 3), dtype=np.uint8)
+        b = np.roll(a, 16, axis=1)
+        strokes = np.zeros(a.shape[:2], dtype=bool)
+        strokes[72, 118:139] = True
+        strokes[62:83, 128] = True
+        a[strokes] = b[strokes] = 255
+        result = self.gpu.interpolate(a, b)
+        np.testing.assert_array_equal(result[strokes], a[strokes])
+        features, _ = self.gpu.samples(a, b, np.flatnonzero(strokes))
+        self.assertTrue(np.all(features[..., 7] > 0))
+
     def test_train_and_resume(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

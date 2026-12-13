@@ -56,15 +56,21 @@ struct Level {
           flow(device, (w+3)/4, (h+3)/4, DXGI_FORMAT_R16G16B16A16_FLOAT, readWrite) {}
 };
 
-struct Frames {
+struct Transfers {
     Texture a, b, output, staging;
-    std::vector<Level> levels;
-
-    Frames(ID3D11Device* d, UINT w, UINT h)
+    Transfers(ID3D11Device* d, UINT w, UINT h)
         : a(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE),
           b(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE),
           output(d, w, h, rgba, D3D11_BIND_UNORDERED_ACCESS),
-          staging(d, w, h, rgba, 0) {
+          staging(d, w, h, rgba, 0) {}
+};
+
+struct Frames {
+    std::unique_ptr<Transfers> transfers;
+    std::vector<Level> levels;
+
+    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages) {
+        if (cpuImages) transfers = std::make_unique<Transfers>(d, w, h);
         for (;;) {
             levels.emplace_back(d, w, h);
             if (levels.size() == 6 || std::min(w,h) < 40) break;
@@ -79,6 +85,28 @@ struct Settings {
     float weights[124];
 };
 static_assert(sizeof(Settings) == 512);
+
+Settings fusionSettings(UINT w, UINT h, const float* weights) {
+    Settings settings{w, h, 0, weights ? 0u : 1u, {}};
+    if (weights) {
+        for (int i = 0; i < 121; ++i) {
+            if (!std::isfinite(weights[i])) throw std::invalid_argument("Non-finite model weight");
+            settings.weights[i] = weights[i];
+        }
+    }
+    return settings;
+}
+
+ComPtr<ID3D11Texture2D> textureOf(ID3D11View* view, ID3D11Device* expected) {
+    ComPtr<ID3D11Device> owner;
+    view->GetDevice(&owner);
+    if (owner.Get() != expected) throw std::invalid_argument("View belongs to another D3D11 device");
+    ComPtr<ID3D11Resource> resource;
+    view->GetResource(&resource);
+    ComPtr<ID3D11Texture2D> texture;
+    check(resource.As(&texture), "Expected Texture2D");
+    return texture;
+}
 
 ComPtr<ID3D11Buffer> buffer(ID3D11Device* device, UINT bytes, UINT flags, UINT stride = 0,
                             const void* initial = nullptr) {
@@ -139,6 +167,7 @@ struct FxContext {
     std::wstring name;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
+    ComPtr<ID3D11DeviceContext> immediate;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, compose, gather;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11Buffer> constants;
@@ -147,11 +176,30 @@ struct FxContext {
     std::unique_ptr<Frames> frames;
 
     FxContext(const wchar_t* file, int index) {
-        if (!file) throw std::invalid_argument("Missing shader path");
         auto adapter = selectAdapter(index, name);
         const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
         check(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, &level, 1,
                                 D3D11_SDK_VERSION, &device, nullptr, &ctx), "D3D11 device");
+        initialize(file);
+    }
+
+    FxContext(const wchar_t* file, ID3D11Device* host) : device(host) {
+        if (!host || host->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
+            throw std::invalid_argument("Expected a D3D11 device with feature level 11.0 or above");
+        ComPtr<IDXGIDevice> dxgi;
+        check(host->QueryInterface(IID_PPV_ARGS(&dxgi)), "DXGI device");
+        ComPtr<IDXGIAdapter> adapter;
+        check(dxgi->GetAdapter(&adapter), "Host adapter");
+        DXGI_ADAPTER_DESC desc{};
+        check(adapter->GetDesc(&desc), "Host adapter description");
+        name = desc.Description;
+        host->GetImmediateContext(&immediate);
+        check(host->CreateDeferredContext(0, &ctx), "Deferred context");
+        initialize(file);
+    }
+
+    void initialize(const wchar_t* file) {
+        if (!file) throw std::invalid_argument("Missing shader path");
         auto compile = [&](const char* entry, ComPtr<ID3D11ComputeShader>& shader) {
             ComPtr<ID3DBlob> code, diagnostics;
             HRESULT hr = D3DCompileFromFile(file, nullptr, nullptr, entry, "cs_5_0",
@@ -168,13 +216,12 @@ struct FxContext {
         compile("compose", compose);
         compile("gather", gather);
         constants = buffer(device.Get(), sizeof(Settings), D3D11_BIND_CONSTANT_BUFFER);
-        ctx->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
         D3D11_SAMPLER_DESC desc{};
         desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         desc.MaxLOD = D3D11_FLOAT32_MAX;
         check(device->CreateSamplerState(&desc, &sampler), "Linear sampler");
-        ctx->CSSetSamplers(0, 1, sampler.GetAddressOf());
+        if (immediate) return;
         D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
         check(device->CreateQuery(&q, &disjoint), "Clock frequency");
         q.Query = D3D11_QUERY_TIMESTAMP;
@@ -185,28 +232,43 @@ struct FxContext {
              ID3D11ShaderResourceView* luma, ID3D11ShaderResourceView* flow,
              UINT slot, ID3D11UnorderedAccessView* target, ID3D11ShaderResourceView* indices = nullptr) {
         ctx->UpdateSubresource(constants.Get(), 0, nullptr, &settings, 0, 0);
-        ID3D11ShaderResourceView* inputs[]{frames->a.srv.Get(), frames->b.srv.Get(), luma, flow, indices};
-        ctx->CSSetShaderResources(0, 5, inputs);
+        ID3D11ShaderResourceView* inputs[]{luma, flow, indices};
+        ctx->CSSetShaderResources(2, 3, inputs);
         ctx->CSSetUnorderedAccessViews(slot, 1, &target, nullptr);
         ctx->CSSetShader(shader, nullptr, 0);
         ctx->Dispatch(x, y, 1);
         ID3D11UnorderedAccessView* empty = nullptr;
         ctx->CSSetUnorderedAccessViews(slot, 1, &empty, nullptr);
-        ID3D11ShaderResourceView* clear[5]{};
-        ctx->CSSetShaderResources(0, 5, clear);
+        ID3D11ShaderResourceView* clear[3]{};
+        ctx->CSSetShaderResources(2, 3, clear);
+    }
+
+    void resize(UINT w, UINT h) {
+        if (std::min(w,h) < 32 || std::max(w,h) > 16384)
+            throw std::invalid_argument("Invalid image dimensions");
+        if (!frames || frames->levels[0].width != w || frames->levels[0].height != h)
+            frames = std::make_unique<Frames>(device.Get(), w, h, !immediate);
     }
 
     void prepare(UINT w, UINT h, const uint8_t* a, const uint8_t* b, bool timed) {
-        if (!a || !b || std::min(w,h) < 32 || std::max(w,h) > 16384)
-            throw std::invalid_argument("Invalid source images");
-        if (!frames || frames->levels[0].width != w || frames->levels[0].height != h)
-            frames = std::make_unique<Frames>(device.Get(), w, h);
-        ctx->UpdateSubresource(frames->a.resource.Get(), 0, nullptr, a, w * 4, 0);
-        ctx->UpdateSubresource(frames->b.resource.Get(), 0, nullptr, b, w * 4, 0);
+        if (immediate || !a || !b) throw std::invalid_argument("CPU images require fxCreate and valid inputs");
+        resize(w, h);
+        auto& io = *frames->transfers;
+        ctx->UpdateSubresource(io.a.resource.Get(), 0, nullptr, a, w * 4, 0);
+        ctx->UpdateSubresource(io.b.resource.Get(), 0, nullptr, b, w * 4, 0);
         if (timed) {
             ctx->Begin(disjoint.Get());
             ctx->End(stamps[0].Get());
         }
+        estimateFlow(io.a.srv.Get(), io.b.srv.Get());
+        if (timed) ctx->End(stamps[1].Get());
+    }
+
+    void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b) {
+        ctx->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
+        ctx->CSSetSamplers(0, 1, sampler.GetAddressOf());
+        ID3D11ShaderResourceView* images[]{a, b};
+        ctx->CSSetShaderResources(0, 2, images);
         ID3D11ShaderResourceView* previous = nullptr;
         for (auto& level : frames->levels) {
             Settings settings{level.width, level.height, 0, 0, {}};
@@ -221,7 +283,17 @@ struct FxContext {
                 it->luma.srv.Get(), coarse, 1, it->flow.uav.Get());
             coarse = it->flow.srv.Get();
         }
-        if (timed) ctx->End(stamps[1].Get());
+    }
+
+    void fuse(const Settings& settings, ID3D11UnorderedAccessView* output) {
+        run(compose.Get(), settings, (settings.width+7)/8, (settings.height+7)/8, nullptr,
+            frames->levels.front().flow.srv.Get(), 2, output);
+        unbindImages();
+    }
+
+    void unbindImages() {
+        ID3D11ShaderResourceView* empty[2]{};
+        ctx->CSSetShaderResources(0, 2, empty);
     }
 
     void readTiming(FxTiming& timing) {
@@ -246,6 +318,55 @@ FxContext* fxCreate(const wchar_t* shader, int adapter) {
     }
 }
 
+FxContext* fxCreateD3D11(const wchar_t* shader, ID3D11Device* device) {
+    try {
+        return new FxContext(shader, device);
+    } catch (const std::exception& error) {
+        lastError = error.what();
+        return nullptr;
+    }
+}
+
+int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
+                    const float* weights, ID3D11UnorderedAccessView* output) {
+    try {
+        if (!context || !context->immediate || !a || !b || !output)
+            throw std::invalid_argument("Expected fxCreateD3D11 and three valid views");
+        auto& gpu = *context;
+        D3D11_UNORDERED_ACCESS_VIEW_DESC dst{};
+        output->GetDesc(&dst);
+        if (dst.ViewDimension != D3D11_UAV_DIMENSION_TEXTURE2D || dst.Texture2D.MipSlice || dst.Format != rgba)
+            throw std::invalid_argument("Output must be an RGBA8 UNORM mip-0 Texture2D UAV");
+        auto target = textureOf(output, gpu.device.Get());
+        D3D11_TEXTURE2D_DESC size{};
+        target->GetDesc(&size);
+        for (auto* view : {a, b}) {
+            D3D11_SHADER_RESOURCE_VIEW_DESC src{};
+            view->GetDesc(&src);
+            if (src.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2D || src.Texture2D.MostDetailedMip ||
+                (src.Format != rgba && src.Format != DXGI_FORMAT_B8G8R8A8_UNORM))
+                throw std::invalid_argument("Inputs must be RGBA8/BGRA8 UNORM mip-0 Texture2D SRVs");
+            auto texture = textureOf(view, gpu.device.Get());
+            D3D11_TEXTURE2D_DESC source{};
+            texture->GetDesc(&source);
+            if (texture.Get() == target.Get() || source.Width != size.Width || source.Height != size.Height)
+                throw std::invalid_argument("Output must be separate and match both input dimensions");
+        }
+        const auto settings = fusionSettings(size.Width, size.Height, weights);
+        gpu.resize(size.Width, size.Height);
+        gpu.estimateFlow(a, b);
+        gpu.fuse(settings, output);
+        ComPtr<ID3D11CommandList> commands;
+        check(gpu.ctx->FinishCommandList(FALSE, &commands), "Record midpoint commands");
+        gpu.immediate->ExecuteCommandList(commands.Get(), TRUE);
+        check(gpu.device->GetDeviceRemovedReason(), "Submit midpoint commands");
+        return 0;
+    } catch (const std::exception& error) {
+        lastError = error.what();
+        return -1;
+    }
+}
+
 const wchar_t* fxAdapter(FxContext* context) { return context ? context->name.c_str() : L""; }
 const char* fxLastError() { return lastError.c_str(); }
 void fxDestroy(FxContext* context) { delete context; }
@@ -254,23 +375,16 @@ int fxMidpoint(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8
                const float* weights, uint8_t* result, FxTiming* timing) {
     try {
         if (!context || !result) throw std::invalid_argument("Missing context or output");
-        Settings settings{w, h, 0, weights ? 0u : 1u, {}};
-        if (weights) {
-            for (int i = 0; i < 121; ++i) {
-                if (!std::isfinite(weights[i])) throw std::invalid_argument("Non-finite model weight");
-                settings.weights[i] = weights[i];
-            }
-        }
+        const auto settings = fusionSettings(w, h, weights);
         auto& gpu = *context;
         gpu.prepare(w, h, a, b, timing != nullptr);
-        auto& frames = *gpu.frames;
-        gpu.run(gpu.compose.Get(), settings, (w+7)/8, (h+7)/8, nullptr,
-                frames.levels.front().flow.srv.Get(), 2, frames.output.uav.Get());
+        auto& io = *gpu.frames->transfers;
+        gpu.fuse(settings, io.output.uav.Get());
         if (timing) {
             gpu.ctx->End(gpu.stamps[2].Get());
             gpu.ctx->End(gpu.disjoint.Get());
         }
-        Readback data(gpu.ctx.Get(), frames.staging.resource.Get(), frames.output.resource.Get());
+        Readback data(gpu.ctx.Get(), io.staging.resource.Get(), io.output.resource.Get());
         for (UINT y = 0; y < h; ++y) {
             const auto* row = static_cast<uint8_t*>(data.mapped.pData) + size_t(y) * data.mapped.RowPitch;
             std::memcpy(result + size_t(y) * w * 4, row, w * 4);
@@ -286,7 +400,7 @@ int fxMidpoint(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8
 int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
               const uint32_t* indices, UINT count, float* records) {
     try {
-        if (!context || !records || !indices || count == 0 || count > 65536)
+        if (!context || context->immediate || !records || !indices || count == 0 || count > 65536)
             throw std::invalid_argument("Expected 1 to 65536 sample locations");
         for (UINT i = 0; i < count; ++i)
             if (indices[i] >= size_t(w) * h) throw std::invalid_argument("Sample outside frame");
@@ -304,6 +418,7 @@ int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_
         Settings settings{w, h, 0, count, {}};
         gpu.run(gpu.gather.Get(), settings, (count+63)/64, 1, nullptr,
                 gpu.frames->levels.front().flow.srv.Get(), 3, uav.Get(), srv.Get());
+        gpu.unbindImages();
         Readback data(gpu.ctx.Get(), staging.Get(), output.Get());
         std::memcpy(records, data.mapped.pData, count * stride);
         return 0;

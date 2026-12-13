@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Frayxel VERSION 0.2.0 LANGUAGES CXX)
+project(Frayxel VERSION 0.3.0 LANGUAGES CXX)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "The D3D11 backend requires 64-bit Windows.")
 endif()
@@ -21,6 +21,16 @@ add_custom_target(frayxel_assets ALL
     DEPENDS frayxel_gpu
     VERBATIM)
 add_dependencies(frayxel frayxel_assets)
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(frayxel_texture_test tests/texture.cpp)
+    target_compile_features(frayxel_texture_test PRIVATE cxx_std_17)
+    target_compile_definitions(frayxel_texture_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(frayxel_texture_test PRIVATE frayxel_gpu d3d11 dxgi)
+    add_dependencies(frayxel_texture_test frayxel_assets)
+    add_test(NAME texture_parity COMMAND frayxel_texture_test
+        "$<TARGET_FILE_DIR:frayxel_gpu>/midpoint.hlsl")
+endif()
 if(MSVC)
     target_compile_options(frayxel_gpu PRIVATE /W4 /utf-8)
     target_compile_options(frayxel PRIVATE /W4 /utf-8)

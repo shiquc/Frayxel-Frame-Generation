@@ -38,6 +38,18 @@ float4 atGrid(float2 p) {
     return vectors.SampleLevel(linearClamp, (p + 0.5) / (4 * float2(w,h)), 0);
 }
 
+// Limit outliers to the middle two neighbours, i.e. a component-wise
+// five-point median. Ease off near stationary regions and motion boundaries.
+float4 consistentPrior(float2 p) {
+    float4 v = atGrid(p);
+    float4 a = atGrid(p - float2(4, 0)), b = atGrid(p + float2(4, 0));
+    float4 c = atGrid(p - float2(0, 4)), d = atGrid(p + float2(0, 4));
+    float4 lo = max(min(a,b), min(c,d)), hi = min(max(a,b), max(c,d));
+    float4 median = clamp(v, min(lo,hi), max(lo,hi));
+    float4 support = min(abs(a) + abs(b), abs(c) + abs(d));
+    return lerp(v, median, saturate(min(support, abs(v))));
+}
+
 float patchCost(float2 center, float2 delta, bool reverse) {
     float cost = 0;
     [unroll] for (int y = -2; y <= 2; y++) {
@@ -53,7 +65,10 @@ float patchCost(float2 center, float2 delta, bool reverse) {
 
 float2 search(float2 p, float2 prior, bool reverse) {
     float2 best = 0;
+    float strength = lerp(0.003, 0.12, saturate(length(prior)));
     float cost = patchCost(p, best, reverse);
+    // Penalize false stops on a moving surface, but keep exact static matches.
+    cost += strength * min(length(prior), 4) * saturate(cost * 8);
     // Keep the broad search at coarse scales. At high resolution refine
     // the propagated motion within a single pixel in each direction.
     int radius = coarsest ? 4 : (max(size.x, size.y) > 400 ? 1 : 2);
@@ -61,7 +76,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
     [loop] for (int y = -radius; y <= radius; ++y) {
         [loop] for (int x = -radius; x <= radius; ++x) {
             float2 d = base + float2(x,y);
-            float trial = patchCost(p, d, reverse) + 0.003 * length(d - prior);
+            float trial = patchCost(p, d, reverse) + strength * length(d - prior);
             if (trial < cost) {
                 cost = trial;
                 best = d;
@@ -76,7 +91,7 @@ void estimate(uint2 id : SV_DispatchThreadID) {
     if (any(id >= (size + 3) / 4)) return;
     float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
     float4 prior = 0;
-    if (!coarsest) prior = 2 * atGrid((p + 0.5) * 0.5 - 0.5);
+    if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
     nextVectors[id] = float4(search(p, prior.xy, false), search(p, prior.zw, true));
 }
 
@@ -121,6 +136,19 @@ Candidate warp(float2 p, bool reverse) {
     return c;
 }
 
+// Only protect fixed near-white strokes. Matching a single pixel would also
+// lock moving, repeated textures to the screen during a camera pan.
+bool nearWhite(float3 a, float3 b) {
+    // Allow the background to differ slightly behind antialiased glyphs.
+    return all(min(a,b) >= 0.85) && difference(a,b) < 0.125;
+}
+
+bool stableWhite(int2 p) {
+    if (any(p < 0) || any(p >= int2(size))) return false;
+    // Require a brighter anchor so that pale moving grids remain eligible.
+    return all(min(imageA[p].rgb, imageB[p].rgb) >= 0.95);
+}
+
 void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     a = warp(p, false);
     b = warp(p, true);
@@ -129,6 +157,14 @@ void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     raw = (left + right) * 0.5;
     a.f1.yz = float2(difference(a.rgb, b.rgb), difference(left, right));
     b.f1.yz = a.f1.yz;
+    [branch] if (nearWhite(left, right)) {
+        int2 q = int2(p);
+        if (stableWhite(q + int2(1,0)) || stableWhite(q - int2(1,0)) ||
+            stableWhite(q + int2(0,1)) || stableWhite(q - int2(0,1))) {
+            // Mask both warped candidates in training and inference.
+            a.f1.w = b.f1.w = 1;
+        }
+    }
 }
 
 float score(Candidate c) {

@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-// A context owns a hardware D3D11 device. Use it on one thread at a time.
+// A context holds a D3D11 device reference. Use it on one thread at a time.
 // adapter = -1 selects the hardware adapter with the most dedicated memory.
 typedef struct FxContext FxContext;
 typedef struct FxTiming {
@@ -24,6 +24,19 @@ FX_API FxContext* fxCreate(const wchar_t* shader, int adapter);
 FX_API const wchar_t* fxAdapter(FxContext* context);
 FX_API const char* fxLastError(void);
 FX_API void fxDestroy(FxContext* context);
+
+// GPU-only context for a caller-owned D3D11 device. Call on the thread that
+// owns the immediate context. Dispatch is asynchronous and restores its state.
+struct ID3D11Device;
+struct ID3D11ShaderResourceView;
+struct ID3D11UnorderedAccessView;
+FX_API FxContext* fxCreateD3D11(const wchar_t* shader, struct ID3D11Device* device);
+// A/B: RGBA8 or BGRA8 UNORM SRVs. Output: distinct RGBA8 UNORM UAV.
+// All views must be ordinary, equally sized 2D textures at mip 0.
+// Use the same weight layout as fxMidpoint. Zero means submitted, not completed.
+FX_API int fxMidpointD3D11(FxContext* context, struct ID3D11ShaderResourceView* a,
+                          struct ID3D11ShaderResourceView* b, const float* weights,
+                          struct ID3D11UnorderedAccessView* output);
 
 // Packed RGBA8, width*height*4 bytes each. Input alpha is ignored.
 // weights: 121 floats in row-major w, b, out, bias order. Null selects flow only.
