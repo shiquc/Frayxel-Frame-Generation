@@ -104,26 +104,36 @@ def measure(result, target, moving, previous):
 
 
 def compare(root, methods, output):
-    """One row per shot and mode, followed by pixel-weighted totals."""
+    """Pixel-weighted means and equally weighted temporal peaks, per shot and overall."""
     root = Path(root)
     rows = io.StringIO()
     writer = csv.writer(rows)
     writer.writerow(["shot", "mode", "pairs", "transitions", "psnr_db", "moving_mae", "temporal_mae",
-                     "extra_edge_pct", "missing_edge_pct", "reference_edges"])
+                     "extra_edge_pct", "missing_edge_pct", "reference_edges",
+                     "temporal_p95", "temporal_max", "worst_transition_end"])
     totals = {name: np.zeros(9) for name in methods}
+    transitions_by_mode = {name: [] for name in methods}
     count = transitions = 0
 
-    def report(shot, sums, pairs, links):
+    def report(shot, sums, pairs, links, start):
         for mode, values in sums.items():
             channels, squared, error, moved, change, linked, extra, missed, edges = values
             db = 10 * math.log10(255 ** 2 * channels / squared) if squared else math.inf
+            peaks = ["", "", ""]
+            if links:
+                # Pool individual transitions, never the percentiles of shots.
+                samples = transitions_by_mode[mode][start:]
+                errors = [error for error, _ in samples]
+                worst = int(np.argmax(errors))
+                peaks = [f"{np.percentile(errors, 95):.5f}", f"{errors[worst]:.5f}", samples[worst][1]]
             writer.writerow([shot, mode, pairs, links, f"{db:.5f}",
                              f"{error/moved:.5f}" if moved else "",
                              f"{change/linked:.5f}" if linked else "",
                              f"{100*extra/edges:.5f}" if edges else "",
-                             f"{100*missed/edges:.5f}" if edges else "", int(edges)])
+                             f"{100*missed/edges:.5f}" if edges else "", int(edges), *peaks])
 
     for shot in sorted(p for p in root.glob("*/*") if p.is_dir()):
+        shot_id = shot.relative_to(root).as_posix()
         sums = {name: np.zeros(9) for name in methods}
         previous = {}
         end = last = None
@@ -139,18 +149,20 @@ def compare(root, methods, output):
             for mode, (generate, model) in methods.items():
                 result = generate(a, b, model, flow_only=model is None)
                 values, previous[mode] = measure(result, target, moving, previous.get(mode))
+                if values[5]:
+                    transitions_by_mode[mode].append((values[4] / values[5], f"{shot_id}/{name}"))
                 sums[mode][:6] += values
                 sums[mode][6:] += contour_counts(result, reference)
             pairs += 1
             last, end = index, b
-        report(shot.relative_to(root).as_posix(), sums, pairs, links)
+        report(shot_id, sums, pairs, links, transitions)
         for mode in methods:
             totals[mode] += sums[mode]
         count += pairs
         transitions += links
     if not count:
         raise ValueError("No game/shot directories in split")
-    report("ALL", totals, count, transitions)
+    report("ALL", totals, count, transitions, 0)
     atomic_write(output, rows.getvalue().encode())
     print("\n".join(rows.getvalue().splitlines()[-len(methods):]))
 

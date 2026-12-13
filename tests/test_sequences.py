@@ -84,6 +84,29 @@ class SequenceTests(unittest.TestCase):
                 train(folder, self.root / "model", 1, 42, False)
         train(self.out / "train", self.root / "model", 1, 42, False)
 
+    def test_temporal_peaks_across_shots(self):
+        self.items.append(dict(self.items[1], shot="second", first=2, last=6))
+        self.items.append(dict(self.items[1], shot="single", last=2))
+        for j in (5, 6):
+            write_rgb(self.root / f"val/{j:05d}.png", np.full((32, 32, 3), 30+j, np.uint8))
+        self.build()
+
+        def vary(a, b, model, flow_only):
+            return a + (10 if a[0, 0, 0] == 34 else 0)
+
+        report = self.root / "peaks.csv"
+        compare(self.out / "val", {"test": (vary, None)}, report)
+        with report.open() as f:
+            first, second, single, total = csv.DictReader(f)
+        self.assertEqual(float(first["temporal_p95"]), 0)
+        self.assertEqual(float(second["temporal_p95"]), 10)
+        for column in ("temporal_p95", "temporal_max", "worst_transition_end"):
+            self.assertFalse(single[column])
+        self.assertEqual(float(total["temporal_mae"]), 5)
+        self.assertEqual(float(total["temporal_p95"]), 9.5)
+        self.assertEqual(float(total["temporal_max"]), 10)
+        self.assertEqual(total["worst_transition_end"], "game1/second/00005")
+
     def test_edge_tolerance(self):
         image = np.zeros((32, 32, 3), np.uint8)
         image[:, 16:] = 255
