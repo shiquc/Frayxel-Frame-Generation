@@ -51,15 +51,19 @@ float4 consistentPrior(float2 p) {
 }
 
 float patchCost(float2 center, float2 delta, bool reverse) {
-    float cost = 0;
-    [unroll] for (int y = -2; y <= 2; y++) {
-        [unroll] for (int x = -2; x <= 2; x++) {
 #ifdef FX_FINE_GRID
-            // Sample the same footprint at 13 alternating positions. The
-            // coarser grids keep all 25 taps for large-displacement search.
-            if ((x + y) % 2 != 0) continue;
+    // Nine samples near the target block. Keep the full 5x5 search patch
+    // for coarse levels where choosing the right object matters most.
+    const int extent = 1;
+    const float spacing = 3.0;
+#else
+    const int extent = 2;
+    const float spacing = 1.5;
 #endif
-            float2 p = center + float2(x,y) * 1.5 + 0.5;
+    float cost = 0;
+    [unroll] for (int y = -extent; y <= extent; y++) {
+        [unroll] for (int x = -extent; x <= extent; x++) {
+            float2 p = center + float2(x,y) * spacing + 0.5;
             float2 a = luma.SampleLevel(linearClamp, p / size, 0);
             float2 b = luma.SampleLevel(linearClamp, (p + delta) / size, 0);
             cost += abs(reverse ? a.y - b.x : a.x - b.y);

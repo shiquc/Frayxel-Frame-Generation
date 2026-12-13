@@ -1,0 +1,173 @@
+"""Prepare native frame sequences split by game, and evaluate consecutive midpoints."""
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import math
+import re
+import tempfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .core import validate
+from .data import read_rgb, triplets, write_rgb
+from .model import GPU_MODEL, atomic_write, load_model
+
+
+def prepare(manifest, output):
+    """Each entry describes one continuous shot. Never split after sampling."""
+    manifest, output = Path(manifest), Path(output)
+    if output.exists():
+        raise ValueError("Choose a new output directory")
+    entries = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Expected a nonempty list of shots")
+    games, frames, shots = {}, {}, set()
+    for item in entries:
+        split, game, shot = (item[k] for k in ("split", "game", "shot"))
+        if split not in ("train", "val", "test"):
+            raise ValueError("Unknown split")
+        if not all(re.fullmatch(r"[a-z0-9][a-z0-9_-]*", k) for k in (game, shot)):
+            raise ValueError("Use lowercase IDs without path separators")
+        if games.setdefault(game, split) != split:
+            raise ValueError(f"Game in multiple splits: {game}")
+        if (game, shot) in shots:
+            raise ValueError(f"Duplicate shot: {game}/{shot}")
+        shots.add((game, shot))
+        if not all(isinstance(item[k], str) and item[k].strip() for k in ("directory", "source", "rights")):
+            raise ValueError("Document the directory, source and permitted use")
+        if split == "train" and item.get("training_allowed") is not True:
+            raise ValueError(f"No training permission recorded for {game}")
+        if item.get("native") is not True or not math.isfinite(item["fps"]) or item["fps"] < 59:
+            raise ValueError("Expected native frames at 59 fps or above")
+        if not (type(item["first"]) is int and type(item["last"]) is int
+                and 0 <= item["first"] <= item["last"] - 2 <= 99997):
+            raise ValueError("Expected at least three frames numbered 00000 to 99999")
+    if set(games.values()) != {"train", "val", "test"}:
+        raise ValueError("Provide separate train, val and test games")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        staging = Path(tmp) / "data"
+        for item in entries:
+            split = item["split"]
+            dest = staging / split / item["game"] / item["shot"]
+            source = manifest.parent / item["directory"]
+            window, digests = [], []
+            for index in range(item["first"], item["last"] + 1):
+                frame = read_rgb(source / f"{index:05d}.png")
+                validate(window[-1] if window else frame, frame)
+                digest = hashlib.sha256(frame).hexdigest()
+                if digests and digest == digests[-1]:
+                    raise ValueError(f"Repeated consecutive frame: {source}/{index}")
+                if frames.setdefault(digest, split) != split:
+                    raise ValueError(f"Identical frame in multiple splits: {source}/{index}")
+                digests.append(digest)
+                window.append(frame)
+                if len(window) == 3:
+                    for name, image in zip(("a", "mid", "b"), window):
+                        write_rgb(dest / f"{index-1:05d}" / (name + ".png"), image)
+                    window = window[-1:]
+            item["rgb_sha256"] = digests
+            item["triplets"] = (len(digests) - 1) // 2
+        lock = {"format": "frayxel-sequences-v1", "shots": entries}
+        (staging / "frayxel-sequences.lock.json").write_text(json.dumps(lock, indent=2), encoding="utf-8")
+        staging.rename(output)
+
+
+def measure(result, target, moving, previous):
+    """Return additive totals. Temporal error compares adjacent signed residuals."""
+    residual = result.astype(np.int16) - target
+    err = np.abs(residual)
+    delta = np.abs(residual - previous) if previous is not None else None
+    values = [target.size, np.square(residual, dtype=np.int32).sum(dtype=np.int64),
+              err[moving].sum(), 3 * np.count_nonzero(moving),
+              delta.sum() if delta is not None else 0, delta.size if delta is not None else 0]
+    return np.array(values, dtype=np.float64), residual
+
+
+def compare(root, methods, output):
+    """One row per shot and mode, followed by pixel-weighted totals."""
+    root = Path(root)
+    rows = io.StringIO()
+    writer = csv.writer(rows)
+    writer.writerow(["shot", "mode", "pairs", "transitions", "psnr_db", "moving_mae", "temporal_mae"])
+    totals = {name: np.zeros(6) for name in methods}
+    count = transitions = 0
+
+    def report(shot, sums, pairs, links):
+        for mode, (channels, squared, error, moved, change, linked) in sums.items():
+            db = 10 * math.log10(255 ** 2 * channels / squared) if squared else math.inf
+            writer.writerow([shot, mode, pairs, links, f"{db:.5f}",
+                             f"{error/moved:.5f}" if moved else "",
+                             f"{change/linked:.5f}" if linked else ""])
+
+    for shot in sorted(p for p in root.glob("*/*") if p.is_dir()):
+        sums = {name: np.zeros(6) for name in methods}
+        previous = {}
+        end = last = None
+        pairs = links = 0
+        for name, a, target, b in triplets(shot):
+            index = int(name)
+            if last is not None:
+                if index != last + 2 or not np.array_equal(end, a):
+                    raise ValueError(f"Discontinuous triplets at {shot}/{name}")
+                links += 1
+            moving = cv2.absdiff(a, b).max(axis=2) > 12
+            for mode, (generate, model) in methods.items():
+                result = generate(a, b, model, flow_only=model is None)
+                values, previous[mode] = measure(result, target, moving, previous.get(mode))
+                sums[mode] += values
+                totals[mode] += values
+            pairs += 1
+            last, end = index, b
+        report(shot.relative_to(root).as_posix(), sums, pairs, links)
+        count += pairs
+        transitions += links
+    if not count:
+        raise ValueError("No game/shot directories in split")
+    report("ALL", totals, count, transitions)
+    atomic_write(output, rows.getvalue().encode())
+    print("\n".join(rows.getvalue().splitlines()[-len(methods):]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    build = commands.add_parser("prepare")
+    build.add_argument("manifest", type=Path)
+    build.add_argument("output", type=Path)
+    score = commands.add_parser("compare")
+    score.add_argument("split", type=Path)
+    score.add_argument("--baseline", type=Path, default=GPU_MODEL)
+    score.add_argument("--baseline-shader", type=Path, help="compatible reference HLSL for A/B testing")
+    score.add_argument("--candidate", type=Path, required=True)
+    score.add_argument("--csv", type=Path, required=True)
+    score.add_argument("--adapter", type=int, default=-1)
+    args = parser.parse_args()
+    try:
+        if args.command == "prepare":
+            prepare(args.manifest, args.output)
+        else:
+            from .gpu import D3D11
+            if args.csv.suffix.lower() != ".csv":
+                raise ValueError("Use a .csv output path")
+            with D3D11(args.adapter) as gpu, D3D11(args.adapter, shader=args.baseline_shader) as old:
+                print(gpu.adapter)
+                methods = {"flow": (gpu.interpolate, None),
+                           "baseline": (old.interpolate, load_model(args.baseline)),
+                           "candidate": (gpu.interpolate, load_model(args.candidate))}
+                if args.baseline_shader:
+                    methods["baseline_flow"] = (old.interpolate, None)
+                    methods["shader_only"] = (gpu.interpolate, load_model(args.baseline))
+                compare(args.split, methods, args.csv)
+    except (ValueError, TypeError, KeyError, OSError, RuntimeError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

@@ -74,12 +74,16 @@ def predict(features, colors, params):
     return result, weights, hidden
 
 
-def gradients(features, colors, target, params):
+def gradients(features, colors, target, params, squared_weight=0.0):
     result, weights, hidden = predict(features, colors, params)
     residual = result - target
     # Charbonnier loss behaves like absolute error, with a smooth minimum.
     smooth = np.sqrt(residual ** 2 + 1e-5)
     d_rgb = residual / smooth / residual.size
+    if squared_weight:
+        # Increase the influence of large colour errors during training only.
+        smooth += squared_weight * residual ** 2
+        d_rgb += (2 * squared_weight / residual.size) * residual
     d_score = weights[:, :2] * np.einsum(
         "nck,nk->nc", colors[:, :2] - result[:, None, :], d_rgb
     )

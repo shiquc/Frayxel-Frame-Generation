@@ -44,9 +44,10 @@ def load_library():
 class D3D11:
     """Reuse one instance per worker, on a single thread."""
 
-    def __init__(self, adapter=-1):
+    def __init__(self, adapter=-1, *, shader=None):
         self.lib = load_library()
-        shader = Path(__file__).with_name("midpoint.hlsl").resolve()
+        self.custom_shader = shader is not None
+        shader = (Path(shader) if self.custom_shader else Path(__file__).with_name("midpoint.hlsl")).resolve()
         self.handle = self.lib.fxCreate(str(shader), adapter)
         if not self.handle:
             self._fail()

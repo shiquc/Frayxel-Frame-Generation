@@ -65,7 +65,15 @@ def checkpoint(path, groups, metadata):
     atomic_write(path, buffer.getvalue())
 
 
-def train(root, out, epochs, seed, resume, gpu=None):
+def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None):
+    root = Path(root).resolve()
+    # Reject held-out paths and recursive loads of the entire prepared dataset.
+    marker = "frayxel-sequences.lock.json"
+    for parent in root.parents:
+        if (parent / marker).is_file() and not root.is_relative_to(parent / "train"):
+            raise ValueError("Only the train split can be used for training")
+    if any(root.rglob(marker)):
+        raise ValueError("Select the train split instead of its parent directory")
     out = Path(out)
     state_path = out / "checkpoint.npz"
     model_path = out / "model.json"
@@ -77,7 +85,9 @@ def train(root, out, epochs, seed, resume, gpu=None):
     groups = {"model": params, "first": first, "second": second}
     start, step = 0, 0
     expected_hash = None
-    backend = "d3d11-block-v4" if gpu is not None else "dis"
+    if gpu is not None and gpu.custom_shader:
+        raise ValueError("Custom comparison shaders cannot produce training checkpoints")
+    backend = "d3d11-block-v5-grid9" if gpu is not None else "dis"
     if resume:
         with np.load(state_path, allow_pickle=False) as saved:
             metadata = json.loads(saved["metadata"].item())
@@ -85,6 +95,10 @@ def train(root, out, epochs, seed, resume, gpu=None):
                 raise ValueError("Incompatible training checkpoint")
             if metadata.get("backend", "dis") != backend:
                 raise ValueError("Resume with the original training backend or start a new run")
+            saved_weight = metadata.get("squared_weight", 0.0)
+            if squared_weight is not None and squared_weight != saved_weight:
+                raise ValueError("Resume with the original squared weight or start a new run")
+            squared_weight = saved_weight
             seed = metadata["seed"]
             start, step = metadata["epochs"], metadata["step"]
             expected_hash = metadata["dataset_sha256"]
@@ -94,6 +108,10 @@ def train(root, out, epochs, seed, resume, gpu=None):
                     if arr.shape != shape or arr.dtype != np.float32 or not np.isfinite(arr).all():
                         raise ValueError("Invalid checkpoint tensor")
                     group[key] = arr
+    if squared_weight is None:
+        squared_weight = 0.0
+    if not np.isfinite(squared_weight) or squared_weight < 0:
+        raise ValueError("Squared weight must be finite and nonnegative")
     if epochs < start:
         raise ValueError("--epochs is the total epoch count, including completed epochs")
     samples = []
@@ -110,7 +128,7 @@ def train(root, out, epochs, seed, resume, gpu=None):
         total_loss = 0.0
         for offset in range(0, len(order), 1024):
             idx = order[offset:offset + 1024]
-            loss, grads = gradients(features[idx], colors[idx], targets[idx], params)
+            loss, grads = gradients(features[idx], colors[idx], targets[idx], params, squared_weight)
             if not np.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
             step += 1
@@ -118,6 +136,8 @@ def train(root, out, epochs, seed, resume, gpu=None):
             total_loss += loss * len(idx)
         metadata = {"schema": SCHEMA, "backend": backend, "seed": seed, "epochs": epoch + 1, "step": step,
                     "triplets": triplet_count, "dataset_sha256": fingerprint}
+        if squared_weight:
+            metadata["squared_weight"] = squared_weight
         checkpoint(state_path, groups, metadata)
         save_model(model_path, params, metadata)
         print(f"epoch {epoch + 1}/{epochs} loss={total_loss / len(order):.6f}", flush=True)

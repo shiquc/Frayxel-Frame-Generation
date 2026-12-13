@@ -103,6 +103,8 @@ def main():
     fit.add_argument("--epochs", type=positive, default=12)
     fit.add_argument("--seed", type=int, default=42)
     fit.add_argument("--resume", action="store_true")
+    fit.add_argument("--squared-weight", type=float,
+                     help="add this multiple of RGB MSE to Charbonnier loss (default 0, inherited on resume)")
     infer = commands.add_parser("interpolate", help="generate one midpoint PNG")
     infer.add_argument("a", type=Path)
     infer.add_argument("b", type=Path)
@@ -136,7 +138,7 @@ def main():
             if gpu:
                 print(f"D3D11: {gpu.adapter}")
             if args.command == "train":
-                train(args.directory, args.out, args.epochs, args.seed, args.resume, gpu)
+                train(args.directory, args.out, args.epochs, args.seed, args.resume, gpu, args.squared_weight)
             elif args.command == "interpolate":
                 if args.output.resolve() in (args.a.resolve(), args.b.resolve()):
                     parser.error("Output must differ from both inputs")

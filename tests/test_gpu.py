@@ -1,5 +1,6 @@
 """Hardware integration checks. Set FRAYXEL_DLL or build the Windows Release target."""
 
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -100,6 +101,18 @@ class GpuTests(unittest.TestCase):
             train(data, run, 1, 42, False, self.gpu)
             with self.assertRaisesRegex(ValueError, "original training backend"):
                 train(data, run, 2, 42, True)
+            path = run / "checkpoint.npz"
+            original = path.read_bytes()
+            with np.load(path, allow_pickle=False) as saved:
+                arrays = dict(saved)
+            meta = json.loads(arrays["metadata"].item())
+            self.assertEqual(meta["backend"], "d3d11-block-v5-grid9")
+            meta["backend"] = "d3d11-block-v4"
+            arrays["metadata"] = json.dumps(meta)
+            np.savez(path, **arrays)
+            with self.assertRaisesRegex(ValueError, "original training backend"):
+                train(data, run, 2, 42, True, self.gpu)
+            path.write_bytes(original)
             train(data, run, 2, 42, True, self.gpu)
             train(data, root / "full", 2, 42, False, self.gpu)
             resumed = load_model(run / "model.json")
