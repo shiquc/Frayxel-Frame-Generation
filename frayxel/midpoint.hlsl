@@ -54,6 +54,11 @@ float patchCost(float2 center, float2 delta, bool reverse) {
     float cost = 0;
     [unroll] for (int y = -2; y <= 2; y++) {
         [unroll] for (int x = -2; x <= 2; x++) {
+#ifdef FX_FINE_GRID
+            // Sample the same footprint at 13 alternating positions. The
+            // coarser grids keep all 25 taps for large-displacement search.
+            if ((x + y) % 2 != 0) continue;
+#endif
             float2 p = center + float2(x,y) * 1.5 + 0.5;
             float2 a = luma.SampleLevel(linearClamp, p / size, 0);
             float2 b = luma.SampleLevel(linearClamp, (p + delta) / size, 0);
@@ -143,7 +148,9 @@ Candidate warp(float2 p, bool reverse) {
 // weaker side if the better pair also beats the original color agreement.
 float repairWeight(float error, float otherError, float disagreement) {
     float margin = min(otherError, disagreement) - error;
-    return saturate(8 * margin) * saturate(1 - 3 * error);
+    // A 1/16 color advantage is enough to favor the better trajectory.
+    // Fade the correction when even the better match is unreliable.
+    return saturate(16 * margin) * saturate(1 - 3 * error);
 }
 
 void repairPair(inout Candidate a, inout Candidate b) {
@@ -185,6 +192,9 @@ void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
             stableWhite(q + int2(0,1)) || stableWhite(q - int2(0,1))) {
             // Mask both warped candidates in training and inference.
             a.f1.w = b.f1.w = 1;
+            // Flow-only averages colors directly and never evaluates score().
+            a.rgb = b.rgb = raw;
+            a.f1.y = b.f1.y = 0;
         }
     }
 }

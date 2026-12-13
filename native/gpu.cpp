@@ -168,7 +168,7 @@ struct FxContext {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11DeviceContext> immediate;
-    ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, compose, gather;
+    ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, refine, compose, gather;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Query> disjoint;
@@ -200,9 +200,10 @@ struct FxContext {
 
     void initialize(const wchar_t* file) {
         if (!file) throw std::invalid_argument("Missing shader path");
-        auto compile = [&](const char* entry, ComPtr<ID3D11ComputeShader>& shader) {
+        auto compile = [&](const char* entry, ComPtr<ID3D11ComputeShader>& shader,
+                           const D3D_SHADER_MACRO* defines = nullptr) {
             ComPtr<ID3DBlob> code, diagnostics;
-            HRESULT hr = D3DCompileFromFile(file, nullptr, nullptr, entry, "cs_5_0",
+            HRESULT hr = D3DCompileFromFile(file, defines, nullptr, entry, "cs_5_0",
                                              D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);
             if (FAILED(hr) && diagnostics)
                 throw std::runtime_error(static_cast<const char*>(diagnostics->GetBufferPointer()));
@@ -213,6 +214,8 @@ struct FxContext {
         compile("luminance", luminance);
         compile("shrink", shrink);
         compile("estimate", estimate);
+        const D3D_SHADER_MACRO finalPass[] = {{"FX_FINE_GRID", "1"}, {nullptr, nullptr}};
+        compile("estimate", refine, finalPass);
         compile("compose", compose);
         compile("gather", gather);
         constants = buffer(device.Get(), sizeof(Settings), D3D11_BIND_CONSTANT_BUFFER);
@@ -279,7 +282,10 @@ struct FxContext {
         ID3D11ShaderResourceView* coarse = nullptr;
         for (auto it = frames->levels.rbegin(); it != frames->levels.rend(); ++it) {
             Settings settings{it->width, it->height, coarse ? 0u : 1u, 0, {}};
-            run(estimate.Get(), settings, (it->width+31)/32, (it->height+31)/32,
+            // Keep the dense cost for all coarse levels, including the one
+            // that determines the displacement in small input images.
+            bool fine = &*it == &frames->levels.front() && coarse && std::max(it->width, it->height) > 400;
+            run(fine ? refine.Get() : estimate.Get(), settings, (it->width+31)/32, (it->height+31)/32,
                 it->luma.srv.Get(), coarse, 1, it->flow.uav.Get());
             coarse = it->flow.srv.Get();
         }
