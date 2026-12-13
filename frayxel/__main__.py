@@ -4,6 +4,7 @@ import argparse
 import csv
 import io
 import math
+from contextlib import nullcontext
 from pathlib import Path
 from time import perf_counter
 
@@ -26,31 +27,46 @@ def psnr(mse):
     return 10 * math.log10(255 ** 2 / mse) if mse else math.inf
 
 
-def evaluate(root, model, output):
+def evaluate(root, model, output, gpu=None):
     csv_text = io.StringIO()
     writer = csv.writer(csv_text)
     methods = ("blend", "flow", "frayxel")
-    writer.writerow(["sample", "blend_db", "flow_db", "frayxel_db", "frayxel_cpu_ms"])
+    headers = ["sample", "blend_db", "flow_db", "frayxel_db"]
+    headers += ["wall_ms", "gpu_flow_ms", "gpu_fusion_ms"] if gpu else ["frayxel_cpu_ms"]
+    writer.writerow(headers)
+    generate = gpu.interpolate if gpu else interpolate
+    gpu_times = []
     errors = np.zeros(3, dtype=np.float64)
     count = 0
     timings = []
     for name, a, target, b in triplets(root):
         blend = np.rint((a.astype(np.float32) + b) * .5).astype(np.uint8)
-        flow = interpolate(a, b, flow_only=True)
+        flow = generate(a, b, flow_only=True)
         start = perf_counter()
-        result = interpolate(a, b, model)
+        result = generate(a, b, model)
         elapsed = (perf_counter() - start) * 1000
         timings.append(elapsed)
         reference = target.astype(np.float32)
         squared = [np.sum((im - reference) ** 2, dtype=np.float64) for im in (blend, flow, result)]
         errors += squared
         count += target.size
-        writer.writerow([name, *[f"{psnr(value / target.size):.4f}" for value in squared],
-                         f"{elapsed:.3f}"])
+        row = [name, *[f"{psnr(value / target.size):.4f}" for value in squared], f"{elapsed:.3f}"]
+        if gpu:
+            times = gpu.timing.flow_ms, gpu.timing.fusion_ms
+            if min(times) >= 0:
+                gpu_times.append(times)
+                row.extend(f"{value:.4f}" for value in times)
+            else:
+                row.extend(["", ""])
+        writer.writerow(row)
     for method, error in zip(methods, errors):
         print(f"{method}: {psnr(error / count):.3f} dB")
-    print(f"pairs={len(timings)} CPU median={np.median(timings):.2f} ms "
+    print(f"pairs={len(timings)} wall median={np.median(timings):.2f} ms "
           f"p95={np.percentile(timings, 95):.2f} ms")
+    if gpu_times:
+        total = np.sum(gpu_times, axis=1)
+        print(f"GPU samples={len(total)} median={np.median(total):.3f} ms "
+              f"p95={np.percentile(total, 95):.3f} ms")
     if output:
         atomic_write(output, csv_text.getvalue().encode("utf-8"))
 
@@ -79,25 +95,39 @@ def main():
     score.add_argument("directory", type=Path)
     score.add_argument("--model", type=Path, default=DEFAULT_MODEL)
     score.add_argument("--csv", type=Path)
+    for command in (fit, infer, score):
+        command.add_argument("--backend", choices=("cpu", "d3d11"), default="cpu")
+        command.add_argument("--adapter", type=int, help="DXGI adapter index for D3D11")
     args = parser.parse_args()
     try:
         if args.command == "demo":
             if args.count < 2:
                 parser.error("demo needs at least two samples for train and val")
             make_dataset(args.directory, args.count, args.seed)
-        elif args.command == "train":
-            train(args.directory, args.out, args.epochs, args.seed, args.resume)
-        elif args.command == "interpolate":
-            if args.output.resolve() in (args.a.resolve(), args.b.resolve()):
-                parser.error("Output must differ from both inputs")
-            model = None if args.flow_only else load_model(args.model)
-            result = interpolate(read_rgb(args.a), read_rgb(args.b), model, flow_only=args.flow_only)
-            write_rgb(args.output, result)
-        else:
-            if args.csv and args.csv.suffix.lower() != ".csv":
-                parser.error("Use a .csv output path")
-            evaluate(args.directory, load_model(args.model), args.csv)
-    except (ValueError, OSError, KeyError, FloatingPointError) as error:
+            return
+        if args.adapter is not None and (args.backend != "d3d11" or args.adapter < 0):
+            parser.error("--adapter requires --backend d3d11 and a nonnegative index")
+        context = nullcontext()
+        if args.backend == "d3d11":
+            from .gpu import D3D11
+            context = D3D11(args.adapter if args.adapter is not None else -1)
+        with context as gpu:
+            if gpu:
+                print(f"D3D11: {gpu.adapter}")
+            if args.command == "train":
+                train(args.directory, args.out, args.epochs, args.seed, args.resume, gpu)
+            elif args.command == "interpolate":
+                if args.output.resolve() in (args.a.resolve(), args.b.resolve()):
+                    parser.error("Output must differ from both inputs")
+                model = None if args.flow_only else load_model(args.model)
+                generate = gpu.interpolate if gpu else interpolate
+                result = generate(read_rgb(args.a), read_rgb(args.b), model, flow_only=args.flow_only)
+                write_rgb(args.output, result)
+            else:
+                if args.csv and args.csv.suffix.lower() != ".csv":
+                    parser.error("Use a .csv output path")
+                evaluate(args.directory, load_model(args.model), args.csv, gpu)
+    except (ValueError, OSError, KeyError, RuntimeError, FloatingPointError) as error:
         parser.error(str(error))
 
 

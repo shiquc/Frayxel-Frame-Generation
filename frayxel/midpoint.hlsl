@@ -1,0 +1,179 @@
+// All coordinates are pixel-centered (top left = 0,0). RG = A->B, BA = B->A.
+cbuffer Settings : register(b0) {
+    uint2 size;
+    uint coarsest;
+    uint passValue; // compose: 1 for flow-only, gather: number of samples
+    float4 weights[31];  // 8 x 12, 12 hidden biases, 12 output weights, scalar bias
+};
+Texture2D<float4> imageA : register(t0);
+Texture2D<float4> imageB : register(t1);
+Texture2D<float2> luma : register(t2);
+Texture2D<float4> vectors : register(t3);
+StructuredBuffer<uint> indices : register(t4);
+SamplerState linearClamp : register(s0);
+RWTexture2D<float2> nextLuma : register(u0);
+RWTexture2D<float4> nextVectors : register(u1);
+RWTexture2D<float4> outputImage : register(u2);
+
+[numthreads(8,8,1)]
+void luminance(uint2 p : SV_DispatchThreadID) {
+    if (any(p >= size)) return;
+    const float3 coeff = float3(0.299, 0.587, 0.114);
+    nextLuma[p] = float2(dot(imageA[p].rgb, coeff), dot(imageB[p].rgb, coeff));
+}
+
+[numthreads(8,8,1)]
+void shrink(uint2 p : SV_DispatchThreadID) {
+    if (any(p >= size)) return;
+    uint w, h;
+    luma.GetDimensions(w, h);
+    nextLuma[p] = luma.SampleLevel(linearClamp, (2.0 * p + 1) / float2(w,h), 0);
+}
+
+// A compact vector grid with one vector pair per 4x4 block. Grid spacing stays
+// exactly four pixels even when the image has a partial block at the edge.
+float4 atGrid(float2 p) {
+    uint w, h;
+    vectors.GetDimensions(w, h);
+    return vectors.SampleLevel(linearClamp, (p + 0.5) / (4 * float2(w,h)), 0);
+}
+
+float patchCost(float2 center, float2 delta, bool reverse) {
+    float cost = 0;
+    [unroll] for (int y = -2; y <= 2; y++) {
+        [unroll] for (int x = -2; x <= 2; x++) {
+            float2 p = center + float2(x,y) * 1.5 + 0.5;
+            float2 a = luma.SampleLevel(linearClamp, p / size, 0);
+            float2 b = luma.SampleLevel(linearClamp, (p + delta) / size, 0);
+            cost += abs(reverse ? a.y - b.x : a.x - b.y);
+        }
+    }
+    return cost;
+}
+
+float2 search(float2 p, float2 prior, bool reverse) {
+    float2 best = 0;
+    float cost = patchCost(p, best, reverse);
+    // Keep the broad search at coarse scales. At high resolution refine
+    // the propagated motion within a single pixel in each direction.
+    int radius = coarsest ? 4 : (max(size.x, size.y) > 400 ? 1 : 2);
+    float2 base = round(prior);
+    [loop] for (int y = -radius; y <= radius; ++y) {
+        [loop] for (int x = -radius; x <= radius; ++x) {
+            float2 d = base + float2(x,y);
+            float trial = patchCost(p, d, reverse) + 0.003 * length(d - prior);
+            if (trial < cost) {
+                cost = trial;
+                best = d;
+            }
+        }
+    }
+    return best;
+}
+
+[numthreads(8,8,1)]
+void estimate(uint2 id : SV_DispatchThreadID) {
+    if (any(id >= (size + 3) / 4)) return;
+    float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
+    float4 prior = 0;
+    if (!coarsest) prior = 2 * atGrid((p + 0.5) * 0.5 - 0.5);
+    nextVectors[id] = float4(search(p, prior.xy, false), search(p, prior.zw, true));
+}
+
+float difference(float3 a, float3 b) {
+    float3 d = abs(a - b);
+    return max(d.r, max(d.g, d.b));
+}
+
+bool outside(float2 p) {
+    return any(p < 0) || any(p > float2(size) - 1);
+}
+
+float2 motion(float2 p, bool reverse) {
+    float4 v = atGrid(p);
+    return reverse ? v.zw : v.xy;
+}
+
+float3 colorAt(float2 p, bool reverse) {
+    float2 uv = (p + 0.5) / size;
+    return reverse ? imageB.SampleLevel(linearClamp, uv, 0).rgb
+                   : imageA.SampleLevel(linearClamp, uv, 0).rgb;
+}
+
+struct Candidate {
+    float4 f0;
+    float4 f1;
+    float3 rgb;
+};
+
+Candidate warp(float2 p, bool reverse) {
+    float2 q = p - 0.5 * motion(p, reverse);
+    q = p - 0.5 * motion(q, reverse);
+    float2 v = motion(q, reverse);
+    float2 end = q + v;
+    float2 back = motion(end, !reverse);
+    Candidate c;
+    c.rgb = colorAt(q, reverse);
+    c.f0 = float4(difference(c.rgb, colorAt(end, !reverse)),
+                  min(length(v + back) / (1 + 0.1 * length(v)), 4),
+                  min(length(q + v * 0.5 - p), 4), min(length(v) / 16, 4));
+    c.f1 = float4(outside(end), 0, 0, outside(q));
+    return c;
+}
+
+void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
+    a = warp(p, false);
+    b = warp(p, true);
+    float3 left = imageA[p].rgb;
+    float3 right = imageB[p].rgb;
+    raw = (left + right) * 0.5;
+    a.f1.yz = float2(difference(a.rgb, b.rgb), difference(left, right));
+    b.f1.yz = a.f1.yz;
+}
+
+float score(Candidate c) {
+    if (c.f1.w > 0) return -1e9;
+    float result = weights[30].x;
+    [unroll] for (int k = 0; k < 3; ++k) {
+        float4 h = weights[24+k];
+        [unroll] for (int i = 0; i < 4; ++i) {
+            h += c.f0[i] * weights[i*3+k] + c.f1[i] * weights[(i+4)*3+k];
+        }
+        // Stable tanh, including large negative inputs.
+        result += dot(2.0 / (1.0 + exp(-2.0 * clamp(h, -10, 10))) - 1.0, weights[27+k]);
+    }
+    return result;
+}
+
+[numthreads(8,8,1)]
+void compose(uint2 id : SV_DispatchThreadID) {
+    if (any(id >= size)) return;
+    Candidate a, b;
+    float3 raw;
+    candidates(id, a, b, raw);
+    float3 rgb = (a.rgb + b.rgb) * 0.5;
+    if (passValue == 0) {
+        float3 s = float3(score(a), score(b), 0);
+        float3 alpha = exp(s - max(0, max(s.x, s.y)));
+        alpha /= alpha.x + alpha.y + alpha.z;
+        rgb = a.rgb * alpha.x + b.rgb * alpha.y + raw * alpha.z;
+    }
+    outputImage[id] = float4(rgb, 1);
+}
+
+struct Record {
+    float4 a0, a1, b0, b1;
+    float3 left, right, raw;
+};
+RWStructuredBuffer<Record> records : register(u3);
+
+[numthreads(64,1,1)]
+void gather(uint index : SV_DispatchThreadID) {
+    if (index >= passValue) return;
+    uint pixel = indices[index];
+    Candidate a, b;
+    float3 raw;
+    candidates(uint2(pixel % size.x, pixel / size.x), a, b, raw);
+    Record r = {a.f0, a.f1, b.f0, b.f1, a.rgb, b.rgb, raw};
+    records[index] = r;
+}

@@ -14,3 +14,4 @@ outputs/
 *.log
 *.tmp
 .DS_Store
+/build/

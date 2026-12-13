@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.20)
+project(Frayxel VERSION 0.2.0 LANGUAGES CXX)
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "The D3D11 backend requires 64-bit Windows.")
+endif()
+
+add_library(frayxel_gpu SHARED native/gpu.cpp native/frayxel.h)
+target_compile_features(frayxel_gpu PRIVATE cxx_std_17)
+target_compile_definitions(frayxel_gpu PRIVATE FRAYXEL_BUILD NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(frayxel_gpu PRIVATE d3d11 dxgi d3dcompiler)
+target_include_directories(frayxel_gpu PUBLIC native)
+add_executable(frayxel native/main.cpp)
+target_compile_features(frayxel PRIVATE cxx_std_17)
+target_compile_definitions(frayxel PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(frayxel PRIVATE frayxel_gpu windowsapp windowscodecs ole32)
+add_custom_target(frayxel_assets ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/starter.json"
+        "$<TARGET_FILE_DIR:frayxel_gpu>"
+    DEPENDS frayxel_gpu
+    VERBATIM)
+add_dependencies(frayxel frayxel_assets)
+if(MSVC)
+    target_compile_options(frayxel_gpu PRIVATE /W4 /utf-8)
+    target_compile_options(frayxel PRIVATE /W4 /utf-8)
+endif()

@@ -1,0 +1,105 @@
+"""Windows D3D11 inference and sparse training feature extraction."""
+
+import ctypes as ct
+import os
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .core import validate
+from .model import SHAPES, load_model
+
+
+class Timing(ct.Structure):
+    _fields_ = [("flow_ms", ct.c_double), ("fusion_ms", ct.c_double)]
+
+
+def load_library():
+    if os.name != "nt" or ct.sizeof(ct.c_void_p) != 8:
+        raise OSError("The D3D11 backend requires 64-bit Windows")
+    root = Path(__file__).resolve().parent.parent
+    default = root / "build" / "Release" / "frayxel_gpu.dll"
+    path = Path(os.environ.get("FRAYXEL_DLL", default)).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"Build frayxel_gpu first or set FRAYXEL_DLL. Missing {path}")
+    lib = ct.CDLL(str(path))
+    ptr = ct.c_void_p
+    lib.fxCreate.argtypes = [ct.c_wchar_p, ct.c_int]
+    lib.fxCreate.restype = ptr
+    lib.fxAdapter.argtypes = [ptr]
+    lib.fxAdapter.restype = ct.c_wchar_p
+    lib.fxLastError.argtypes = []
+    lib.fxLastError.restype = ct.c_char_p
+    lib.fxDestroy.argtypes = [ptr]
+    lib.fxDestroy.restype = None
+    pair = [ptr, ct.c_uint, ct.c_uint, ptr, ptr]
+    lib.fxMidpoint.argtypes = pair + [ptr, ptr, ct.POINTER(Timing)]
+    lib.fxMidpoint.restype = ct.c_int
+    lib.fxSamples.argtypes = pair + [ptr, ct.c_uint, ptr]
+    lib.fxSamples.restype = ct.c_int
+    return lib
+
+
+class D3D11:
+    """Reuse one instance per worker, on a single thread."""
+
+    def __init__(self, adapter=-1):
+        self.lib = load_library()
+        shader = Path(__file__).with_name("midpoint.hlsl").resolve()
+        self.handle = self.lib.fxCreate(str(shader), adapter)
+        if not self.handle:
+            self._fail()
+        self.adapter = self.lib.fxAdapter(self.handle)
+        self.timing = Timing(-1, -1)
+
+    def _fail(self):
+        raise RuntimeError(self.lib.fxLastError().decode(errors="replace"))
+
+    def close(self):
+        if self.handle:
+            self.lib.fxDestroy(self.handle)
+            self.handle = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+    def _inputs(self, a, b):
+        if not self.handle:
+            raise RuntimeError("D3D11 context is closed")
+        validate(a, b)
+        return cv2.cvtColor(a, cv2.COLOR_RGB2RGBA), cv2.cvtColor(b, cv2.COLOR_RGB2RGBA)
+
+    def interpolate(self, a, b, model=None, *, flow_only=False):
+        left, right = self._inputs(a, b)
+        h, w = a.shape[:2]
+        result = np.empty_like(left)
+        weights = None
+        if not flow_only:
+            if model is None:
+                model = load_model()
+            if any(model[k].shape != shape for k, shape in SHAPES.items()):
+                raise ValueError("Invalid model shape")
+            weights = np.concatenate([model[k].ravel() for k in SHAPES]).astype(np.float32)
+        if self.lib.fxMidpoint(self.handle, w, h, left.ctypes.data, right.ctypes.data,
+                               None if flow_only else weights.ctypes.data,
+                               result.ctypes.data, ct.byref(self.timing)):
+            self._fail()
+        return cv2.cvtColor(result, cv2.COLOR_RGBA2RGB)
+
+    def samples(self, a, b, indices):
+        left, right = self._inputs(a, b)
+        h, w = a.shape[:2]
+        indices = np.asarray(indices)
+        if (indices.ndim != 1 or not 1 <= len(indices) <= 65536 or indices.dtype.kind not in "iu"
+                or indices.min() < 0 or indices.max() >= w * h):
+            raise ValueError("Expected 1 to 65536 valid pixel indices")
+        indices = np.ascontiguousarray(indices, dtype=np.uint32)
+        records = np.empty((len(indices), 25), np.float32)
+        if self.lib.fxSamples(self.handle, w, h, left.ctypes.data, right.ctypes.data,
+                              indices.ctypes.data, len(indices), records.ctypes.data):
+            self._fail()
+        return records[:, :16].reshape(-1, 2, 8), records[:, 16:].reshape(-1, 3, 3)

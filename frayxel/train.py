@@ -12,7 +12,7 @@ from .data import triplets
 from .model import SCHEMA, SHAPES, atomic_write, gradients, initialize, save_model
 
 
-def sampled_pairs(root, seed):
+def sampled_pairs(root, seed, gpu=None):
     digest = hashlib.sha256()
     rng = np.random.default_rng(seed)
     for name, a, mid, b in triplets(root):
@@ -20,6 +20,20 @@ def sampled_pairs(root, seed):
         digest.update(str(a.shape).encode())
         for frame in (a, mid, b):
             digest.update(frame.tobytes())
+        if gpu is not None:
+            # Draw coordinates before computing flow. Only the selected shader
+            # records cross the GPU/CPU boundary, never a full feature tensor.
+            pixels = a.shape[0] * a.shape[1]
+            changes = np.max(np.abs(a.astype(np.int16) - b), axis=2)
+            moving = np.flatnonzero(changes > 0.06 * 255)
+            indices = rng.choice(pixels, min(1024, pixels), replace=False)
+            if len(moving):
+                extra = rng.choice(moving, min(1024, len(moving)), replace=False)
+                indices = np.concatenate((indices, extra))
+            features, colors = gpu.samples(a, b, indices)
+            target = mid.reshape(-1, 3)[indices].astype(np.float32) / 255
+            yield (features, colors, target), digest.hexdigest()
+            continue
         # Uniform samples plus extra moving pixels. Only sampled pixels survive each tile.
         selected = []
         for section, features, colors in tiles(a, b):
@@ -51,7 +65,7 @@ def checkpoint(path, groups, metadata):
     atomic_write(path, buffer.getvalue())
 
 
-def train(root, out, epochs, seed, resume):
+def train(root, out, epochs, seed, resume, gpu=None):
     out = Path(out)
     state_path = out / "checkpoint.npz"
     model_path = out / "model.json"
@@ -63,11 +77,14 @@ def train(root, out, epochs, seed, resume):
     groups = {"model": params, "first": first, "second": second}
     start, step = 0, 0
     expected_hash = None
+    backend = "d3d11-block-v1" if gpu is not None else "dis"
     if resume:
         with np.load(state_path, allow_pickle=False) as saved:
             metadata = json.loads(saved["metadata"].item())
             if metadata["schema"] != SCHEMA:
                 raise ValueError("Incompatible training checkpoint")
+            if metadata.get("backend", "dis") != backend:
+                raise ValueError("Resume with the original training backend or start a new run")
             seed = metadata["seed"]
             start, step = metadata["epochs"], metadata["step"]
             expected_hash = metadata["dataset_sha256"]
@@ -80,7 +97,7 @@ def train(root, out, epochs, seed, resume):
     if epochs < start:
         raise ValueError("--epochs is the total epoch count, including completed epochs")
     samples = []
-    for sample, fingerprint in sampled_pairs(root, seed):
+    for sample, fingerprint in sampled_pairs(root, seed, gpu):
         samples.append(sample)
     if expected_hash and expected_hash != fingerprint:
         raise ValueError("Training data changed. Use the same triplets or start a new run.")
@@ -99,7 +116,7 @@ def train(root, out, epochs, seed, resume):
             step += 1
             adam(params, first, second, grads, step)
             total_loss += loss * len(idx)
-        metadata = {"schema": SCHEMA, "seed": seed, "epochs": epoch + 1, "step": step,
+        metadata = {"schema": SCHEMA, "backend": backend, "seed": seed, "epochs": epoch + 1, "step": step,
                     "triplets": triplet_count, "dataset_sha256": fingerprint}
         checkpoint(state_path, groups, metadata)
         save_model(model_path, params, metadata)

@@ -1,0 +1,156 @@
+#include "frayxel.h"
+
+#include <windows.h>
+#include <wincodec.h>
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+namespace fs = std::filesystem;
+using winrt::check_hresult;
+using winrt::com_ptr;
+
+namespace {
+struct Image {
+    UINT width = 0;
+    UINT height = 0;
+    std::vector<uint8_t> rgba;
+};
+
+Image readImage(IWICImagingFactory* factory, const fs::path& path) {
+    com_ptr<IWICBitmapDecoder> decoder;
+    check_hresult(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                                                     WICDecodeMetadataCacheOnLoad, decoder.put()));
+    com_ptr<IWICBitmapFrameDecode> frame;
+    check_hresult(decoder->GetFrame(0, frame.put()));
+    Image image;
+    check_hresult(frame->GetSize(&image.width, &image.height));
+    if (image.width < 32 || image.height < 32 || image.width > 16384 || image.height > 16384)
+        throw std::invalid_argument("Image dimensions must be 32 to 16384");
+    com_ptr<IWICFormatConverter> converter;
+    check_hresult(factory->CreateFormatConverter(converter.put()));
+    check_hresult(converter->Initialize(frame.get(), GUID_WICPixelFormat32bppRGBA,
+        WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom));
+    image.rgba.resize(size_t(image.width) * image.height * 4);
+    check_hresult(converter->CopyPixels(nullptr, image.width * 4, UINT(image.rgba.size()),
+                                        image.rgba.data()));
+    return image;
+}
+
+void writePng(IWICImagingFactory* factory, const fs::path& path, Image& image) {
+    if (path.has_parent_path()) fs::create_directories(path.parent_path());
+    com_ptr<IWICStream> stream;
+    check_hresult(factory->CreateStream(stream.put()));
+    check_hresult(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE));
+    com_ptr<IWICBitmapEncoder> encoder;
+    check_hresult(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.put()));
+    check_hresult(encoder->Initialize(stream.get(), WICBitmapEncoderNoCache));
+    com_ptr<IWICBitmapFrameEncode> frame;
+    check_hresult(encoder->CreateNewFrame(frame.put(), nullptr));
+    check_hresult(frame->Initialize(nullptr));
+    check_hresult(frame->SetSize(image.width, image.height));
+    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+    check_hresult(frame->SetPixelFormat(&format));
+    if (format != GUID_WICPixelFormat24bppBGR) throw std::runtime_error("Unsupported PNG encoder");
+    std::vector<uint8_t> row(image.width * 3);
+    for (UINT y = 0; y < image.height; ++y) {
+        auto source = image.rgba.data() + size_t(y) * image.width * 4;
+        for (UINT x = 0; x < image.width; ++x) {
+            row[x * 3] = source[x * 4 + 2];
+            row[x * 3 + 1] = source[x * 4 + 1];
+            row[x * 3 + 2] = source[x * 4];
+        }
+        check_hresult(frame->WritePixels(1, UINT(row.size()), UINT(row.size()), row.data()));
+    }
+    check_hresult(frame->Commit());
+    check_hresult(encoder->Commit());
+}
+
+std::array<float, 121> readModel(const fs::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("Cannot read model JSON");
+    std::string text(std::istreambuf_iterator<char>{file}, {});
+    auto root = winrt::Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(text));
+    if (root.GetNamedString(L"schema") != L"frayxel-dis-midpoint-v1")
+        throw std::invalid_argument("Incompatible model schema");
+    auto weights = root.GetNamedObject(L"weights");
+    std::array<float, 121> result{};
+    size_t position = 0;
+    auto append = [&](const winrt::Windows::Data::Json::JsonArray& array, UINT length) {
+        if (array.Size() != length) throw std::invalid_argument("Invalid weight count");
+        for (UINT i = 0; i < length; ++i)
+            result.at(position++) = static_cast<float>(array.GetNumberAt(i));
+    };
+    auto rows = weights.GetNamedArray(L"w");
+    if (rows.Size() != 8) throw std::invalid_argument("Expected eight feature rows");
+    for (UINT row = 0; row < 8; ++row) append(rows.GetArrayAt(row), 12);
+    append(weights.GetNamedArray(L"b"), 12);
+    append(weights.GetNamedArray(L"out"), 12);
+    append(weights.GetNamedArray(L"bias"), 1);
+    return result;
+}
+
+int process(wchar_t** args, int argc) {
+    const fs::path a = args[1], b = args[2], output = args[3];
+    if (_wcsicmp(output.extension().c_str(), L".png") != 0)
+        throw std::invalid_argument("Use a .png output path");
+    if (fs::exists(output) && (fs::equivalent(output, a) || fs::equivalent(output, b)))
+        throw std::invalid_argument("Output must differ from the two inputs");
+    std::wstring exe(32768, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size()));
+    if (!length || length >= exe.size()) throw std::runtime_error("Cannot locate executable");
+    exe.resize(length);
+    auto folder = fs::path(exe).parent_path();
+    auto model = readModel(argc == 5 ? fs::path(args[4]) : folder / "starter.json");
+    auto factory = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
+    auto left = readImage(factory.get(), a);
+    auto right = readImage(factory.get(), b);
+    if (left.width != right.width || left.height != right.height)
+        throw std::invalid_argument("Input sizes differ");
+    std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(
+        fxCreate((folder / "midpoint.hlsl").c_str(), -1), fxDestroy);
+    if (!gpu) throw std::runtime_error(fxLastError());
+    Image result{left.width, left.height, std::vector<uint8_t>(left.rgba.size())};
+    FxTiming time{};
+    if (fxMidpoint(gpu.get(), result.width, result.height, left.rgba.data(), right.rgba.data(),
+                   model.data(), result.rgba.data(), &time))
+        throw std::runtime_error(fxLastError());
+    auto temporary = output;
+    temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+    try {
+        writePng(factory.get(), temporary, result);
+        fs::rename(temporary, output);
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove(temporary, ignored);
+        throw;
+    }
+    std::wcout << fxAdapter(gpu.get()) << L"  " << result.width << L"x" << result.height;
+    if (time.flow_ms >= 0)
+        std::wcout << L"  flow " << time.flow_ms << L" ms, fusion " << time.fusion_ms << L" ms";
+    std::wcout << L'\n';
+    return 0;
+}
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 4 && argc != 5) {
+        std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json]\n";
+        return 2;
+    }
+    try {
+        winrt::init_apartment();
+        return process(argv, argc);
+    } catch (const winrt::hresult_error& error) {
+        std::wcerr << error.message().c_str() << L'\n';
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+    }
+    return 1;
+}
