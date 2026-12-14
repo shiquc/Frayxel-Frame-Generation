@@ -1,0 +1,94 @@
+"""Offline GPU diagnostic for the error floor of per-pixel convex RGB fusion."""
+
+import argparse
+import csv
+import io
+from pathlib import Path
+
+import numpy as np
+
+from .data import triplets
+from .model import GPU_MODEL, atomic_write, load_model, predict
+
+
+def dot(a, b):
+    return np.einsum("ij,ij->i", a, b)
+
+
+def minimum_squared_error(colors, target, masked):
+    """Distance squared from each target RGB point to the available color triangle."""
+    points = np.asarray(colors, dtype=np.float64).copy()
+    # Collapse unavailable vertices onto the always-valid unwarped mean.
+    points[:, :2] = np.where(masked[:, :, None], points[:, 2:3], points[:, :2])
+    a, b, c = points.transpose(1, 0, 2)
+    u, v, w = b - a, c - a, target - a
+    normal = np.cross(u, v)
+    area2 = dot(normal, normal)
+    x = dot(np.cross(w, v), normal)
+    y = dot(np.cross(u, w), normal)
+    inside = (area2 > 0) & (x >= 0) & (y >= 0) & (x + y <= area2)
+    best = np.full(len(a), np.inf)
+    best[inside] = dot(normal, w)[inside] ** 2 / area2[inside]
+    # Also covers collinear colors, coincident endpoints and masked sources.
+    for start, end in ((a, b), (b, c), (c, a)):
+        edge, offset = end - start, target - start
+        length2 = dot(edge, edge)
+        t = np.divide(dot(offset, edge), length2, out=np.zeros_like(length2), where=length2 > 0)
+        residual = offset - edge * np.clip(t, 0, 1)[:, None]
+        best = np.minimum(best, dot(residual, residual))
+    return best
+
+
+def diagnose(root, gpu, model, output, samples=8192, seed=42):
+    if not 1 <= samples <= 65536:
+        raise ValueError("Choose 1 to 65536 samples per triplet")
+    rng = np.random.default_rng(seed)
+    rows = io.StringIO()
+    writer = csv.writer(rows)
+    writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct"])
+    total = np.zeros(3)
+
+    def report(name, values):
+        count, actual, floor = values
+        writer.writerow([name, int(count), f"{255 * np.sqrt(actual/(3*count)):.5f}",
+                         f"{255 * np.sqrt(floor/(3*count)):.5f}",
+                         f"{100*floor/actual:.4f}" if actual else ""])
+
+    for name, a, mid, b in triplets(root):
+        pixels = mid.size // 3
+        indices = rng.choice(pixels, min(samples, pixels), replace=False)
+        features, colors = gpu.samples(a, b, indices)
+        target = mid.reshape(-1, 3)[indices].astype(np.float64) / 255
+        rgb = predict(features, colors, model)[0]
+        floor = minimum_squared_error(colors, target, features[..., 7] > 0)
+        values = len(indices), np.square(rgb - target).sum(), floor.sum()
+        total += values
+        report(name, values)
+    report("ALL", total)
+    atomic_write(output, rows.getvalue().encode())
+    print(rows.getvalue().splitlines()[-1])
+
+
+def main():
+    from .gpu import D3D11
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--csv", required=True, type=Path)
+    parser.add_argument("--model", type=Path, default=GPU_MODEL)
+    parser.add_argument("--shader", type=Path)
+    parser.add_argument("--samples", type=int, default=8192)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--adapter", type=int, default=-1)
+    args = parser.parse_args()
+    try:
+        if args.csv.suffix.lower() != ".csv":
+            raise ValueError("Use a .csv output path")
+        with D3D11(args.adapter, shader=args.shader) as gpu:
+            diagnose(args.root, gpu, load_model(args.model), args.csv, args.samples, args.seed)
+    except (OSError, ValueError, KeyError, RuntimeError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
