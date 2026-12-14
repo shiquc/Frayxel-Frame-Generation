@@ -135,8 +135,9 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-neighbors")
-            for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross"):
+            self.assertEqual(meta["backend"], "d3d11-block-v5-trajectory")
+            for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross",
+                           "d3d11-block-v5-neighbors"):
                 meta["backend"] = legacy
                 arrays["metadata"] = json.dumps(meta)
                 np.savez(path, **arrays)

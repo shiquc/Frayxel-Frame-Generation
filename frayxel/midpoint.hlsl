@@ -164,10 +164,21 @@ Candidate warp(float2 p, bool reverse) {
     // The opposite field points towards this source. Start there so an
     // edge moving across p need not start on the same layer in both frames.
     // Refine twice in the source field to satisfy q + flow(q)/2 = p.
-    float2 q = p + 0.5 * motion(p, !reverse);
-    q = p - 0.5 * motion(q, reverse);
-    q = p - 0.5 * motion(q, reverse);
+    float2 start = p + 0.5 * motion(p, !reverse);
+    float2 initial = motion(start, reverse);
+    float2 next = p - 0.5 * initial;
+    float2 q = p - 0.5 * motion(next, reverse);
     float2 v = motion(q, reverse);
+    // Refinement can jump from a fast silhouette to the slower background.
+    // Keep the longer trajectory only if it starts inside the source and
+    // its squared midpoint error is within one pixel squared of the final fit.
+    float2 firstError = start - next;
+    float2 lastError = q + 0.5 * v - p;
+    if (!outside(start) && length(start - p) > length(q - p) + 1 &&
+        dot(firstError, firstError) <= dot(lastError, lastError) + 1) {
+        q = start;
+        v = initial;
+    }
     float2 end = q + v;
     float2 back = motion(end, !reverse);
     Candidate c;
