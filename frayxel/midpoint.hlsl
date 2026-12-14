@@ -52,7 +52,7 @@ float4 consistentPrior(float2 p) {
 
 float patchCost(float2 center, float2 delta, bool reverse) {
 #ifdef FX_FINE_GRID
-    // The final full-resolution pass only refines local motion.
+    // Use the same nine taps for local and coarse motion candidates.
     const int extent = 1;
     const float spacing = 3.0;
 #else
@@ -84,12 +84,42 @@ float2 search(float2 p, float2 prior, bool reverse) {
     float2 best = 0;
     float strength = lerp(0.003, 0.12, saturate(length(prior)));
     float cost = patchCost(p, best, reverse);
+    // The static penalty also vanishes here. All trials are nonnegative
+    // and ties keep the current winner, so no search can beat this match.
+    [branch] if (cost == 0) return best;
     // Penalize false stops on a moving surface, but keep exact static matches.
     cost += strength * min(length(prior), 4) * saturate(cost * 8);
-    // Keep the broad search at coarse scales. At high resolution refine
-    // the propagated motion within a single pixel in each direction.
-    int radius = coarsest ? 4 : (max(size.x, size.y) > 400 ? 1 : 2);
     float2 base = round(prior);
+#ifdef FX_FINE_GRID
+    // Spend five trials on local refinement and two on distinct motion
+    // layers. A smoothed prior can land between foreground and background.
+    [loop] for (int i = 0; i < 5; ++i) {
+        float2 offset = i == 0 ? float2(0, 0) :
+                        i == 1 ? float2(1, 0) : i == 2 ? float2(-1, 0) :
+                        i == 3 ? float2(0, 1) : float2(0, -1);
+        float2 d = base + offset;
+        float trial = patchCost(p, d, reverse) + strength * length(d - prior);
+        if (trial < cost) {
+            cost = trial;
+            best = d;
+        }
+    }
+    // Take the nearest coarse vector and the one diagonally across
+    // the interpolation cell, without averaging the two velocities.
+    float2 grid = (p + 0.5) / 8;
+    [loop] for (int j = 0; j < 2; ++j) {
+        float2 cell = floor(grid);
+        if (j == 1) cell += sign(frac(grid) - 0.5);
+        float4 v = atGrid(4 * (cell + 0.5) - 0.5);
+        float2 d = 2 * (reverse ? v.zw : v.xy);
+        float trial = patchCost(p, d, reverse) + 0.01 * min(length(d - prior), 4);
+        if (trial < cost) {
+            cost = trial;
+            best = d;
+        }
+    }
+#else
+    int radius = coarsest ? 4 : (max(size.x, size.y) > 400 ? 1 : 2);
     [loop] for (int y = -radius; y <= radius; ++y) {
         [loop] for (int x = -radius; x <= radius; ++x) {
             float2 d = base + float2(x,y);
@@ -100,7 +130,6 @@ float2 search(float2 p, float2 prior, bool reverse) {
             }
         }
     }
-#ifndef FX_FINE_GRID
     // At a silhouette the interpolated prior can lie between two objects'
     // velocities. Try motion from four surrounding regions independently.
     if (!coarsest) {
@@ -112,8 +141,9 @@ float2 search(float2 p, float2 prior, bool reverse) {
             float2 neighbor = cell + 0.5 + (corner - 0.5) * 3;
             float4 v = atGrid(4 * neighbor - 0.5);
             float2 d = 2 * (reverse ? v.zw : v.xy);
-            // Limit the penalty so a clear match can change motion layers.
-            float trial = patchCost(p, d, reverse) + 0.08 * min(length(d - prior), 4);
+            // Keep the stronger penalty at small scales where repeated patterns alias.
+            float penalty = max(size.x, size.y) > 400 && length(d) > length(prior) + 1 ? 0.02 : 0.08;
+            float trial = patchCost(p, d, reverse) + penalty * min(length(d - prior), 4);
             if (trial < cost) {
                 cost = trial;
                 best = d;

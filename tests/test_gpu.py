@@ -56,6 +56,21 @@ class GpuTests(unittest.TestCase):
         np.testing.assert_allclose(result.reshape(-1, 3)[indices], expected * 255, atol=1)
         np.testing.assert_allclose(result, self.gpu.interpolate(b, a), atol=1)
 
+    def test_stationary_region_beside_motion(self):
+        # Cross the 400-pixel threshold and leave a partial block at the edge.
+        rng = np.random.default_rng(17)
+        for width in (400, 401, 853):
+            a = rng.integers(0, 220, (225, width, 3), dtype=np.uint8)
+            b = a.copy()
+            b[:, width//2:] = np.roll(b[:, width//2:], (5, 17), axis=(0, 1))
+            static = np.s_[:, :width//2-12]
+            for pure in (True, False):
+                with self.subTest(width=width, pure=pure):
+                    mid = self.gpu.interpolate(a, b, flow_only=pure)
+                    np.testing.assert_array_equal(mid[static], a[static])
+                    np.testing.assert_array_equal(self.gpu.interpolate(a, a, flow_only=pure), a)
+                    np.testing.assert_allclose(self.gpu.interpolate(b, a, flow_only=pure), mid, atol=1)
+
     def test_moving_posts(self):
         # Render three instants independently. A foreground post occludes a
         # different part of the same textured background at each instant.
@@ -135,9 +150,9 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-trajectory")
+            self.assertEqual(meta["backend"], "d3d11-block-v5-adaptive")
             for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross",
-                           "d3d11-block-v5-neighbors"):
+                           "d3d11-block-v5-neighbors", "d3d11-block-v5-trajectory"):
                 meta["backend"] = legacy
                 arrays["metadata"] = json.dumps(meta)
                 np.savez(path, **arrays)
