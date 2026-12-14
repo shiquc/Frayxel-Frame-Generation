@@ -1,5 +1,6 @@
 """A shared 8 -> 12 -> 1 visibility scorer for the two warped candidates."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -49,7 +50,11 @@ def save_model(path, params, metadata):
 
 
 def load_model(path=DEFAULT_MODEL):
-    model = json.loads(Path(path).read_text(encoding="utf-8"))
+    return _parse_model(Path(path).read_bytes())
+
+
+def _parse_model(data):
+    model = json.loads(data)
     if model["schema"] != SCHEMA:
         raise ValueError("Incompatible Frayxel model format")
     params = {}
@@ -59,6 +64,26 @@ def load_model(path=DEFAULT_MODEL):
             raise ValueError(f"Invalid model parameter: {key}")
         params[key] = value
     return params
+
+
+def export_scaled(source, output, scale):
+    """Fold inverse softmax temperature into a separate inference model."""
+    output = Path(output)
+    if output.suffix.lower() != ".json" or output.exists():
+        raise ValueError("Choose a new .json output path")
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("Score scale must be finite and positive")
+    data = Path(source).read_bytes()
+    params = _parse_model(data)
+    # The third logit stays zero. Invalid candidates are masked after scaling.
+    with np.errstate(over="raise", invalid="raise"):
+        factor = np.float32(scale)
+        if not np.isfinite(factor) or factor <= 0:
+            raise ValueError("Score scale must be representable as a positive float32")
+        for key in ("out", "bias"):
+            params[key] *= factor
+    save_model(output, params, {"source_sha256": hashlib.sha256(data).hexdigest(),
+                                "score_scale": float(factor)})
 
 
 def predict(features, colors, params):

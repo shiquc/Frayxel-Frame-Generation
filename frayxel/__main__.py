@@ -13,7 +13,7 @@ import numpy as np
 
 from .core import interpolate
 from .data import make_dataset, read_rgb, triplets, write_rgb
-from .model import DEFAULT_MODEL, GPU_MODEL, atomic_write, load_model
+from .model import DEFAULT_MODEL, GPU_MODEL, atomic_write, export_scaled, load_model
 from .train import train
 
 
@@ -38,19 +38,31 @@ def edge_error(target, result):
     return int(error[mask != 0].sum()), 3 * pixels
 
 
-def evaluate(root, model, output, gpu=None):
+def fusion_map(target, flow, result):
+    """Teal where fusion lowers RGB MAE, orange where flow is better."""
+    change = (cv2.absdiff(flow, target).mean(axis=2, dtype=np.float32)
+              - cv2.absdiff(result, target).mean(axis=2, dtype=np.float32))
+    shade = cv2.cvtColor(target, cv2.COLOR_RGB2GRAY).astype(np.float32) * 0.28
+    strength = np.minimum(np.abs(change) / 12, 1)
+    tint = np.where((change > 0)[..., None], np.array([38, 226, 185], np.float32),
+                    np.array([255, 121, 63], np.float32))
+    return np.rint(shade[..., None] * (1 - strength[..., None]) + tint * strength[..., None]).astype(np.uint8)
+
+
+def evaluate(root, model, output, gpu=None, maps=None):
     csv_text = io.StringIO()
     writer = csv.writer(csv_text)
     methods = ("blend", "flow", "frayxel")
     headers = ["sample", "blend_db", "flow_db", "frayxel_db"]
     headers += ["wall_ms", "gpu_flow_ms", "gpu_fusion_ms"] if gpu else ["frayxel_cpu_ms"]
-    headers += ["edge_pixels", "frayxel_edge_mae"]
+    headers += ["edge_pixels", "frayxel_edge_mae", "fusion_gain_db", "fusion_vs_flow"]
     writer.writerow(headers)
     generate = gpu.interpolate if gpu else interpolate
     gpu_times = []
     errors = np.zeros(3, dtype=np.float64)
     count = 0
     edge_sum = edge_count = 0
+    wins = ties = 0
     timings = []
     for name, a, target, b in triplets(root):
         blend = np.rint((a.astype(np.float32) + b) * .5).astype(np.uint8)
@@ -75,9 +87,17 @@ def evaluate(root, model, output, gpu=None):
         edge_sum += absolute
         edge_count += channels
         row.extend([channels // 3, f"{absolute / channels:.4f}" if channels else ""])
+        gain = fusion_gain(squared[1], squared[2])
+        if maps is not None:
+            write_rgb(maps / name / "fusion.png", fusion_map(target, flow, result))
+        wins += int(gain > 0)
+        ties += int(gain == 0)
+        row.extend([f"{gain:.5f}", "win" if gain > 0 else "loss" if gain < 0 else "tie"])
         writer.writerow(row)
     for method, error in zip(methods, errors):
         print(f"{method}: {psnr(error / count):.3f} dB")
+    print(f"Fusion vs flow {fusion_gain(errors[1], errors[2]):+.5f} dB, "
+          f"{wins} wins, {ties} ties, {len(timings)-wins-ties} losses")
     if edge_count:
         print(f"frayxel edge MAE={edge_sum / edge_count:.4f} pixels={edge_count // 3}")
     print(f"pairs={len(timings)} wall median={np.median(timings):.2f} ms "
@@ -90,9 +110,22 @@ def evaluate(root, model, output, gpu=None):
         atomic_write(output, csv_text.getvalue().encode("utf-8"))
 
 
+def fusion_gain(flow_sse, fusion_sse):
+    """PSNR difference for the same pixels, including exact reconstructions."""
+    if flow_sse == fusion_sse:
+        return 0.0
+    if not flow_sse or not fusion_sse:
+        return math.inf if flow_sse else -math.inf
+    return 10 * math.log10(flow_sse / fusion_sse)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python -m frayxel")
     commands = parser.add_subparsers(dest="command", required=True)
+    scale = commands.add_parser("scale-model", help="export an inference model with scaled fusion scores")
+    scale.add_argument("source", type=Path)
+    scale.add_argument("output", type=Path)
+    scale.add_argument("--scale", type=float, required=True)
     demo = commands.add_parser("demo", help="create deterministic train/val triplets")
     demo.add_argument("directory", type=Path)
     demo.add_argument("--count", type=positive, default=100)
@@ -116,11 +149,15 @@ def main():
     score.add_argument("directory", type=Path)
     score.add_argument("--model", type=Path)
     score.add_argument("--csv", type=Path)
+    score.add_argument("--maps", type=Path, help="new directory for fusion vs flow RGB error maps")
     for command in (fit, infer, score):
         command.add_argument("--backend", choices=("cpu", "d3d11"), default="cpu")
         command.add_argument("--adapter", type=int, help="DXGI adapter index for D3D11")
     args = parser.parse_args()
     try:
+        if args.command == "scale-model":
+            export_scaled(args.source, args.output, args.scale)
+            return
         if args.command == "demo":
             if args.count < 2:
                 parser.error("demo needs at least two samples for train and val")
@@ -149,7 +186,9 @@ def main():
             else:
                 if args.csv and args.csv.suffix.lower() != ".csv":
                     parser.error("Use a .csv output path")
-                evaluate(args.directory, load_model(args.model), args.csv, gpu)
+                if args.maps is not None and args.maps.exists():
+                    parser.error("Choose a new directory for --maps")
+                evaluate(args.directory, load_model(args.model), args.csv, gpu, args.maps)
     except (ValueError, OSError, KeyError, RuntimeError, FloatingPointError) as error:
         parser.error(str(error))
 

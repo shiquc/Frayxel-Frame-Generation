@@ -5,13 +5,51 @@ from pathlib import Path
 import numpy as np
 
 from frayxel import interpolate, load_model
-from frayxel.__main__ import edge_error
+from frayxel.__main__ import edge_error, fusion_gain, fusion_map
 from frayxel.data import make_dataset, synthetic
-from frayxel.model import gradients, initialize
+from frayxel.model import GPU_MODEL, export_scaled, gradients, initialize, predict
 from frayxel.train import train
 
 
 class ReferenceTests(unittest.TestCase):
+    def test_fusion_map(self):
+        target = np.full((2, 3, 3), 100, np.uint8)
+        flow, result = target.copy(), target.copy()
+        flow[:, 0] = 220
+        result[:, 1] = 0
+        heat = fusion_map(target, flow, result)
+        self.assertEqual(heat.dtype, np.uint8)
+        np.testing.assert_array_equal(heat[0], [[38, 226, 185], [255, 121, 63], [28, 28, 28]])
+
+    def test_fusion_gain(self):
+        self.assertAlmostEqual(fusion_gain(10, 1), 10)
+        self.assertAlmostEqual(fusion_gain(1, 10), -10)
+        self.assertEqual(fusion_gain(0, 0), 0)
+        self.assertEqual(fusion_gain(1, 0), np.inf)
+        self.assertEqual(fusion_gain(0, 1), -np.inf)
+
+    def test_score_scaling_preserves_mask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scaled.json"
+            original = load_model(GPU_MODEL)
+            for invalid in (-1, 0, np.inf, np.nan, 1e-60):
+                with self.assertRaises(ValueError):
+                    export_scaled(GPU_MODEL, path, invalid)
+            export_scaled(GPU_MODEL, path, .5)
+            with self.assertRaises(ValueError):
+                export_scaled(GPU_MODEL, path, 1)
+            scaled = load_model(path)
+            for key in ("w", "b"):
+                np.testing.assert_array_equal(original[key], scaled[key])
+            features = np.random.default_rng(42).random((3, 2, 8), dtype=np.float32)
+            features[..., 7] = [[0, 0], [1, 0], [1, 1]]
+            colors = np.ones((3, 3, 3), np.float32)
+            expected = np.sqrt(predict(features, colors, original)[1])
+            expected /= expected.sum(axis=1, keepdims=True)
+            weights = predict(features, colors, scaled)[1]
+            np.testing.assert_allclose(weights, expected, atol=1e-6)
+            np.testing.assert_array_equal(weights[-1], [0, 0, 1])
+
     def test_edge_error_uses_only_reference_edges(self):
         target = np.zeros((32, 32, 3), np.uint8)
         result = target.copy()
