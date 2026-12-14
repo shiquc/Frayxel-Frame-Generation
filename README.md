@@ -4,7 +4,7 @@
 
 [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 的 GPU 版在[第五轮](BENCHMARK-v0.5-dev5.md)中点轨迹选择的基础上，增加了零误差提前退出和精细层的双运动候选。详见[第六轮实测](BENCHMARK-v0.5-dev6.md)。默认权重保持不变。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。默认权重保持不变。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -82,7 +82,7 @@ python -m unittest discover -s tests -v
 
 GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
-已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-adaptive`。旧版 GPU 检查点需在对应版本续训。第五轮 `d3d11-block-v5-trajectory` 使用提交 `ae76f29`，第三、四轮 `d3d11-block-v5-neighbors` 使用提交 `0497609`，第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
+已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-reach`。旧版 GPU 检查点需在对应版本续训。第六轮 `d3d11-block-v5-adaptive` 使用提交 `a884edf`，第五轮 `d3d11-block-v5-trajectory` 使用提交 `ae76f29`，第三、四轮 `d3d11-block-v5-neighbors` 使用提交 `0497609`，第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
 
 ### 复现 GPU 默认权重（在 v0.4.0 标签下执行）
 
@@ -191,6 +191,8 @@ v0.3 的 HLSL 用相邻四个块和中心块的分量中值约束粗层位移，
 各层先比较零位移。如果采样位置的亮度匹配误差为零，该方向直接返回零位移。其余情况继续搜索。
 
 当运动边界两侧速度不同时，上一级光流的插值可能两边都对不上。除最粗层和 9 点精细层外，各层额外从上一级四个对角区域取样，将各自位移放大两倍，与局部搜索结果一起比较。当前层长边超过 400 像素时，若候选位移长度比预测值大 1 像素以上，降低它偏离预测值的惩罚。
+
+13 点层完成局部搜索后，如果最佳代价大于 1，四个对角采样点沿两轴距插值单元中心的距离从 1.5 个网格间距增加到 2 个。四个方向共用同一个判断，避免先比较的方向改变其他方向的搜索范围。
 
 9 点精细层在预测位移取整后比较中心及上下左右，再分别比较上一级最近网格点及插值单元对角点的位移。每个候选仍比较 9 个亮度样本。
 
