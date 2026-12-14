@@ -133,12 +133,14 @@ float2 search(float2 p, float2 prior, bool reverse) {
     // At a silhouette the interpolated prior can lie between two objects'
     // velocities. Try motion from four surrounding regions independently.
     if (!coarsest) {
-        // A coarse grid step spans 8 current pixels. Sample diagonally
-        // outside the interpolation cell, 1.5 grid steps from its center.
+        // Freeze the local cost before testing any neighbours. If the
+        // 13-tap fit is poor, reach farther across a possible occlusion.
+        // Use the tighter stencil at small scales to limit aliasing.
+        float span = max(size.x, size.y) > 400 && cost > 1.0 ? 4.0 : 3.0;
         float2 cell = floor((p + 0.5) / 8 - 0.5);
         [loop] for (int i = 0; i < 4; ++i) {
             float2 corner = float2(i & 1, i >> 1);
-            float2 neighbor = cell + 0.5 + (corner - 0.5) * 3;
+            float2 neighbor = cell + 0.5 + (corner - 0.5) * span;
             float4 v = atGrid(4 * neighbor - 0.5);
             float2 d = 2 * (reverse ? v.zw : v.xy);
             // Keep the stronger penalty at small scales where repeated patterns alias.

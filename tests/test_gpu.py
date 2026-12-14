@@ -120,6 +120,33 @@ class GpuTests(unittest.TestCase):
                     reverse = self.gpu.interpolate(b, a, flow_only=pure)
                     np.testing.assert_allclose(reverse, mid, atol=1)
 
+    def test_rotating_view_with_crossing_foreground(self):
+        # Render all three instants analytically. The half-resolution layer
+        # has a long edge above 400 and the foreground hides part of a turn.
+        y, x = np.indices((481, 961), dtype=np.float32)
+        x -= 480
+        y -= 240
+        frames = []
+        for t in (-1, 0, 1):
+            angle = 0.055 * t
+            u = x * np.cos(angle) - y * np.sin(angle)
+            v = y * np.cos(angle) + x * np.sin(angle)
+            wall = np.stack((100 + 61*np.sin(u/9), 90 + 50*np.cos(v/13),
+                             125 + 75*np.sin((u+v)/21)), axis=2).astype(np.uint8)
+            wall[(abs(x - 210 - 21*t) < 32) & (abs(y) < 120)] = (240, 170, 27)
+            frames.append(wall)
+        a, target, b = frames
+        region = np.s_[60:-60, 60:-60]
+        truth = target[region].astype(np.float32)
+        blend = (a[region].astype(np.float32) + b[region]) * 0.5
+        for pure in (True, False):
+            with self.subTest(pure=pure):
+                mid = self.gpu.interpolate(a, b, flow_only=pure)
+                self.assertLess(np.abs(mid[region] - truth).mean(),
+                                np.abs(blend - truth).mean())
+                np.testing.assert_allclose(self.gpu.interpolate(b, a, flow_only=pure),
+                                           mid, atol=1)
+
     def test_stationary_crosshair(self):
         rng = np.random.default_rng(42)
         a = rng.integers(0, 210, (144, 256, 3), dtype=np.uint8)
@@ -150,9 +177,10 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-adaptive")
+            self.assertEqual(meta["backend"], "d3d11-block-v5-reach")
             for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross",
-                           "d3d11-block-v5-neighbors", "d3d11-block-v5-trajectory"):
+                           "d3d11-block-v5-neighbors", "d3d11-block-v5-trajectory",
+                           "d3d11-block-v5-adaptive"):
                 meta["backend"] = legacy
                 arrays["metadata"] = json.dumps(meta)
                 np.savez(path, **arrays)
