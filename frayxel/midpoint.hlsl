@@ -279,18 +279,27 @@ void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     }
 }
 
-float score(Candidate c) {
-    if (c.f1.w > 0) return -1e9;
-    float result = weights[30].x;
+float hiddenScore(float4 h, int k) {
+    float4 activation = 2.0 / (1.0 + exp(-2.0 * clamp(h, -10, 10))) - 1.0;
+    return dot(activation, weights[27+k]);
+}
+
+float2 scores(Candidate a, Candidate b) {
+    float2 result = weights[30].xx;
     [unroll] for (int k = 0; k < 3; ++k) {
-        float4 h = weights[24+k];
+        // The two colour differences are identical in both directions.
+        // The last feature is zero for valid candidates. Mask invalid
+        // scores after the shared evaluation, including the HUD case.
+        float4 common = weights[24+k] + a.f1.y * weights[15+k] + a.f1.z * weights[18+k];
+        float4 ha = common + a.f1.x * weights[12+k];
+        float4 hb = common + b.f1.x * weights[12+k];
         [unroll] for (int i = 0; i < 4; ++i) {
-            h += c.f0[i] * weights[i*3+k] + c.f1[i] * weights[(i+4)*3+k];
+            ha += a.f0[i] * weights[i*3+k];
+            hb += b.f0[i] * weights[i*3+k];
         }
-        // Stable tanh, including large negative inputs.
-        result += dot(2.0 / (1.0 + exp(-2.0 * clamp(h, -10, 10))) - 1.0, weights[27+k]);
+        result += float2(hiddenScore(ha, k), hiddenScore(hb, k));
     }
-    return result;
+    return float2(a.f1.w > 0 ? -1e9 : result.x, b.f1.w > 0 ? -1e9 : result.y);
 }
 
 [numthreads(8,8,1)]
@@ -300,8 +309,9 @@ void compose(uint2 id : SV_DispatchThreadID) {
     float3 raw;
     candidates(id, a, b, raw);
     float3 rgb = (a.rgb + b.rgb) * 0.5;
-    if (passValue == 0) {
-        float3 s = float3(score(a), score(b), 0);
+    // When both warps equal the raw midpoint, every blend gives that colour.
+    [branch] if (passValue == 0 && (a.f1.y != 0 || any(a.rgb != raw))) {
+        float3 s = float3(scores(a, b), 0);
         float3 alpha = exp(s - max(0, max(s.x, s.y)));
         alpha /= alpha.x + alpha.y + alpha.z;
         rgb = a.rgb * alpha.x + b.rgb * alpha.y + raw * alpha.z;

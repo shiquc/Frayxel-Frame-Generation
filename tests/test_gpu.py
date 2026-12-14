@@ -43,6 +43,27 @@ class GpuTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.gpu.samples(left, right, [width * height])
 
+    def test_shared_scores_with_custom_weights(self):
+        a, _, b = synthetic(13)
+        a, b = a[:135, :239].copy(), b[:135, :239].copy()
+        # Include masked HUD pixels and flat regions alongside motion.
+        a[2:12, 2:12] = b[2:12, 2:12] = 255
+        a[40:90, 50:100] = b[40:90, 50:100] = (19, 70, 128)
+        indices = np.arange(a.shape[0] * a.shape[1])
+        features, colors = self.gpu.samples(a, b, indices)
+        np.testing.assert_array_equal(features[:, 0, 5:7], features[:, 1, 5:7])
+        self.assertTrue(np.any(features[:, :, 7] > 0))
+        model = load_model(GPU_MODEL)
+        # Exercise both shared colour terms and the unused mask weights.
+        model["w"][5:7] *= -2
+        model["w"][7] = 100
+        expected = predict(features, colors, model)[0].reshape(a.shape)
+        actual = self.gpu.interpolate(a, b, model)
+        np.testing.assert_allclose(actual, expected * 255, atol=1)
+        model["w"][7] = -100
+        np.testing.assert_array_equal(self.gpu.interpolate(a, b, model), actual)
+        np.testing.assert_array_equal(actual[4:10, 4:10], a[4:10, 4:10])
+
     def test_fine_grid_and_model_override(self):
         a, _, b = motion_triplet(200)
         # Odd dimensions and a nontrivial pyramid exercise the fine-grid shader.
