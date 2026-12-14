@@ -123,6 +123,16 @@ write_rgb("outputs/mid.png", mid)
 
 ## 训练和对比
 
+[v0.5 第四轮融合对照](BENCHMARK-v0.5-dev4.md)记录了评分缩放实验。默认权重沿用 v0.4.0。可单独导出实验权重并检查相对纯光流的逐帧收益。
+
+~~~powershell
+$work = Join-Path (Resolve-Path ..) ".test-tmp/fusion-review"
+python -m frayxel scale-model frayxel/motion.json "$work/soft.json" --scale 0.75
+python -m frayxel evaluate data/demo/val --backend d3d11 --model "$work/soft.json" --csv "$work/scores.csv" --maps "$work/maps"
+~~~
+
+模型输出文件和图像目录需使用新路径。CSV 中 `fusion_gain_db` 为融合相对纯光流的 PSNR 差值，`fusion_vs_flow` 根据未舍入的结果判断胜负。可选的 `--maps` 在每组相对目录保存 `fusion.png`。青绿色表示融合的逐像素 RGB 平均绝对误差更低，橙色表示纯光流更低。差值达到 12 色阶时颜色饱和。图像使用绝对误差，PSNR 使用平方误差，两者可能给出不同的排序。
+
 ~~~shell
 python -m frayxel evaluate data/demo/val --csv runs/starter.csv
 python -m frayxel train data/demo/train --out runs/demo --epochs 12 --seed 42
