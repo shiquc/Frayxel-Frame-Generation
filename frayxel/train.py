@@ -9,17 +9,21 @@ import numpy as np
 
 from .core import tiles
 from .data import triplets
-from .model import SCHEMA, SHAPES, atomic_write, gradients, initialize, save_model
+from .model import SCHEMA, SHAPES, atomic_write, gradients, initialize, save_model, temporal_gradients
+
+
+def _hash_triplet(digest, name, a, mid, b):
+    digest.update(name.encode())
+    digest.update(str(a.shape).encode())
+    for frame in (a, mid, b):
+        digest.update(frame.tobytes())
 
 
 def sampled_pairs(root, seed, gpu=None):
     digest = hashlib.sha256()
     rng = np.random.default_rng(seed)
     for name, a, mid, b in triplets(root):
-        digest.update(name.encode())
-        digest.update(str(a.shape).encode())
-        for frame in (a, mid, b):
-            digest.update(frame.tobytes())
+        _hash_triplet(digest, name, a, mid, b)
         if gpu is not None:
             # Draw coordinates before computing flow. Only the selected shader
             # records cross the GPU/CPU boundary, never a full feature tensor.
@@ -47,6 +51,54 @@ def sampled_pairs(root, seed, gpu=None):
         yield tuple(np.concatenate(items) for items in zip(*selected)), digest.hexdigest()
 
 
+def _at_indices(a, b, indices, gpu):
+    if gpu is not None:
+        return gpu.samples(a, b, indices)
+    width = a.shape[1]
+    features = np.empty((len(indices), 2, 8), np.float32)
+    colors = np.empty((len(indices), 3, 3), np.float32)
+    for rows, f, c in tiles(a, b):
+        selected = (indices >= rows.start * width) & (indices < rows.stop * width)
+        local = indices[selected] - rows.start * width
+        features[selected], colors[selected] = f[local], c[local]
+    return features, colors
+
+
+def temporal_samples(root, seed, gpu=None):
+    """Pair only consecutive numbered midpoints with a shared original frame."""
+    rng = np.random.default_rng(seed)
+    digest = hashlib.sha256()
+    previous = None
+    samples = []
+    for name, a, mid, b in triplets(root):
+        path = Path(name)
+        if not path.name.isdecimal() or path.parent == Path("."):
+            raise ValueError("Temporal data requires shot folders with numbered midpoints")
+        index = int(path.name)
+        _hash_triplet(digest, name, a, mid, b)
+        same_shot = previous is not None and path.parent == previous[0]
+        if same_shot and index <= previous[1]:
+            raise ValueError("Use increasing, zero-padded temporal frame numbers")
+        if same_shot and index == previous[1] + 2:
+            left, truth, shared = previous[2:]
+            if not np.array_equal(shared, a):
+                raise ValueError(f"Temporal pair does not share an input frame at {name}")
+            pixels = a.shape[0] * a.shape[1]
+            idx = rng.choice(pixels, min(512, pixels), replace=False)
+            moving = np.flatnonzero(np.max(np.abs(truth.astype(np.int16) - mid), axis=2) > 15)
+            if moving.size:
+                idx = np.concatenate((idx, rng.choice(moving, min(512, moving.size), replace=False)))
+            first = _at_indices(left, a, idx, gpu)
+            second = _at_indices(a, b, idx, gpu)
+            targets = [im.reshape(-1, 3)[idx].astype(np.float32) / 255 for im in (truth, mid)]
+            pairs = zip((*first, targets[0]), (*second, targets[1]))
+            samples.append(tuple(np.stack(pair, axis=1) for pair in pairs))
+        previous = (path.parent, index, a, mid, b)
+    if not samples:
+        raise ValueError("No consecutive temporal pairs in training data")
+    return tuple(np.concatenate(group) for group in zip(*samples)), digest.hexdigest(), len(samples)
+
+
 def adam(params, first, second, grads, step):
     for key, grad in grads.items():
         first[key] *= 0.9
@@ -65,7 +117,7 @@ def checkpoint(path, groups, metadata):
     atomic_write(path, buffer.getvalue())
 
 
-def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_weight=None):
+def _training_root(root):
     root = Path(root).resolve()
     # Reject held-out paths and recursive loads of the entire prepared dataset.
     marker = "frayxel-sequences.lock.json"
@@ -74,6 +126,14 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             raise ValueError("Only the train split can be used for training")
     if any(root.rglob(marker)):
         raise ValueError("Select the train split instead of its parent directory")
+    return root
+
+
+def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_weight=None,
+          temporal_dir=None, temporal_weight=None):
+    root = _training_root(root)
+    if temporal_dir is not None:
+        temporal_dir = _training_root(temporal_dir)
     out = Path(out)
     state_path = out / "checkpoint.npz"
     model_path = out / "model.json"
@@ -103,6 +163,10 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             if flow_weight is not None and flow_weight != saved_flow:
                 raise ValueError("Resume with the original flow weight or start a new run")
             flow_weight = saved_flow
+            saved_temporal = metadata.get("temporal_weight", 0.0)
+            if temporal_weight is not None and temporal_weight != saved_temporal:
+                raise ValueError("Resume with the original temporal weight or start a new run")
+            temporal_weight = saved_temporal
             seed = metadata["seed"]
             start, step = metadata["epochs"], metadata["step"]
             expected_hash = metadata["dataset_sha256"]
@@ -120,6 +184,12 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
         flow_weight = 0.0
     if not np.isfinite(flow_weight) or flow_weight < 0:
         raise ValueError("Flow weight must be finite and nonnegative")
+    if temporal_weight is None:
+        temporal_weight = 0.0
+    if not np.isfinite(temporal_weight) or temporal_weight < 0:
+        raise ValueError("Temporal weight must be finite and nonnegative")
+    if bool(temporal_weight) != (temporal_dir is not None):
+        raise ValueError("Use --temporal-dir with a positive --temporal-weight")
     if epochs < start:
         raise ValueError("--epochs is the total epoch count, including completed epochs")
     samples = []
@@ -131,13 +201,26 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
     print(f"{len(samples)} triplets, {len(targets)} sampled pixels", flush=True)
     triplet_count = len(samples)
     del samples
+    if temporal_weight:
+        temporal, temporal_hash, links = temporal_samples(temporal_dir, seed, gpu)
+        if resume and metadata.get("temporal_sha256") != temporal_hash:
+            raise ValueError("Temporal training data changed. Use the original sequences.")
+        print(f"{links} temporal links, {len(temporal[0])} sampled pixel pairs", flush=True)
     for epoch in range(start, epochs):
-        order = np.random.default_rng(seed + epoch).permutation(len(targets))
+        rng = np.random.default_rng(seed + epoch)
+        order = rng.permutation(len(targets))
         total_loss = 0.0
         for offset in range(0, len(order), 1024):
             idx = order[offset:offset + 1024]
             loss, grads = gradients(features[idx], colors[idx], targets[idx], params,
                                     squared_weight, flow_weight)
+            if temporal_weight:
+                # Keep both ends of each link together as the optimizer shuffles pixels.
+                j = rng.integers(len(temporal[0]), size=256)
+                term, extra = temporal_gradients(*(part[j] for part in temporal), params)
+                loss += temporal_weight * term
+                for key in grads:
+                    grads[key] += temporal_weight * extra[key]
             if not np.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
             step += 1
@@ -149,6 +232,9 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             metadata["squared_weight"] = squared_weight
         if flow_weight:
             metadata["flow_weight"] = flow_weight
+        if temporal_weight:
+            metadata.update(temporal_weight=temporal_weight, temporal_sha256=temporal_hash,
+                            temporal_links=links)
         checkpoint(state_path, groups, metadata)
         save_model(model_path, params, metadata)
         print(f"epoch {epoch + 1}/{epochs} loss={total_loss / len(order):.6f}", flush=True)

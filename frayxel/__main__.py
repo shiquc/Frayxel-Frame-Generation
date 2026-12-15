@@ -155,6 +155,10 @@ def main():
                      help="add this multiple of RGB MSE to Charbonnier loss (default 0, inherited on resume)")
     fit.add_argument("--flow-weight", type=float,
                      help="penalize excess per-pixel MSE over the average of both warps (default 0, inherited on resume)")
+    fit.add_argument("--temporal-dir", type=Path,
+                     help="training shots with consecutive numbered midpoints for temporal loss")
+    fit.add_argument("--temporal-weight", type=float,
+                     help="weight of adjacent residual changes (default 0, inherited on resume)")
     infer = commands.add_parser("interpolate", help="generate one midpoint PNG")
     infer.add_argument("a", type=Path)
     infer.add_argument("b", type=Path)
@@ -193,7 +197,7 @@ def main():
                 print(f"D3D11: {gpu.adapter}")
             if args.command == "train":
                 train(args.directory, args.out, args.epochs, args.seed, args.resume, gpu,
-                      args.squared_weight, args.flow_weight)
+                      args.squared_weight, args.flow_weight, args.temporal_dir, args.temporal_weight)
             elif args.command == "interpolate":
                 if args.output.resolve() in (args.a.resolve(), args.b.resolve()):
                     parser.error("Output must differ from both inputs")

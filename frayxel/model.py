@@ -116,6 +116,23 @@ def gradients(features, colors, target, params, squared_weight=0.0, flow_weight=
         excess = (residual ** 2 - flow_error ** 2).mean(axis=1, keepdims=True)
         smooth += flow_weight * np.maximum(excess, 0)
         d_rgb += (2 * flow_weight / residual.size) * residual * (excess > 0)
+    return float(smooth.mean()), _backward(colors, features, params, result, weights, hidden, d_rgb)
+
+
+def temporal_gradients(features, colors, target, params):
+    """Inputs contain matching screen coordinates from two consecutive midpoints."""
+    features = features.reshape(-1, 2, 8)
+    colors = colors.reshape(-1, 3, 3)
+    result, weights, hidden = predict(features, colors, params)
+    errors = (result - target.reshape(-1, 3)).reshape(-1, 2, 3)
+    delta = errors[:, 1] - errors[:, 0]
+    smooth = np.sqrt(delta ** 2 + 1e-5)
+    derivative = delta / smooth / delta.size
+    d_rgb = np.stack((-derivative, derivative), axis=1).reshape(-1, 3)
+    return float(smooth.mean()), _backward(colors, features, params, result, weights, hidden, d_rgb)
+
+
+def _backward(colors, features, params, result, weights, hidden, d_rgb):
     d_score = weights[:, :2] * np.einsum(
         "nck,nk->nc", colors[:, :2] - result[:, None, :], d_rgb
     )
@@ -126,4 +143,4 @@ def gradients(features, colors, target, params, squared_weight=0.0, flow_weight=
         "out": np.einsum("nc,nch->h", d_score, hidden),
         "bias": np.array([d_score.sum()], np.float32),
     }
-    return float(smooth.mean()), grads
+    return grads

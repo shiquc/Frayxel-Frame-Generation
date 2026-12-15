@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 
 from frayxel.data import make_dataset, write_rgb
-from frayxel.model import gradients, initialize, load_model
+from frayxel.model import gradients, initialize, load_model, temporal_gradients
 from frayxel.sequences import compare, contour_counts, contours, measure, prepare
-from frayxel.train import train
+from frayxel.train import temporal_samples, train
 
 
 class SequenceTests(unittest.TestCase):
@@ -84,6 +84,55 @@ class SequenceTests(unittest.TestCase):
                 train(folder, self.root / "model", 1, 42, False)
         train(self.out / "train", self.root / "model", 1, 42, False)
 
+    def test_temporal_pairing(self):
+        folder = self.root / "clips"
+        grid = np.arange(96*32*3, dtype=np.uint8).reshape(96, 32, 3)
+        for shot, index in (("one", 1), ("one", 5), ("two", 7)):
+            for offset, name in enumerate(("a", "mid", "b")):
+                write_rgb(folder / shot / f"{index:05d}" / (name + ".png"), grid + index + offset)
+        with self.assertRaisesRegex(ValueError, "No consecutive"):
+            temporal_samples(folder, 42)
+        for offset, name in enumerate(("a", "mid", "b")):
+            write_rgb(folder / "two/00009" / (name + ".png"), grid + 9 + offset)
+        (features, colors, targets), _, links = temporal_samples(folder, 42)
+        self.assertEqual(links, 1)
+        self.assertEqual(features.shape[1:], (2, 2, 8))
+        self.assertEqual(colors.shape[1:], (2, 3, 3))
+        pixels = np.rint(targets * 255).astype(np.uint8)
+        np.testing.assert_array_equal(pixels[:, 0] + 2, pixels[:, 1])
+        write_rgb(folder / "two/00009/a.png", grid)
+        with self.assertRaisesRegex(ValueError, "share an input"):
+            temporal_samples(folder, 42)
+
+    def test_temporal_resume_and_splits(self):
+        self.build()
+        root = self.out / "train"
+        out = self.root / "model"
+        for invalid in (-1, float("nan"), float("inf")):
+            with self.assertRaisesRegex(ValueError, "finite"):
+                train(root, out, 1, 42, False, temporal_weight=invalid)
+        with self.assertRaisesRegex(ValueError, "train split"):
+            train(root, out, 1, 42, False, temporal_dir=self.out / "val", temporal_weight=1)
+        with self.assertRaisesRegex(ValueError, "temporal-dir"):
+            train(root, out, 1, 42, False, temporal_weight=1)
+        aux = self.root / "extra"
+        rng = np.random.default_rng(8)
+        frames = rng.integers(0, 256, (5, 64, 64, 3), dtype=np.uint8)
+        for t in (1, 3):
+            for name, frame in zip(("a", "mid", "b"), frames[t-1:t+2]):
+                write_rgb(aux / "shot" / f"{t:05d}" / (name + ".png"), frame)
+        train(root, out, 1, 42, False, temporal_dir=aux, temporal_weight=0.3)
+        with self.assertRaisesRegex(ValueError, "temporal weight"):
+            train(root, out, 2, 42, True, temporal_dir=aux, temporal_weight=1)
+        train(root, out, 2, 42, True, temporal_dir=aux)
+        train(root, out / "full", 2, 42, False, temporal_dir=aux, temporal_weight=0.3)
+        full = load_model(out / "full/model.json")
+        for key, arr in load_model(out / "model.json").items():
+            np.testing.assert_allclose(arr, full[key], atol=1e-6)
+        write_rgb(aux / "shot/00003/mid.png", frames[0])
+        with self.assertRaisesRegex(ValueError, "Temporal training data changed"):
+            train(root, out, 3, 42, True, temporal_dir=aux)
+
     def test_temporal_peaks_across_shots(self):
         self.items.append(dict(self.items[1], shot="second", first=2, last=6))
         self.items.append(dict(self.items[1], shot="single", last=2))
@@ -130,6 +179,39 @@ class SequenceTests(unittest.TestCase):
 
 
 class LossTests(unittest.TestCase):
+    def test_temporal_loss_preserves_real_changes(self):
+        # The screen changes by 0.5 but the prediction error is constant.
+        f = np.zeros((1, 2, 2, 8), np.float32)
+        c = np.zeros((1, 2, 3, 3), np.float32)
+        c[:, 1] = 0.5
+        y = c[:, :, 0] + 0.125
+        params = initialize(42)
+        stable, _ = temporal_gradients(f, c, y, params)
+        self.assertAlmostEqual(stable, np.sqrt(1e-5), places=6)
+        c[:, 1] = 0
+        changed, _ = temporal_gradients(f, c, y, params)
+        self.assertAlmostEqual(changed, np.sqrt(0.25 + 1e-5), places=6)
+
+    def test_temporal_gradient(self):
+        rng = np.random.default_rng(42)
+        f = rng.random((32, 2, 2, 8), dtype=np.float32)
+        f[..., 7] = 0
+        c = rng.random((32, 2, 3, 3), dtype=np.float32)
+        y = rng.random((32, 2, 3), dtype=np.float32)
+        params = initialize(12)
+        loss, grad = temporal_gradients(f, c, y, params)
+        reverse, _ = temporal_gradients(f[:, ::-1], c[:, ::-1], y[:, ::-1], params)
+        self.assertAlmostEqual(loss, reverse)
+        for key, arr in params.items():
+            idx = np.unravel_index(abs(grad[key]).argmax(), arr.shape)
+            original = arr[idx]
+            arr[idx] = original + .002
+            hi = temporal_gradients(f, c, y, params)[0]
+            arr[idx] = original - .002
+            lo = temporal_gradients(f, c, y, params)[0]
+            arr[idx] = original
+            self.assertAlmostEqual(float(grad[key][idx]), (hi-lo)/.004, delta=1e-4)
+
     def test_flow_penalty_and_gradient(self):
         # Equal logits give a one-third raw contribution. It hurts the first
         # sample and helps the second. The penalty is applied before averaging.
