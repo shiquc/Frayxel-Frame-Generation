@@ -4,7 +4,7 @@
 
 [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -82,7 +82,7 @@ python -m unittest discover -s tests -v
 
 GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
-已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-reach`。旧版 GPU 检查点需在对应版本续训。第六轮 `d3d11-block-v5-adaptive` 使用提交 `a884edf`，第五轮 `d3d11-block-v5-trajectory` 使用提交 `ae76f29`，第三、四轮 `d3d11-block-v5-neighbors` 使用提交 `0497609`，第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
+已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-footprint`。旧版 GPU 检查点需在对应版本续训。第七、八轮 `d3d11-block-v5-reach` 使用提交 `a1a401a`，第六轮 `d3d11-block-v5-adaptive` 使用提交 `a884edf`，第五轮 `d3d11-block-v5-trajectory` 使用提交 `ae76f29`，第三、四轮 `d3d11-block-v5-neighbors` 使用提交 `0497609`，第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
 
 ### 复现 GPU 默认权重（在 v0.4.0 标签下执行）
 
@@ -196,7 +196,7 @@ v0.3 的 HLSL 用相邻四个块和中心块的分量中值约束粗层位移，
 
 9 点精细层在预测位移取整后比较中心及上下左右，再分别比较上一级最近网格点及插值单元对角点的位移。每个候选仍比较 9 个亮度样本。
 
-长边超过 400 像素且有上一级光流时，最细层在横纵各 −3、0、3 像素的交点采样，共 9 个位置。其余层按当前层尺寸选择匹配方式，长边超过 400 像素用 13 点交错采样，否则用 25 点。重新构建可同步独立程序目录的着色器。
+长边超过 400 像素且有上一级光流时，最细层按方向使用 3×3 个采样位置。上一级传来的预测位移换算到本层后，若长度超过 32 像素，横纵采样间距均为 4 像素，否则为 3 像素。零位移和其他候选使用相同间距。其余层按当前层尺寸选择匹配方式，长边超过 400 像素用 13 点交错采样，否则用 25 点。重新构建可同步独立程序目录的着色器。
 
 ### v0.4 的遮挡边缘修正（历史版本）
 
