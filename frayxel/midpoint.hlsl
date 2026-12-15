@@ -170,6 +170,25 @@ float2 search(float2 p, float2 prior, bool reverse) {
         }
     }
 
+    // A thin moving surface can miss all four diagonal neighbours.
+    // On one intermediate level, also sample one coarse grid step along
+    // each axis. Only let faster motion challenge an uncertain local fit.
+    if (!coarsest && longEdge > 200 && longEdge <= 400 && cost > 1) {
+        float2 center = (p + 0.5) * 0.5 - 0.5;
+        [loop] for (int k = 0; k < 4; ++k) {
+            float2 direction = k < 2 ? float2(1, 0) : float2(0, 1);
+            float4 v = atGrid(center + direction * ((k & 1) ? -4 : 4));
+            float2 d = 2 * (reverse ? v.zw : v.xy);
+            if (length(d) > length(prior) + 2) {
+                float trial = patchCost(p, d, reverse, spacing) + 0.08 * min(length(d - prior), 4);
+                if (trial < cost) {
+                    cost = trial;
+                    best = d;
+                }
+            }
+        }
+    }
+
     // At a silhouette the interpolated prior can lie between two objects'
     // velocities. Try motion from four surrounding regions independently.
     if (!coarsest) {

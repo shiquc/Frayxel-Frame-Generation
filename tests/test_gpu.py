@@ -134,7 +134,7 @@ class GpuTests(unittest.TestCase):
                 np.testing.assert_allclose(self.gpu.interpolate(b, a, flow_only=pure),
                                            mid, atol=1)
 
-    def test_crossing_foreground_on_slow_background(self):
+    def _check_crossing(self, shift, max_ratio):
         # Measure only the foreground. Large background areas can hide a
         # broken silhouette in a whole-frame average.
         y, x = np.indices((540, 960))
@@ -142,7 +142,7 @@ class GpuTests(unittest.TestCase):
         for t in (-1, 0, 1):
             image = np.stack((42 + ((x + 4*t)//43 % 3)*22, 76 + y//20,
                               110 + ((x + 4*t + y)//27 % 2)*40), axis=2).astype(np.uint8)
-            u, v = x - 480 - t*32, y - 270 + t*16
+            u, v = x - 480 - t*shift, y - 270 + t*16
             body = (abs(u) < 76) & (abs(v) < 34)
             image[body] = (234, 106, 20)
             image[body & (v < 0) & (abs(u) < 64)] = (235, 233, 216)
@@ -157,9 +157,17 @@ class GpuTests(unittest.TestCase):
             with self.subTest(pure=pure):
                 mid = self.gpu.interpolate(a, b, flow_only=pure)
                 self.assertLess(np.abs(mid[mask] - truth).mean(),
-                                0.5 * np.abs(blend - truth).mean())
+                                max_ratio * np.abs(blend - truth).mean())
                 np.testing.assert_allclose(mid, self.gpu.interpolate(b, a, flow_only=pure),
                                            atol=1)
+
+    def test_crossing_foreground_on_slow_background(self):
+        self._check_crossing(32, 0.5)
+
+    def test_crossing_between_coarse_grid_positions(self):
+        # A 56-pixel displacement falls between coarse motion candidates.
+        # Check the off-grid case separately from the easier 64-pixel one.
+        self._check_crossing(28, 0.7)
 
     def test_opposing_motion_at_silhouette(self):
         # The background slides left while the foreground moves down-right.
@@ -247,11 +255,11 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-foreground")
+            self.assertEqual(meta["backend"], "d3d11-block-v5-axial")
             for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross",
                            "d3d11-block-v5-neighbors", "d3d11-block-v5-trajectory",
                            "d3d11-block-v5-adaptive", "d3d11-block-v5-reach",
-                           "d3d11-block-v5-footprint"):
+                           "d3d11-block-v5-footprint", "d3d11-block-v5-foreground"):
                 meta["backend"] = legacy
                 arrays["metadata"] = json.dumps(meta)
                 np.savez(path, **arrays)
