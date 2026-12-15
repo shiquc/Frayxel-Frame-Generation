@@ -4,7 +4,7 @@
 
 [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。默认权重保持不变。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -179,7 +179,7 @@ python -m frayxel evaluate data/demo/val --model runs/demo/model.json --csv runs
 
 1. CPU 调用 OpenCV DIS Fast。D3D11 在 [midpoint.hlsl](frayxel/midpoint.hlsl) 中实现分层块匹配，在最多六级亮度金字塔上从粗到细搜索，每个 4×4 块保存一对正反向运动矢量。两种光流实现会得到不同的位移。
 2. 在目标时间反向查找两个源像素。CPU 用源帧光流估计初值并修正一次，GPU 用另一帧光流估计初值并按源帧光流修正两次。若初始轨迹在源帧内、位移更大且中点误差相近，GPU 可选回初始位置。随后计算颜色差、双向一致性、重投影误差、位移及越界情况。
-3. 两个方向共享同一个 8 → 12 → 1 的微型网络，共 121 个可训练参数。每一侧的分数和原图平均候选的固定分数共同经过 softmax，越界的源像素被屏蔽。
+3. 两个方向共享同一个 8 → 12 → 1 的微型网络，共 121 个可训练参数。每一侧的分数和原图平均候选的固定分数共同经过 softmax，越界的源像素被屏蔽。D3D11 推理复用两个方向相同的颜色差项。若两侧运动补偿色与原图平均色三者完全相同，直接输出该颜色。
 4. 用三组权重混合两个运动补偿结果和原图均值。损失为 Charbonnier，优化器为 Adam。CPU 推理按 64 行分块，GPU 计算着色器按 8×8 线程组调度。
 
 v0.3 的 HLSL 用相邻四个块和中心块的分量中值约束粗层位移，结合运动幅度调整匹配惩罚，减少快速转向时重复图案被误判为静止的情况。开启融合时，若两帧相同位置均接近白色且颜色变化小，并且上下左右至少有一个相同位置的邻点在两帧均达到 95% 白色亮度（三通道分别判断），就屏蔽运动补偿，保留两帧原位置的均值。训练采样共用这条规则。纯光流模式仍输出两侧重投影的均值。
