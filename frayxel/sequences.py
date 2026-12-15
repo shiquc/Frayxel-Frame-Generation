@@ -110,14 +110,15 @@ def compare(root, methods, output):
     writer = csv.writer(rows)
     writer.writerow(["shot", "mode", "pairs", "transitions", "psnr_db", "moving_mae", "temporal_mae",
                      "extra_edge_pct", "missing_edge_pct", "reference_edges",
-                     "temporal_p95", "temporal_max", "worst_transition_end"])
-    totals = {name: np.zeros(9) for name in methods}
+                     "temporal_p95", "temporal_max", "worst_transition_end",
+                     "moving_edge_pixels", "moving_edge_mae"])
+    totals = {name: np.zeros(11) for name in methods}
     transitions_by_mode = {name: [] for name in methods}
     count = transitions = 0
 
     def report(shot, sums, pairs, links, start):
         for mode, values in sums.items():
-            channels, squared, error, moved, change, linked, extra, missed, edges = values
+            channels, squared, error, moved, change, linked, extra, missed, edges, pixels, edge_error = values
             db = 10 * math.log10(255 ** 2 * channels / squared) if squared else math.inf
             peaks = ["", "", ""]
             if links:
@@ -130,11 +131,12 @@ def compare(root, methods, output):
                              f"{error/moved:.5f}" if moved else "",
                              f"{change/linked:.5f}" if linked else "",
                              f"{100*extra/edges:.5f}" if edges else "",
-                             f"{100*missed/edges:.5f}" if edges else "", int(edges), *peaks])
+                             f"{100*missed/edges:.5f}" if edges else "", int(edges), *peaks,
+                             int(pixels), f"{edge_error/(3*pixels):.5f}" if pixels else ""])
 
     for shot in sorted(p for p in root.glob("*/*") if p.is_dir()):
         shot_id = shot.relative_to(root).as_posix()
-        sums = {name: np.zeros(9) for name in methods}
+        sums = {name: np.zeros_like(total) for name, total in totals.items()}
         previous = {}
         end = last = None
         pairs = links = 0
@@ -146,13 +148,17 @@ def compare(root, methods, output):
                 links += 1
             moving = cv2.bitwise_not(cv2.inRange(cv2.absdiff(a, b), (0, 0, 0), (12, 12, 12)))
             reference = contours(target)
+            # Use the same reference band for every method, even if a prediction loses an edge.
+            moving_edges = cv2.bitwise_and(moving, reference[1])
+            pixels = cv2.countNonZero(moving_edges)
             for mode, (generate, model) in methods.items():
                 result = generate(a, b, model, flow_only=model is None)
                 values, previous[mode] = measure(result, target, moving, previous.get(mode))
                 if values[5]:
                     transitions_by_mode[mode].append((values[4] / values[5], f"{shot_id}/{name}"))
                 sums[mode][:6] += values
-                sums[mode][6:] += contour_counts(result, reference)
+                sums[mode][6:9] += contour_counts(result, reference)
+                sums[mode][9:] += (pixels, cv2.norm(result, target, cv2.NORM_L1, moving_edges))
             pairs += 1
             last, end = index, b
         report(shot_id, sums, pairs, links, transitions)
@@ -177,6 +183,7 @@ def main():
     score.add_argument("split", type=Path)
     score.add_argument("--baseline", type=Path, default=GPU_MODEL)
     score.add_argument("--baseline-shader", type=Path, help="compatible reference HLSL for A/B testing")
+    score.add_argument("--candidate-shader", type=Path, help="candidate HLSL (default: bundled midpoint.hlsl)")
     score.add_argument("--candidate", type=Path, required=True)
     score.add_argument("--csv", type=Path, required=True)
     score.add_argument("--adapter", type=int, default=-1)
@@ -188,12 +195,13 @@ def main():
             from .gpu import D3D11
             if args.csv.suffix.lower() != ".csv":
                 raise ValueError("Use a .csv output path")
-            with D3D11(args.adapter) as gpu, D3D11(args.adapter, shader=args.baseline_shader) as old:
+            with (D3D11(args.adapter, shader=args.candidate_shader) as gpu,
+                  D3D11(args.adapter, shader=args.baseline_shader) as old):
                 print(gpu.adapter)
                 methods = {"flow": (gpu.interpolate, None),
                            "baseline": (old.interpolate, load_model(args.baseline)),
                            "candidate": (gpu.interpolate, load_model(args.candidate))}
-                if args.baseline_shader:
+                if args.baseline_shader or args.candidate_shader:
                     methods["baseline_flow"] = (old.interpolate, None)
                     methods["shader_only"] = (gpu.interpolate, load_model(args.baseline))
                 compare(args.split, methods, args.csv)

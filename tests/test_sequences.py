@@ -73,9 +73,30 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual(row["reference_edges"], "0")
         self.assertFalse(row["extra_edge_pct"])
         self.assertFalse(row["missing_edge_pct"])
+        self.assertEqual(row["moving_edge_pixels"], "0")
+        self.assertFalse(row["moving_edge_mae"])
         write_rgb(self.out / "val/game1/first/00003/a.png", np.zeros((32, 32, 3), np.uint8))
         with self.assertRaisesRegex(ValueError, "Discontinuous"):
             run()
+
+    def test_moving_edge_error_uses_reference_and_pixel_weights(self):
+        report = self.root / "edges.csv"
+        target = np.zeros((32, 32, 3), np.uint8)
+        target[:, 16:] = 255
+        for shot, columns in (("left", [15]), ("right", [15, 16])):
+            folder = self.out / "val/game" / shot / "00001"
+            a = np.zeros_like(target)
+            b = a.copy()
+            b[:, columns, 0] = 13
+            b[:, 14] = 12  # Inside the band, below the motion threshold.
+            b[:, 2] = 255  # Moving, outside the band.
+            for name, image in (("a", a), ("mid", target), ("b", b)):
+                write_rgb(folder / (name + ".png"), image)
+        compare(self.out / "val", {"black": (lambda a, b, model, flow_only: a, None)}, report)
+        with report.open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([int(row["moving_edge_pixels"]) for row in rows], [32, 64, 96])
+        self.assertEqual([float(row["moving_edge_mae"]) for row in rows], [0, 127.5, 85])
 
     def test_prepared_split_guard(self):
         self.build()

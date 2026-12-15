@@ -64,7 +64,13 @@ float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
 #ifndef FX_FINE_GRID
             if (sparse && ((x + y) & 1)) continue;
 #endif
-            float2 p = center + float2(x,y) * spacing + 0.5;
+            float stepSize = spacing;
+#ifdef FX_FINE_GRID
+            // Reach across a fast silhouette on the axes, but keep the
+            // diagonal samples closer to avoid picking up another layer.
+            if (x * y == 0 && spacing > 3) stepSize = 12;
+#endif
+            float2 p = center + float2(x,y) * stepSize + 0.5;
             float2 a = luma.SampleLevel(linearClamp, p / size, 0);
             float2 b = luma.SampleLevel(linearClamp, (p + delta) / size, 0);
             cost += abs(reverse ? a.y - b.x : a.x - b.y);
@@ -79,7 +85,7 @@ float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
 
 float2 search(float2 p, float2 prior, bool reverse) {
     // Use a single footprint for the entire search, including zero motion.
-    // Spread the same nine taps across 15x15 pixels for fast silhouettes.
+    // Fast motion uses diagonal offsets of (+/-7, +/-7) and axial offsets of 12.
     // Keep the 7x7 footprint for slow motion and thin stationary details.
 #ifdef FX_FINE_GRID
     float spacing = dot(prior, prior) > 32.0 * 32.0 ? 7.0 : 3.0;
