@@ -4,7 +4,7 @@
 
 [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -82,7 +82,7 @@ python -m unittest discover -s tests -v
 
 GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
-已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-footprint`。旧版 GPU 检查点需在对应版本续训。第七、八轮 `d3d11-block-v5-reach` 使用提交 `a1a401a`，第六轮 `d3d11-block-v5-adaptive` 使用提交 `a884edf`，第五轮 `d3d11-block-v5-trajectory` 使用提交 `ae76f29`，第三、四轮 `d3d11-block-v5-neighbors` 使用提交 `0497609`，第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
+已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-foreground`。旧版 GPU 检查点需在对应版本续训。第九轮 `d3d11-block-v5-footprint` 使用提交 `01e6cce`，第七、八轮 `d3d11-block-v5-reach` 使用提交 `a1a401a`，第六轮 `d3d11-block-v5-adaptive` 使用提交 `a884edf`，第五轮 `d3d11-block-v5-trajectory` 使用提交 `ae76f29`，第三、四轮 `d3d11-block-v5-neighbors` 使用提交 `0497609`，第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
 
 ### 复现 GPU 默认权重（在 v0.4.0 标签下执行）
 
@@ -189,6 +189,8 @@ v0.3 的 HLSL 用相邻四个块和中心块的分量中值约束粗层位移，
 ### v0.5 开发版的运动搜索
 
 各层先比较零位移。如果采样位置的亮度匹配误差为零，该方向直接返回零位移。其余情况继续搜索。
+
+最粗层整数搜索的最佳代价超过 1 时，再比较最佳位置周围八个半像素偏移。在长边大于 100 且不超过 200 像素的非最粗层，如果预测位移长度小于 3 像素、局部搜索后的代价仍大于 2，就在以零位移为中心、半边长为 8 像素的正方形边界尝试 16 个位移。这里的距离均为当前层的像素数。
 
 当运动边界两侧速度不同时，上一级光流的插值可能两边都对不上。除最粗层和 9 点精细层外，各层额外从上一级四个对角区域取样，将各自位移放大两倍，与局部搜索结果一起比较。当前层长边超过 400 像素时，若候选位移长度比预测值大 1 像素以上，降低它偏离预测值的惩罚。
 
