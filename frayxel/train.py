@@ -65,7 +65,7 @@ def checkpoint(path, groups, metadata):
     atomic_write(path, buffer.getvalue())
 
 
-def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None):
+def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_weight=None):
     root = Path(root).resolve()
     # Reject held-out paths and recursive loads of the entire prepared dataset.
     marker = "frayxel-sequences.lock.json"
@@ -99,6 +99,10 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None):
             if squared_weight is not None and squared_weight != saved_weight:
                 raise ValueError("Resume with the original squared weight or start a new run")
             squared_weight = saved_weight
+            saved_flow = metadata.get("flow_weight", 0.0)
+            if flow_weight is not None and flow_weight != saved_flow:
+                raise ValueError("Resume with the original flow weight or start a new run")
+            flow_weight = saved_flow
             seed = metadata["seed"]
             start, step = metadata["epochs"], metadata["step"]
             expected_hash = metadata["dataset_sha256"]
@@ -112,6 +116,10 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None):
         squared_weight = 0.0
     if not np.isfinite(squared_weight) or squared_weight < 0:
         raise ValueError("Squared weight must be finite and nonnegative")
+    if flow_weight is None:
+        flow_weight = 0.0
+    if not np.isfinite(flow_weight) or flow_weight < 0:
+        raise ValueError("Flow weight must be finite and nonnegative")
     if epochs < start:
         raise ValueError("--epochs is the total epoch count, including completed epochs")
     samples = []
@@ -128,7 +136,8 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None):
         total_loss = 0.0
         for offset in range(0, len(order), 1024):
             idx = order[offset:offset + 1024]
-            loss, grads = gradients(features[idx], colors[idx], targets[idx], params, squared_weight)
+            loss, grads = gradients(features[idx], colors[idx], targets[idx], params,
+                                    squared_weight, flow_weight)
             if not np.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
             step += 1
@@ -138,6 +147,8 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None):
                     "triplets": triplet_count, "dataset_sha256": fingerprint}
         if squared_weight:
             metadata["squared_weight"] = squared_weight
+        if flow_weight:
+            metadata["flow_weight"] = flow_weight
         checkpoint(state_path, groups, metadata)
         save_model(model_path, params, metadata)
         print(f"epoch {epoch + 1}/{epochs} loss={total_loss / len(order):.6f}", flush=True)

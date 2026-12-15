@@ -130,6 +130,41 @@ class SequenceTests(unittest.TestCase):
 
 
 class LossTests(unittest.TestCase):
+    def test_flow_penalty_and_gradient(self):
+        # Equal logits give a one-third raw contribution. It hurts the first
+        # sample and helps the second. The penalty is applied before averaging.
+        features = np.zeros((2, 2, 8), np.float32)
+        colors = np.zeros((2, 3, 3), np.float32)
+        colors[:, 2] = 1
+        target = np.array([[0, 0, 0], [1, 1, 1]], np.float32)
+        params = initialize(42)
+        params["bias"].fill(0)
+        base, _ = gradients(features, colors, target, params)
+        loss, grads = gradients(features, colors, target, params, flow_weight=3)
+        self.assertAlmostEqual(loss - base, 1/6, places=6)
+        values = []
+        for bias in (-0.002, 0.002):
+            params["bias"].fill(bias)
+            values.append(gradients(features, colors, target, params, flow_weight=3)[0])
+        self.assertAlmostEqual(grads["bias"][0], (values[1] - values[0])/0.004, delta=1e-4)
+
+    def test_flow_weight_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_dataset(root / "demo", 3, 42)
+            data = root / "demo/train"
+            for invalid in (-1, float("nan"), float("inf")):
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    train(data, root, 1, 42, False, flow_weight=invalid)
+            train(data, root, 1, 42, False, squared_weight=3, flow_weight=1)
+            with self.assertRaisesRegex(ValueError, "flow weight"):
+                train(data, root, 2, 42, True, flow_weight=0)
+            train(data, root, 2, 42, True)
+            train(data, root / "full", 2, 42, False, squared_weight=3, flow_weight=1)
+            full = load_model(root / "full/model.json")
+            for key, value in load_model(root / "model.json").items():
+                np.testing.assert_allclose(value, full[key], atol=1e-6)
+
     def test_gradient_and_resume(self):
         rng = np.random.default_rng(8)
         features = rng.random((64, 2, 8), dtype=np.float32)

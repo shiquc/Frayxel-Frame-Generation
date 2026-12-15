@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from frayxel import interpolate, load_model
-from frayxel.__main__ import edge_error, fusion_gain, fusion_map
+from frayxel.__main__ import edge_error, excess_error, fusion_gain, fusion_map
 from frayxel.data import make_dataset, synthetic
 from frayxel.model import GPU_MODEL, export_scaled, gradients, initialize, predict
 from frayxel.train import train
@@ -20,6 +20,13 @@ class ReferenceTests(unittest.TestCase):
         heat = fusion_map(target, flow, result)
         self.assertEqual(heat.dtype, np.uint8)
         np.testing.assert_array_equal(heat[0], [[38, 226, 185], [255, 121, 63], [28, 28, 28]])
+
+    def test_excess_error_pools_channels_before_clamping(self):
+        flow = np.array([[[4, 0, 0], [0, 9, 0]]], np.float32)
+        fused = np.array([[[0, 1, 9], [0, 0, 0]]], np.float32)
+        self.assertEqual(excess_error(flow, fused), 6)
+        self.assertEqual(excess_error(fused, flow), 9)
+        self.assertEqual(excess_error(flow, flow), 0)
 
     def test_fusion_gain(self):
         self.assertAlmostEqual(fusion_gain(10, 1), 10)

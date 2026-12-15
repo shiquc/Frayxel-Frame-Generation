@@ -49,19 +49,26 @@ def fusion_map(target, flow, result):
     return np.rint(shade[..., None] * (1 - strength[..., None]) + tint * strength[..., None]).astype(np.uint8)
 
 
+def excess_error(flow_squared, fusion_squared):
+    """Sum positive per-pixel RGB SSE differences before pooling pixels."""
+    delta = (fusion_squared - flow_squared).sum(axis=2)
+    return np.maximum(delta, 0).sum(dtype=np.float64)
+
+
 def evaluate(root, model, output, gpu=None, maps=None):
     csv_text = io.StringIO()
     writer = csv.writer(csv_text)
     methods = ("blend", "flow", "frayxel")
     headers = ["sample", "blend_db", "flow_db", "frayxel_db"]
     headers += ["wall_ms", "gpu_flow_ms", "gpu_fusion_ms"] if gpu else ["frayxel_cpu_ms"]
-    headers += ["edge_pixels", "frayxel_edge_mae", "fusion_gain_db", "fusion_vs_flow"]
+    headers += ["edge_pixels", "frayxel_edge_mae", "fusion_gain_db", "fusion_vs_flow", "fusion_excess_mse"]
     writer.writerow(headers)
     generate = gpu.interpolate if gpu else interpolate
     gpu_times = []
     errors = np.zeros(3, dtype=np.float64)
     count = 0
     edge_sum = edge_count = 0
+    excess_sum = 0.0
     wins = ties = 0
     timings = []
     for name, a, target, b in triplets(root):
@@ -72,7 +79,13 @@ def evaluate(root, model, output, gpu=None, maps=None):
         elapsed = (perf_counter() - start) * 1000
         timings.append(elapsed)
         reference = target.astype(np.float32)
-        squared = [np.sum((im - reference) ** 2, dtype=np.float64) for im in (blend, flow, result)]
+        squared = [np.sum((blend - reference) ** 2, dtype=np.float64)]
+        flow_squared = (flow - reference) ** 2
+        fusion_squared = (result - reference) ** 2
+        squared.extend(a.sum(dtype=np.float64) for a in (flow_squared, fusion_squared))
+        excess = excess_error(flow_squared, fusion_squared)
+        excess_sum += excess
+        del flow_squared, fusion_squared
         errors += squared
         count += target.size
         row = [name, *[f"{psnr(value / target.size):.4f}" for value in squared], f"{elapsed:.3f}"]
@@ -93,11 +106,13 @@ def evaluate(root, model, output, gpu=None, maps=None):
         wins += int(gain > 0)
         ties += int(gain == 0)
         row.extend([f"{gain:.5f}", "win" if gain > 0 else "loss" if gain < 0 else "tie"])
+        row.append(f"{excess / target.size:.6f}")
         writer.writerow(row)
     for method, error in zip(methods, errors):
         print(f"{method}: {psnr(error / count):.3f} dB")
     print(f"Fusion vs flow {fusion_gain(errors[1], errors[2]):+.5f} dB, "
           f"{wins} wins, {ties} ties, {len(timings)-wins-ties} losses")
+    print(f"Fusion excess MSE={excess_sum / count:.6f}")
     if edge_count:
         print(f"frayxel edge MAE={edge_sum / edge_count:.4f} pixels={edge_count // 3}")
     print(f"pairs={len(timings)} wall median={np.median(timings):.2f} ms "
@@ -138,6 +153,8 @@ def main():
     fit.add_argument("--resume", action="store_true")
     fit.add_argument("--squared-weight", type=float,
                      help="add this multiple of RGB MSE to Charbonnier loss (default 0, inherited on resume)")
+    fit.add_argument("--flow-weight", type=float,
+                     help="penalize excess per-pixel MSE over the average of both warps (default 0, inherited on resume)")
     infer = commands.add_parser("interpolate", help="generate one midpoint PNG")
     infer.add_argument("a", type=Path)
     infer.add_argument("b", type=Path)
@@ -175,7 +192,8 @@ def main():
             if gpu:
                 print(f"D3D11: {gpu.adapter}")
             if args.command == "train":
-                train(args.directory, args.out, args.epochs, args.seed, args.resume, gpu, args.squared_weight)
+                train(args.directory, args.out, args.epochs, args.seed, args.resume, gpu,
+                      args.squared_weight, args.flow_weight)
             elif args.command == "interpolate":
                 if args.output.resolve() in (args.a.resolve(), args.b.resolve()):
                     parser.error("Output must differ from both inputs")

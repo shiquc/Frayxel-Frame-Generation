@@ -4,7 +4,7 @@
 
 [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。[第十三轮](BENCHMARK-v0.5-dev13.md)增加相对纯光流的融合损失和评测指标，保持默认权重不变。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -82,6 +82,12 @@ python -m unittest discover -s tests -v
 
 GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
+训练可选 `--squared-weight` 和 `--flow-weight`，两者默认均为 0，需为非负有限值。前者给 Charbonnier 损失加上 RGB 均方误差，后者只在融合比纯光流更差的像素上追加两者的均方误差差值。先对单个像素的三个颜色通道求均值，再取正值。续训时自动继承检查点的权重系数，旧检查点缺失的系数按 0 处理。更换系数请另建训练目录。
+
+~~~powershell
+python -m frayxel train data/demo/train --backend d3d11 --out runs/flow-loss --epochs 8 --seed 42 --squared-weight 3 --flow-weight 1
+~~~
+
 已有 `model.json` 可直接推理。当前 D3D11 训练标识为 `d3d11-block-v5-axial4`。旧版 GPU 检查点需在对应版本续训。第十一轮 `d3d11-block-v5-axial` 使用提交 `7af1b92`，第十轮 `d3d11-block-v5-foreground` 使用提交 `555a817`，第九轮 `d3d11-block-v5-footprint` 使用提交 `01e6cce`，第七、八轮 `d3d11-block-v5-reach` 使用提交 `a1a401a`，第六轮 `d3d11-block-v5-adaptive` 使用提交 `a884edf`，第五轮 `d3d11-block-v5-trajectory` 使用提交 `ae76f29`，第三、四轮 `d3d11-block-v5-neighbors` 使用提交 `0497609`，第二轮 `d3d11-block-v5-cross` 使用提交 `fa104ed`，首轮 `d3d11-block-v5-grid9` 使用 `ec0d04e`，`d3d11-block-v4` 使用 v0.4.0，`d3d11-block-v3` 使用开发版 `a4d4692`。升级后训练请另建目录。CPU 检查点不受影响。
 
 ### 复现 GPU 默认权重（在 v0.4.0 标签下执行）
@@ -131,7 +137,7 @@ python -m frayxel scale-model frayxel/motion.json "$work/soft.json" --scale 0.75
 python -m frayxel evaluate data/demo/val --backend d3d11 --model "$work/soft.json" --csv "$work/scores.csv" --maps "$work/maps"
 ~~~
 
-模型输出文件和图像目录需使用新路径。CSV 中 `fusion_gain_db` 为融合相对纯光流的 PSNR 差值，`fusion_vs_flow` 根据未舍入的结果判断胜负。可选的 `--maps` 在每组相对目录保存 `fusion.png`。青绿色表示融合的逐像素 RGB 平均绝对误差更低，橙色表示纯光流更低。差值达到 12 色阶时颜色饱和。图像使用绝对误差，PSNR 使用平方误差，两者可能给出不同的排序。
+模型输出文件和图像目录需使用新路径。CSV 中 `fusion_gain_db` 为融合相对纯光流的 PSNR 差值，`fusion_vs_flow` 根据未舍入的结果判断胜负。`fusion_excess_mse` 为相对纯光流逐像素超出的 RGB 均方误差，改善的像素记 0，按全部像素平均，单位为 8 位色阶的平方。训练使用归一化颜色，评测使用量化后的输出。可选的 `--maps` 在每组相对目录保存 `fusion.png`。青绿色表示融合的逐像素 RGB 平均绝对误差更低，橙色表示纯光流更低。差值达到 12 色阶时颜色饱和。图像使用绝对误差，PSNR 使用平方误差，两者可能给出不同的排序。
 
 ~~~shell
 python -m frayxel evaluate data/demo/val --csv runs/starter.csv

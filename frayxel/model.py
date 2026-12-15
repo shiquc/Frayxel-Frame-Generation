@@ -99,7 +99,7 @@ def predict(features, colors, params):
     return result, weights, hidden
 
 
-def gradients(features, colors, target, params, squared_weight=0.0):
+def gradients(features, colors, target, params, squared_weight=0.0, flow_weight=0.0):
     result, weights, hidden = predict(features, colors, params)
     residual = result - target
     # Charbonnier loss behaves like absolute error, with a smooth minimum.
@@ -109,6 +109,13 @@ def gradients(features, colors, target, params, squared_weight=0.0):
         # Increase the influence of large colour errors during training only.
         smooth += squared_weight * residual ** 2
         d_rgb += (2 * squared_weight / residual.size) * residual
+    if flow_weight:
+        # Penalize excess RGB error only where fusion loses to the two-warp
+        # average. The reference blend is independent of the learned scores.
+        flow_error = (colors[:, 0] + colors[:, 1]) * 0.5 - target
+        excess = (residual ** 2 - flow_error ** 2).mean(axis=1, keepdims=True)
+        smooth += flow_weight * np.maximum(excess, 0)
+        d_rgb += (2 * flow_weight / residual.size) * residual * (excess > 0)
     d_score = weights[:, :2] * np.einsum(
         "nck,nk->nc", colors[:, :2] - result[:, None, :], d_rgb
     )
