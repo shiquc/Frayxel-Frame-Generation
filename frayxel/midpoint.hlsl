@@ -134,6 +134,42 @@ float2 search(float2 p, float2 prior, bool reverse) {
             }
         }
     }
+    // Refine a poor integer match before the next level doubles its error.
+    // Keep the anchor fixed so the neighbourhood does not depend on loop order.
+    if (coarsest && cost > 1) {
+        float2 anchor = best;
+        [loop] for (int x = -1; x <= 1; ++x) {
+            [loop] for (int y = -1; y <= 1; ++y) {
+                if (x == 0 && y == 0) continue;
+                float2 d = anchor + 0.5 * float2(x, y);
+                float trial = patchCost(p, d, reverse, spacing) + strength * length(d);
+                if (trial < cost) {
+                    cost = trial;
+                    best = d;
+                }
+            }
+        }
+    }
+
+    // A slow prior can belong to the background. On one coarse level,
+    // try 16 distant offsets around zero if local matching still fails.
+    uint longEdge = max(size.x, size.y);
+    if (!coarsest && longEdge > 100 && longEdge <= 200 && cost > 2 && dot(prior, prior) < 9) {
+        [loop] for (int side = 0; side < 4; ++side) {
+            [loop] for (int i = -2; i < 2; ++i) {
+                float2 d = side < 2 ? float2(8, 4*i) : float2(-4*i, 8);
+                if (side & 1) d = -d;
+                // Every offset is at least five pixels from this prior:
+                // the usual 0.08 * min(distance, 4) penalty is saturated.
+                float trial = patchCost(p, d, reverse, spacing) + 0.32;
+                if (trial < cost) {
+                    cost = trial;
+                    best = d;
+                }
+            }
+        }
+    }
+
     // At a silhouette the interpolated prior can lie between two objects'
     // velocities. Try motion from four surrounding regions independently.
     if (!coarsest) {
