@@ -112,6 +112,28 @@ class GpuTests(unittest.TestCase):
                     blend = np.rint((a.astype(np.float32) + b) * .5).astype(np.uint8)
                     self.assertLess(edge_error(target, mid)[0], edge_error(target, blend)[0])
 
+    def test_fast_translation_with_fine_grid(self):
+        # Known 64-pixel motion, with independently evaluated middle frame.
+        y, x = np.indices((361, 641))
+        frames = []
+        for t in (-1, 0, 1):
+            u = x - t * 32
+            frames.append(np.stack((125 + 90 * np.sin(u / 15),
+                                    90 + 65 * np.cos((u + y) / 31),
+                                    60 + (u // 11 + y // 17) % 4 * 44),
+                                   axis=2).astype(np.uint8))
+        a, target, b = frames
+        roi = np.s_[48:-48, 96:-96]
+        truth = target[roi].astype(np.float32)
+        mean = (a[roi].astype(np.float32) + b[roi]) * 0.5
+        for pure in (True, False):
+            with self.subTest(pure=pure):
+                mid = self.gpu.interpolate(a, b, flow_only=pure)
+                self.assertLess(np.abs(mid[roi] - truth).mean(),
+                                0.5 * np.abs(mean - truth).mean())
+                np.testing.assert_allclose(self.gpu.interpolate(b, a, flow_only=pure),
+                                           mid, atol=1)
+
     def test_opposing_motion_at_silhouette(self):
         # The background slides left while the foreground moves down-right.
         # Odd dimensions exercise the 13-tap intermediate and 9-tap final pass.
@@ -198,10 +220,10 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-reach")
+            self.assertEqual(meta["backend"], "d3d11-block-v5-footprint")
             for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross",
                            "d3d11-block-v5-neighbors", "d3d11-block-v5-trajectory",
-                           "d3d11-block-v5-adaptive"):
+                           "d3d11-block-v5-adaptive", "d3d11-block-v5-reach"):
                 meta["backend"] = legacy
                 arrays["metadata"] = json.dumps(meta)
                 np.savez(path, **arrays)

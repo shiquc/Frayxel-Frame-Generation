@@ -50,15 +50,12 @@ float4 consistentPrior(float2 p) {
     return lerp(v, median, saturate(min(support, abs(v))));
 }
 
-float patchCost(float2 center, float2 delta, bool reverse) {
+float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
 #ifdef FX_FINE_GRID
     // Use the same nine taps for local and coarse motion candidates.
     const int extent = 1;
-    const float spacing = 3.0;
 #else
     const int extent = 2;
-    // Keep the footprint compact on the smallest pyramid levels.
-    float spacing = max(size.x, size.y) > 100 ? 1.85 : 1.5;
     bool sparse = max(size.x, size.y) > 400;
 #endif
     float cost = 0;
@@ -81,9 +78,16 @@ float patchCost(float2 center, float2 delta, bool reverse) {
 }
 
 float2 search(float2 p, float2 prior, bool reverse) {
+    // Use a single footprint for the entire search, including zero motion.
+    // A wider fine-grid patch gives fast silhouettes more context.
+#ifdef FX_FINE_GRID
+    float spacing = dot(prior, prior) > 32.0 * 32.0 ? 4.0 : 3.0;
+#else
+    float spacing = max(size.x, size.y) > 100 ? 1.85 : 1.5;
+#endif
     float2 best = 0;
     float strength = lerp(0.003, 0.12, saturate(length(prior)));
-    float cost = patchCost(p, best, reverse);
+    float cost = patchCost(p, best, reverse, spacing);
     // The static penalty also vanishes here. All trials are nonnegative
     // and ties keep the current winner, so no search can beat this match.
     [branch] if (cost == 0) return best;
@@ -98,7 +102,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
                         i == 1 ? float2(1, 0) : i == 2 ? float2(-1, 0) :
                         i == 3 ? float2(0, 1) : float2(0, -1);
         float2 d = base + offset;
-        float trial = patchCost(p, d, reverse) + strength * length(d - prior);
+        float trial = patchCost(p, d, reverse, spacing) + strength * length(d - prior);
         if (trial < cost) {
             cost = trial;
             best = d;
@@ -112,7 +116,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
         if (j == 1) cell += sign(frac(grid) - 0.5);
         float4 v = atGrid(4 * (cell + 0.5) - 0.5);
         float2 d = 2 * (reverse ? v.zw : v.xy);
-        float trial = patchCost(p, d, reverse) + 0.01 * min(length(d - prior), 4);
+        float trial = patchCost(p, d, reverse, spacing) + 0.01 * min(length(d - prior), 4);
         if (trial < cost) {
             cost = trial;
             best = d;
@@ -123,7 +127,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
     [loop] for (int y = -radius; y <= radius; ++y) {
         [loop] for (int x = -radius; x <= radius; ++x) {
             float2 d = base + float2(x,y);
-            float trial = patchCost(p, d, reverse) + strength * length(d - prior);
+            float trial = patchCost(p, d, reverse, spacing) + strength * length(d - prior);
             if (trial < cost) {
                 cost = trial;
                 best = d;
@@ -145,7 +149,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
             float2 d = 2 * (reverse ? v.zw : v.xy);
             // Keep the stronger penalty at small scales where repeated patterns alias.
             float penalty = max(size.x, size.y) > 400 && length(d) > length(prior) + 1 ? 0.02 : 0.08;
-            float trial = patchCost(p, d, reverse) + penalty * min(length(d - prior), 4);
+            float trial = patchCost(p, d, reverse, spacing) + penalty * min(length(d - prior), 4);
             if (trial < cost) {
                 cost = trial;
                 best = d;
