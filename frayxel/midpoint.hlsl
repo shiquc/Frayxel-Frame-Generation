@@ -179,7 +179,9 @@ float2 search(float2 p, float2 prior, bool reverse) {
             float2 direction = k < 2 ? float2(1, 0) : float2(0, 1);
             float4 v = atGrid(center + direction * ((k & 1) ? -4 : 4));
             float2 d = 2 * (reverse ? v.zw : v.xy);
-            if (length(d) > length(prior) + 2) {
+            // Reserve axial propagation for motion beyond one grid cell.
+            // Slow neighbours can follow a different part of a repeating surface.
+            if (length(d) > max(length(prior) + 2, 4)) {
                 float trial = patchCost(p, d, reverse, spacing) + 0.08 * min(length(d - prior), 4);
                 if (trial < cost) {
                     cost = trial;

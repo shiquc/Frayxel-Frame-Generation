@@ -198,6 +198,32 @@ class GpuTests(unittest.TestCase):
                     reverse = self.gpu.interpolate(b, a, flow_only=pure)
                     np.testing.assert_allclose(reverse, mid, atol=1)
 
+    def test_approaching_tiled_surface(self):
+        # Project a repeated pattern at five instants. Incorrect tile matches
+        # can switch between successive generated frames during a camera move.
+        y, x = np.indices((481, 961), dtype=np.float32)
+        frames = []
+        for step in range(-2, 3):
+            scale = 1 + 0.04 * step
+            u, v = (x - 480) / scale, (y - 240) / scale
+            tiles = (u//18 + v//16) % 2
+            frames.append(np.stack((35 + tiles*160, 100 + 70*np.sin(u/53),
+                                    110 + 55*np.cos(v/43)), axis=2).astype(np.uint8))
+
+        roi = np.s_[24:-24, 24:-24]
+        for pure in (False, True):
+            with self.subTest(pure=pure):
+                errors, blends = [], []
+                for i in (0, 2):
+                    a, target, b = frames[i:i+3]
+                    mid = self.gpu.interpolate(a, b, flow_only=pure)
+                    truth = target[roi].astype(np.float32)
+                    errors.append(mid[roi] - truth)
+                    blends.append((a[roi].astype(np.float32) + b[roi]) * 0.5 - truth)
+                self.assertLess(np.abs(errors).mean(), 0.25 * np.abs(blends).mean())
+                self.assertLess(np.abs(errors[1] - errors[0]).mean(),
+                                0.35 * np.abs(blends[1] - blends[0]).mean())
+
     def test_rotating_view_with_crossing_foreground(self):
         # Render all three instants analytically. The half-resolution layer
         # has a long edge above 400 and the foreground hides part of a turn.
@@ -255,11 +281,12 @@ class GpuTests(unittest.TestCase):
             with np.load(path, allow_pickle=False) as saved:
                 arrays = dict(saved)
             meta = json.loads(arrays["metadata"].item())
-            self.assertEqual(meta["backend"], "d3d11-block-v5-axial")
+            self.assertEqual(meta["backend"], "d3d11-block-v5-axial4")
             for legacy in ("d3d11-block-v4", "d3d11-block-v5-grid9", "d3d11-block-v5-cross",
                            "d3d11-block-v5-neighbors", "d3d11-block-v5-trajectory",
                            "d3d11-block-v5-adaptive", "d3d11-block-v5-reach",
-                           "d3d11-block-v5-footprint", "d3d11-block-v5-foreground"):
+                           "d3d11-block-v5-footprint", "d3d11-block-v5-foreground",
+                           "d3d11-block-v5-axial"):
                 meta["backend"] = legacy
                 arrays["metadata"] = json.dumps(meta)
                 np.savez(path, **arrays)
