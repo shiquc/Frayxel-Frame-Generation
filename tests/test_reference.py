@@ -57,6 +57,23 @@ class ReferenceTests(unittest.TestCase):
             np.testing.assert_allclose(weights, expected, atol=1e-6)
             np.testing.assert_array_equal(weights[-1], [0, 0, 1])
 
+    def test_calibration_matches_explicit_feature_and_score_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "calibrated.json"
+            for options in ({"motion_scale": 0}, {"motion_scale": np.nan}, {"score_bias": np.inf}):
+                with self.assertRaises(ValueError):
+                    export_scaled(GPU_MODEL, path, 1, **options)
+            export_scaled(GPU_MODEL, path, .8, motion_scale=1.3, score_bias=-.25)
+            f = np.random.default_rng(42).random((3, 2, 8), dtype=np.float32)
+            f[..., 7] = [[0, 0], [0, 1], [1, 1]]
+            colors = np.zeros((3, 3, 3), np.float32)
+            actual = predict(f, colors, load_model(path))[1]
+            f[..., 3] *= 1.3
+            expected = predict(f, colors, load_model(GPU_MODEL))[1] ** .8
+            expected[:, :2] *= np.exp(-.25)
+            expected /= expected.sum(axis=1, keepdims=True)
+            np.testing.assert_allclose(actual, expected, atol=1e-6)
+
     def test_edge_error_uses_only_reference_edges(self):
         target = np.zeros((32, 32, 3), np.uint8)
         result = target.copy()

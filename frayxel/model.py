@@ -66,24 +66,30 @@ def _parse_model(data):
     return params
 
 
-def export_scaled(source, output, scale):
-    """Fold inverse softmax temperature into a separate inference model."""
+def export_scaled(source, output, scale, *, motion_scale=1.0, score_bias=0.0):
+    """Fold input motion scaling and output calibration into inference weights."""
     output = Path(output)
     if output.suffix.lower() != ".json" or output.exists():
         raise ValueError("Choose a new .json output path")
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError("Score scale must be finite and positive")
+    if not np.isfinite(motion_scale) or motion_scale <= 0 or not np.isfinite(score_bias):
+        raise ValueError("Expected positive motion scale and finite score bias")
     data = Path(source).read_bytes()
     params = _parse_model(data)
     # The third logit stays zero. Invalid candidates are masked after scaling.
     with np.errstate(over="raise", invalid="raise"):
-        factor = np.float32(scale)
-        if not np.isfinite(factor) or factor <= 0:
-            raise ValueError("Score scale must be representable as a positive float32")
+        factor, motion, shift = np.float32([scale, motion_scale, score_bias])
+        if not np.isfinite([factor, motion, shift]).all() or min(factor, motion) <= 0:
+            raise ValueError("Expected finite float32 calibration and positive scales")
+        # Feature 3 is the capped displacement magnitude in both directions.
+        params["w"][3] *= motion
         for key in ("out", "bias"):
             params[key] *= factor
+        params["bias"] += shift
     save_model(output, params, {"source_sha256": hashlib.sha256(data).hexdigest(),
-                                "score_scale": float(factor)})
+                                  "score_scale": float(factor), "motion_scale": float(motion),
+                                  "score_bias": float(shift)})
 
 
 def predict(features, colors, params):

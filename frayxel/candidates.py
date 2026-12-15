@@ -45,6 +45,16 @@ def warp_misses(colors, target, masked):
     return (~masked).all(axis=1) & (errors > 24 / 255).all(axis=1)
 
 
+def flow_comparison(features, colors, target, fusion_error):
+    """Return flow SSE and its reduction by fusion across three motion bands."""
+    flow = (colors[:, 0] + colors[:, 1]) * 0.5
+    error = np.square(flow - target).sum(axis=1)
+    # Feature 3 stores motion length / 16, capped at 4. Use the larger direction.
+    bands = np.digitize(features[..., 3].max(axis=1), [0.5, 2.0])
+    gains = np.bincount(bands, weights=error - fusion_error, minlength=3)
+    return error.sum(), *gains
+
+
 def diagnose(root, gpu, model, output, samples=8192, seed=42):
     if not 1 <= samples <= 65536:
         raise ValueError("Choose 1 to 65536 samples per triplet")
@@ -52,16 +62,19 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42):
     rows = io.StringIO()
     writer = csv.writer(rows)
     writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct",
-                     "both_miss_pixels", "both_miss_error_pct", "both_miss_floor_pct"])
-    total = np.zeros(6)
+                     "both_miss_pixels", "both_miss_error_pct", "both_miss_floor_pct",
+                     "flow_rmse", "gain_lt8_pct", "gain_8to32_pct", "gain_ge32_pct"])
+    total = np.zeros(10)
 
     def report(name, values):
-        count, actual, floor, misses, missed_error, missed_floor = values
+        count, actual, floor, misses, missed_error, missed_floor, flow, *gains = values
         writer.writerow([name, int(count), f"{255 * np.sqrt(actual/(3*count)):.5f}",
                          f"{255 * np.sqrt(floor/(3*count)):.5f}",
                          f"{100*floor/actual:.4f}" if actual else "",
                          int(misses), f"{100*missed_error/actual:.4f}" if actual else "",
-                         f"{100*missed_floor/missed_error:.4f}" if missed_error else ""])
+                         f"{100*missed_floor/missed_error:.4f}" if missed_error else "",
+                         f"{255 * np.sqrt(flow/(3*count)):.5f}",
+                         *[f"{100*gain/flow:.5f}" if flow else "" for gain in gains]])
 
     for name, a, mid, b in triplets(root):
         pixels = mid.size // 3
@@ -74,7 +87,8 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42):
         misses = warp_misses(colors, target, masked)
         error = np.square(rgb - target).sum(axis=1)
         values = (len(indices), error.sum(), floor.sum(), misses.sum(),
-                  error[misses].sum(), floor[misses].sum())
+                  error[misses].sum(), floor[misses].sum(),
+                  *flow_comparison(features, colors, target, error))
         total += values
         report(name, values)
     report("ALL", total)

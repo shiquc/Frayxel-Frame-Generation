@@ -5,12 +5,23 @@ from pathlib import Path
 
 import numpy as np
 
-from frayxel.candidates import diagnose, minimum_squared_error, warp_misses
+from frayxel.candidates import diagnose, flow_comparison, minimum_squared_error, warp_misses
 from frayxel.data import write_rgb
 from frayxel.model import initialize
 
 
 class CandidateTests(unittest.TestCase):
+    def test_flow_gain_uses_larger_motion_and_signed_error(self):
+        features = np.zeros((4, 2, 8))
+        features[:, 1, 3] = [0, .5, 2, 4]
+        colors = np.zeros((4, 3, 3))
+        colors[:, 0] = 1
+        target = np.zeros((4, 3))
+        fusion_error = np.array([0, 1, .25, .75])
+        for order in ([0, 1], [1, 0]):
+            result = flow_comparison(features[:, order], colors[:, order + [2]], target, fusion_error)
+            np.testing.assert_allclose(result, [3, .75, -.25, .5])
+
     def test_triangle_edge_and_masks(self):
         colors = np.tile([[1, 0, 0], [0, 1, 0], [0, 0, 0]], (5, 1, 1))
         target = np.array([[.2, .5, 0], [.2, .5, 1], [1, 1, 0], [.5, .5, 0], [.5, .5, 0]])
@@ -54,6 +65,9 @@ class CandidateTests(unittest.TestCase):
             self.assertFalse(first["floor_pct"])
             self.assertFalse(first["both_miss_floor_pct"])
             self.assertFalse(first["both_miss_error_pct"])
+            self.assertFalse(first["gain_ge32_pct"])
+            self.assertEqual(float(total["gain_lt8_pct"]), 0)
+            self.assertEqual(total["flow_rmse"], total["fusion_rmse"])
             self.assertEqual(int(total["both_miss_pixels"]), 64)
             self.assertEqual(float(total["both_miss_error_pct"]), 100)
             self.assertEqual(float(total["both_miss_floor_pct"]), 100)

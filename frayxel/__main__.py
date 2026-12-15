@@ -141,6 +141,8 @@ def main():
     scale.add_argument("source", type=Path)
     scale.add_argument("output", type=Path)
     scale.add_argument("--scale", type=float, required=True)
+    scale.add_argument("--motion-scale", type=float, default=1.0, help="multiply displacement feature")
+    scale.add_argument("--score-bias", type=float, default=0.0, help="shift valid warp logits after scaling")
     demo = commands.add_parser("demo", help="create deterministic train/val triplets")
     demo.add_argument("directory", type=Path)
     demo.add_argument("--count", type=positive, default=100)
@@ -177,7 +179,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "scale-model":
-            export_scaled(args.source, args.output, args.scale)
+            export_scaled(args.source, args.output, args.scale,
+                          motion_scale=args.motion_scale, score_bias=args.score_bias)
             return
         if args.command == "demo":
             if args.count < 2:
