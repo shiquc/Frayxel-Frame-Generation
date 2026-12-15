@@ -46,7 +46,8 @@ def percentiles(samples):
     return np.percentile(np.column_stack((samples, samples.sum(axis=1))), [50, 95], axis=0)
 
 
-def benchmark(pairs, baseline_shader, baseline_model, candidate_model, adapter, output):
+def benchmark(pairs, baseline_shader, baseline_model, candidate_model, adapter, output,
+              *, candidate_shader=None):
     if not pairs:
         raise ValueError("No input pairs")
     for _, a, b in pairs:
@@ -62,7 +63,7 @@ def benchmark(pairs, baseline_shader, baseline_model, candidate_model, adapter, 
     writer = csv.writer(rows)
     writer.writerow(["round", "mode", "sample", "version", "flow_ms", "fusion_ms", "total_ms"])
     passed = True
-    with D3D11(adapter, shader=baseline_shader) as old, D3D11(adapter) as new:
+    with D3D11(adapter, shader=baseline_shader) as old, D3D11(adapter, shader=candidate_shader) as new:
         if old.adapter != new.adapter:
             raise RuntimeError("Adapter mismatch")
         print(f"{old.adapter}, {len(pairs)} pairs, flow / fusion / total in ms")
@@ -106,6 +107,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--baseline-shader", required=True, type=Path)
+    parser.add_argument("--candidate-shader", type=Path, help="Candidate HLSL (default: bundled midpoint.hlsl)")
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidate", type=Path, default=GPU_MODEL)
     parser.add_argument("--limit", type=int, default=48)
@@ -116,7 +118,7 @@ def main():
         if args.csv.suffix.lower() != ".csv":
             raise ValueError("Use a .csv output path")
         ok = benchmark(load_pairs(args.root, args.limit), args.baseline_shader, args.baseline,
-                       args.candidate, args.adapter, args.csv)
+                       args.candidate, args.adapter, args.csv, candidate_shader=args.candidate_shader)
     except (OSError, ValueError, RuntimeError, KeyError) as error:
         parser.error(str(error))
     if not ok:

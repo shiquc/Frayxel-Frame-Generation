@@ -1,14 +1,31 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import call, patch
 
 import numpy as np
 
-from frayxel.benchmark import load_pairs, percentiles, schedule
+from frayxel.benchmark import load_pairs, main, percentiles, schedule
 from frayxel.data import write_rgb
+from frayxel.model import GPU_MODEL
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_candidate_shader_is_independent_of_baseline(self):
+        frame = np.zeros((1080, 1920, 4), dtype=np.uint8)
+        args = ["benchmark", "pairs", "--baseline-shader", "old.hlsl",
+                "--baseline", str(GPU_MODEL), "--adapter", "1", "--csv", "out.csv"]
+        for shader in (None, Path("experiment.hlsl")):
+            extra = ["--candidate-shader", str(shader)] if shader else []
+            with patch("sys.argv", args + extra), patch("frayxel.benchmark.load_pairs",
+                    return_value=[("pair", frame, frame)]), patch("frayxel.benchmark.D3D11") as gpu:
+                # Stop before the first native timestamp query.
+                gpu.side_effect = [gpu.return_value, StopIteration]
+                with self.assertRaises(StopIteration):
+                    main()
+                self.assertEqual(gpu.call_args_list, [call(1, shader=Path("old.hlsl")),
+                                                      call(1, shader=shader)])
+
     def test_counterbalanced_sweeps(self):
         for count in (1, 3, 4):
             for reverse in (False, True):

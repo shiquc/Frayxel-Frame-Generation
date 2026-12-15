@@ -79,9 +79,10 @@ float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
 
 float2 search(float2 p, float2 prior, bool reverse) {
     // Use a single footprint for the entire search, including zero motion.
-    // A wider fine-grid patch gives fast silhouettes more context.
+    // Spread the same nine taps across 15x15 pixels for fast silhouettes.
+    // Keep the 7x7 footprint for slow motion and thin stationary details.
 #ifdef FX_FINE_GRID
-    float spacing = dot(prior, prior) > 32.0 * 32.0 ? 4.0 : 3.0;
+    float spacing = dot(prior, prior) > 32.0 * 32.0 ? 7.0 : 3.0;
 #else
     float spacing = max(size.x, size.y) > 100 ? 1.85 : 1.5;
 #endif
