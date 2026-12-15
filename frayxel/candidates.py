@@ -39,20 +39,29 @@ def minimum_squared_error(colors, target, masked):
     return best
 
 
+def warp_misses(colors, target, masked):
+    """Both valid warps miss the target by more than 24 RGB levels on average."""
+    errors = np.abs(colors[:, :2] - target[:, None, :]).mean(axis=2)
+    return (~masked).all(axis=1) & (errors > 24 / 255).all(axis=1)
+
+
 def diagnose(root, gpu, model, output, samples=8192, seed=42):
     if not 1 <= samples <= 65536:
         raise ValueError("Choose 1 to 65536 samples per triplet")
     rng = np.random.default_rng(seed)
     rows = io.StringIO()
     writer = csv.writer(rows)
-    writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct"])
-    total = np.zeros(3)
+    writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct",
+                     "both_miss_pixels", "both_miss_error_pct", "both_miss_floor_pct"])
+    total = np.zeros(6)
 
     def report(name, values):
-        count, actual, floor = values
+        count, actual, floor, misses, missed_error, missed_floor = values
         writer.writerow([name, int(count), f"{255 * np.sqrt(actual/(3*count)):.5f}",
                          f"{255 * np.sqrt(floor/(3*count)):.5f}",
-                         f"{100*floor/actual:.4f}" if actual else ""])
+                         f"{100*floor/actual:.4f}" if actual else "",
+                         int(misses), f"{100*missed_error/actual:.4f}" if actual else "",
+                         f"{100*missed_floor/missed_error:.4f}" if missed_error else ""])
 
     for name, a, mid, b in triplets(root):
         pixels = mid.size // 3
@@ -60,8 +69,12 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42):
         features, colors = gpu.samples(a, b, indices)
         target = mid.reshape(-1, 3)[indices].astype(np.float64) / 255
         rgb = predict(features, colors, model)[0]
-        floor = minimum_squared_error(colors, target, features[..., 7] > 0)
-        values = len(indices), np.square(rgb - target).sum(), floor.sum()
+        masked = features[..., 7] > 0
+        floor = minimum_squared_error(colors, target, masked)
+        misses = warp_misses(colors, target, masked)
+        error = np.square(rgb - target).sum(axis=1)
+        values = (len(indices), error.sum(), floor.sum(), misses.sum(),
+                  error[misses].sum(), floor[misses].sum())
         total += values
         report(name, values)
     report("ALL", total)
