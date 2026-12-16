@@ -95,6 +95,10 @@ float2 search(float2 p, float2 prior, bool reverse) {
     float2 best = 0;
     float strength = lerp(0.003, 0.12, saturate(length(prior)));
     float cost = patchCost(p, best, reverse, spacing);
+#if defined(FX_FINE_GRID) && defined(FX_PROBE_TRIALS)
+    // Offline only. A sentinel distinguishes early exits from a zero prediction.
+    return cost == 0 ? float2(30000, 30000) : round(prior);
+#endif
     // The static penalty also vanishes here. All trials are nonnegative
     // and ties keep the current winner, so no search can beat this match.
     [branch] if (cost == 0) return best;
@@ -230,7 +234,12 @@ void estimate(uint2 id : SV_DispatchThreadID) {
     float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
     float4 prior = 0;
     if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
+#if defined(FX_FINE_GRID) && defined(FX_PROBE_COARSE)
+    // Each 2x2 group of fine cells shares its nearest coarse vector.
+    nextVectors[id] = 2 * vectors[id / 2];
+#else
     nextVectors[id] = float4(search(p, prior.xy, false), search(p, prior.zw, true));
+#endif
 }
 
 float difference(float3 a, float3 b) {
@@ -400,7 +409,9 @@ void gather(uint index : SV_DispatchThreadID) {
 #ifdef FX_PROBE_FLOW
     // Offline diagnostics only. Preserve the sample record stride and DLL interface.
     Record r = (Record)0;
-    r.a0 = atGrid(uint2(pixel % size.x, pixel / size.x));
+    uint2 p = uint2(pixel % size.x, pixel / size.x);
+    r.a0 = atGrid(p);
+    r.a1 = vectors[p / 4];
 #else
     Candidate a, b;
     float3 raw;

@@ -5,11 +5,45 @@ from pathlib import Path
 import numpy as np
 
 from frayxel.data import triplets
+from frayxel.post_trials import coarse_indices, coverage, trials
 from frayxel.posts import alternate_posts, classify, correspondences, lookup, measure
 from frayxel.road import SHOTS, generate, render
 
 
 class RoadTests(unittest.TestCase):
+    def test_fine_trials_follow_grid_and_static_exit(self):
+        xy = np.array([[0, 0], [8, 12], [12, 8], [31, 17]])
+        # The second trial reads the diagonally opposite coarse cell, clamped at borders.
+        np.testing.assert_array_equal(coarse_indices(xy, 32, 18),
+                                      [[0, 0, 0, 0], [264, 512, 256, 520],
+                                       [264, 16, 272, 8], [536, 280, 536, 280]])
+        options = trials(np.array([[3, -2], [30000, 30000]]), np.ones((2, 4, 2)))
+        np.testing.assert_array_equal(options[0, :6],
+                                      [[0, 0], [3, -2], [4, -2], [2, -2], [3, -1], [3, -3]])
+        self.assertTrue(np.all(options[0, 6:] == 1))
+        self.assertTrue(np.all(options[1] == 0))
+
+    def test_coverage_separates_extra_trials_from_real_candidates(self):
+        def frame(x):
+            labels = np.zeros((16, 64), np.uint8)
+            labels[4:8, x:x + 2] = 2
+            return None, labels, {2: (2*x, 8, 2*x+3, 15)}
+
+        class Probe:
+            def __init__(self, axis_only=False):
+                self.axis_only = axis_only
+
+            def samples(self, a, b, idx):
+                features = np.zeros((len(idx), 2, 8))
+                if self.axis_only:
+                    features[idx == 16, 0, 4] = 32
+                return features, None
+
+        # Use the x neighbour only. Its diagonal counterpart is on the row below.
+        a, b = frame(12), frame(44)
+        counts = coverage([Probe(), Probe(), Probe(True)], a, b, False)
+        np.testing.assert_array_equal(counts, [8, 0, 0, 0, 8, 0, 0, 0, 8])
+
     def test_post_tracking_preserves_pixels_and_control_geometry(self):
         frame = render("fence", 7.5, 927, 640, track_posts=True)
         rgb, ids, boxes = frame
