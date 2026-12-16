@@ -5,12 +5,36 @@ from pathlib import Path
 import numpy as np
 
 from frayxel.data import triplets
-from frayxel.post_trials import coarse_indices, coverage, trials
+from frayxel.post_trials import coarse_indices, coverage, dual_counts, dual_coverage, trials
 from frayxel.posts import alternate_posts, classify, correspondences, lookup, measure
 from frayxel.road import SHOTS, generate, render
 
 
 class RoadTests(unittest.TestCase):
+    def test_dual_union_counts_overlap_once_and_separates_endpoint_error(self):
+        labels = np.array([[2, 0, 0, 0, 2, 0]])
+        motions = np.array([[0, 0, 4, 0], [4, 0, 1, 0], [5, 0, 0, 0]])
+        xy = np.zeros((3, 2))
+        self.assertEqual(dual_counts(xy, xy, np.full(3, 2), labels, motions),
+                         [2, 2, 3, 1, 2, 3])
+
+    def test_dual_reverse_swaps_inputs_and_checks_primary(self):
+        def frame(x):
+            labels = np.zeros((1, 48), np.uint8)
+            labels[0, x] = 2
+            return x, labels, {2: (2*x, 0, 2*x+1, 1)}
+
+        class Probe:
+            def samples(self, a, b, idx):
+                data = np.zeros((len(idx), 2, 8))
+                data[:, 0, :] = [b-a, 0, a-b, 0] * 2
+                return data, None
+
+        a, b = frame(2), frame(34)
+        for reverse in (False, True):
+            counts = dual_coverage([Probe(), Probe()], a, b, reverse)
+            np.testing.assert_array_equal(counts, [1] + [1, 0, 1] * 4)
+
     def test_fine_trials_follow_grid_and_static_exit(self):
         xy = np.array([[0, 0], [8, 12], [12, 8], [31, 17]])
         # The second trial reads the diagonally opposite coarse cell, clamped at borders.
