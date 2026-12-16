@@ -5,13 +5,25 @@ from pathlib import Path
 
 import numpy as np
 
-from frayxel.candidates import (diagnose, flow_comparison, minimum_squared_error,
+from frayxel.candidates import (diagnose, fast_cycle_errors, flow_comparison, minimum_squared_error,
                                  miss_changes, pair_gains, trajectory_gains, warp_misses)
 from frayxel.data import write_rgb
 from frayxel.model import initialize
 
 
 class CandidateTests(unittest.TestCase):
+    def test_fast_cycles_use_baseline_speed_and_two_valid_directions(self):
+        f = np.zeros((5, 2, 8))
+        f[:, 0, 3] = [1.5, 1.51, 2, 3, 4]
+        f[..., 1] = [[2, 2], [2, 2], [2, 1], [4, 4], [1.1, 3]]
+        f[3, 1, 7] = 1
+        before = np.arange(1, 6, dtype=float)
+        after = np.arange(3, 8, dtype=float)
+        for order in ([0, 1], [1, 0]):
+            # The masked sample contributes to total fast SSE only.
+            errors = fast_cycle_errors(f[:, order], before, after)
+            np.testing.assert_array_equal(errors, [4, 2, 14, 7, 11])
+
     def test_pair_gains_preserve_raw_and_exclude_masked(self):
         colors = np.zeros((4, 3, 3))
         colors[:, 0, 0] = 1
@@ -94,6 +106,7 @@ class CandidateTests(unittest.TestCase):
                 features = np.zeros((len(indices), 2, 8), np.float32)
                 if self.baseline:
                     features[:, 1, 3] = [2, 1.99, 3, 4]
+                    features[1:3, :, 1] = 2
                     features[2, 0, 7] = 1
                 colors = np.zeros((len(indices), 3, 3), np.float32)
                 if not self.baseline:
@@ -109,10 +122,18 @@ class CandidateTests(unittest.TestCase):
             diagnose(root, Samples(False), initialize(42), output, 4, baseline=Samples(True))
             with output.open() as stream:
                 first, second, total = csv.DictReader(stream)
+            self.assertEqual(list(total)[-4:], ["baseline_over24_pixels", "baseline_cycle_fail_pixels",
+                                                "cycle_fail_error_pct", "fixed_cycle_fail_gain_pct"])
             self.assertEqual(first["baseline_fast_misses"], "0")
             self.assertFalse(first["fixed_fast_miss_rmse"])
             self.assertFalse(first["fixed_fast_miss_gain_pct"])
             self.assertEqual(total["baseline_fast_misses"], "2")
+            self.assertEqual(total["baseline_over24_pixels"], "8")
+            self.assertEqual(total["baseline_cycle_fail_pixels"], "2")
+            self.assertFalse(first["cycle_fail_error_pct"])
+            self.assertFalse(first["fixed_cycle_fail_gain_pct"])
+            self.assertAlmostEqual(float(total["cycle_fail_error_pct"]), 25)
+            self.assertAlmostEqual(float(total["fixed_cycle_fail_gain_pct"]), 50, places=4)
             self.assertEqual(total["both_valid_pixels"], "6")
             self.assertEqual(total["new_misses"], "3")
             self.assertFalse(first["gain_masked_pct"])
@@ -139,6 +160,7 @@ class CandidateTests(unittest.TestCase):
             with path.open() as f:
                 first, second, total = csv.DictReader(f)
             self.assertFalse(first["pair_oracle_gain_pct"])
+            self.assertNotIn("baseline_cycle_fail_pixels", total)
             self.assertEqual(float(total["pair_equal_gain_pct"]), 0)
             self.assertFalse(first["floor_pct"])
             self.assertFalse(first["both_miss_floor_pct"])
