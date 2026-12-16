@@ -56,6 +56,63 @@ class SequenceTests(unittest.TestCase):
             self.build()
         self.assertFalse(self.out.exists())
 
+    def test_incremental_split_keeps_historical_games_and_frames(self):
+        self.build()
+        marker = "frayxel-sequences.lock.json"
+        previous = self.out / marker
+        extra = self.root / "extra"
+        entry = dict(self.items[0], game="new_game", directory="new")
+        for i in range(5):
+            write_rgb(self.root / "new" / f"{i:05d}.png", np.full((32, 32, 3), 100+i, np.uint8))
+        self.spec.write_text(json.dumps([entry]))
+        with self.assertRaisesRegex(ValueError, "separate train"):
+            prepare(self.spec, extra)
+        prepare(self.spec, extra, reference_locks=[previous, previous])
+        lock = json.loads((extra / marker).read_bytes())
+        self.assertEqual(len(lock["reference_shots"]), 3)
+        self.assertEqual(len(lock["shots"]), 1)
+        self.assertFalse((extra / "test").exists())
+        self.assertTrue((extra / "train/new_game/first/00001/mid.png").is_file())
+        for edits, message in [({"game": "game1"}, "multiple splits"),
+                               ({"game": "game0"}, "Duplicate shot"),
+                               ({"directory": "test", "game": "alias"}, "Identical frame"),
+                               ({"training_allowed": False, "game": "other"}, "permission")]:
+            with self.subTest(edits=edits):
+                self.spec.write_text(json.dumps([dict(entry, **edits)]))
+                with self.assertRaisesRegex(ValueError, message):
+                    prepare(self.spec, self.root / "third", reference_locks=[extra / marker])
+                self.assertFalse((self.root / "third").exists())
+
+    def test_reference_locks_reject_conflicts_and_incomplete_hashes(self):
+        self.build()
+        original = self.out / "frayxel-sequences.lock.json"
+        other = self.root / "other.json"
+        lock = json.loads(original.read_bytes())
+        shot = lock["shots"][0]
+        shot["split"] = "test"
+        for reason in ["multiple reference splits", "Identical frame", "Invalid reference"]:
+            other.write_text(json.dumps(lock))
+            with self.assertRaisesRegex(ValueError, reason):
+                prepare(self.spec, self.root / "new", reference_locks=[original, other])
+            if reason == "multiple reference splits":
+                shot["game"] = "different"
+            else:
+                shot["rgb_sha256"].pop()
+
+    def test_reference_checks_frame_range_and_consecutive_duplicates(self):
+        self.build()
+        marker = self.out / "frayxel-sequences.lock.json"
+        lock = json.loads(marker.read_bytes())
+        shot = lock["shots"][0]
+        hashes = shot["rgb_sha256"]
+        for edits in [dict(first=-1, last=3), dict(first=99996, last=100000),
+                      dict(rgb_sha256=[hashes[1], *hashes[1:]])]:
+            with self.subTest(edits=edits):
+                lock["shots"][0] = dict(shot, **edits)
+                marker.write_text(json.dumps(lock))
+                with self.assertRaisesRegex(ValueError, "Invalid reference"):
+                    prepare(self.spec, self.root / "extra", reference_locks=[marker])
+
     def test_continuity_and_shot_reset(self):
         self.items.append(dict(self.items[1], shot="second"))
         self.build()

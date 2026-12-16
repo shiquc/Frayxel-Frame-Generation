@@ -18,7 +18,41 @@ from .data import read_rgb, triplets, write_rgb
 from .model import GPU_MODEL, atomic_write, load_model
 
 
-def prepare(manifest, output):
+def _valid_range(item):
+    first, last = item.get("first"), item.get("last")
+    return type(first) is int and type(last) is int and 0 <= first <= last - 2 <= 99997
+
+
+def _reference_shots(paths):
+    """Carry previous split assignments forward without copying any images."""
+    records = {}
+    for path in paths:
+        lock = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        if (not isinstance(lock, dict) or lock.get("format") != "frayxel-sequences-v1"
+                or not isinstance(lock.get("shots"), list) or not lock["shots"]
+                or not isinstance(lock.get("reference_shots", []), list)):
+            raise ValueError(f"Invalid sequence lock: {path}")
+        for item in lock.get("reference_shots", []) + lock["shots"]:
+            if not isinstance(item, dict):
+                raise ValueError(f"Invalid reference shot: {path}")
+            game, shot, split = (item.get(k) for k in ("game", "shot", "split"))
+            hashes = item.get("rgb_sha256")
+            if (split not in ("train", "val", "test")
+                    or not all(isinstance(k, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", k)
+                               for k in (game, shot))
+                    or not isinstance(hashes, list) or len(hashes) < 3
+                    or not all(isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h) for h in hashes)
+                    or not _valid_range(item)
+                    or len(hashes) != item["last"] - item["first"] + 1
+                    or any(a == b for a, b in zip(hashes, hashes[1:]))):
+                raise ValueError(f"Invalid reference shot or frame hashes: {path}")
+            # Some historical batches reuse a shot number with different frames.
+            key = (game.lower(), shot.lower(), split, tuple(hashes))
+            records[key] = {k: item[k] for k in ("game", "shot", "split", "first", "last", "rgb_sha256")}
+    return list(records.values())
+
+
+def prepare(manifest, output, *, reference_locks=()):
     """Each entry describes one continuous shot. Never split after sampling."""
     manifest, output = Path(manifest), Path(output)
     if output.exists():
@@ -27,6 +61,15 @@ def prepare(manifest, output):
     if not isinstance(entries, list) or not entries:
         raise ValueError("Expected a nonempty list of shots")
     games, frames, shots = {}, {}, set()
+    references = _reference_shots(reference_locks)
+    for item in references:
+        game, shot, split = item["game"].lower(), item["shot"].lower(), item["split"]
+        if games.setdefault(game, split) != split:
+            raise ValueError(f"Game in multiple reference splits: {game}")
+        shots.add((game, shot))
+        for digest in item["rgb_sha256"]:
+            if frames.setdefault(digest, split) != split:
+                raise ValueError("Identical frame in multiple reference splits")
     for item in entries:
         split, game, shot = (item[k] for k in ("split", "game", "shot"))
         if split not in ("train", "val", "test"):
@@ -44,8 +87,7 @@ def prepare(manifest, output):
             raise ValueError(f"No training permission recorded for {game}")
         if item.get("native") is not True or not math.isfinite(item["fps"]) or item["fps"] < 59:
             raise ValueError("Expected native frames at 59 fps or above")
-        if not (type(item["first"]) is int and type(item["last"]) is int
-                and 0 <= item["first"] <= item["last"] - 2 <= 99997):
+        if not _valid_range(item):
             raise ValueError("Expected at least three frames numbered 00000 to 99999")
     if set(games.values()) != {"train", "val", "test"}:
         raise ValueError("Provide separate train, val and test games")
@@ -75,6 +117,8 @@ def prepare(manifest, output):
             item["rgb_sha256"] = digests
             item["triplets"] = (len(digests) - 1) // 2
         lock = {"format": "frayxel-sequences-v1", "shots": entries}
+        if references:
+            lock["reference_shots"] = references
         (staging / "frayxel-sequences.lock.json").write_text(json.dumps(lock, indent=2), encoding="utf-8")
         staging.rename(output)
 
@@ -197,6 +241,8 @@ def main():
     build = commands.add_parser("prepare")
     build.add_argument("manifest", type=Path)
     build.add_argument("output", type=Path)
+    build.add_argument("--reference-lock", type=Path, action="append", default=[],
+                       help="check game assignments and RGB hashes against a previous lock (repeatable)")
     score = commands.add_parser("compare")
     score.add_argument("split", type=Path)
     score.add_argument("--baseline", type=Path, default=GPU_MODEL)
@@ -208,7 +254,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "prepare":
-            prepare(args.manifest, args.output)
+            prepare(args.manifest, args.output, reference_locks=args.reference_lock)
         else:
             from .gpu import D3D11
             if args.csv.suffix.lower() != ".csv":

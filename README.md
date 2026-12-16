@@ -209,6 +209,17 @@ $work = "../.test-tmp"
 python -m frayxel.benchmark "$work/pairs" --baseline-shader frayxel/midpoint.hlsl --baseline frayxel/motion.json --candidate-shader "$work/candidate.hlsl" --csv "$work/ab.csv"
 ~~~
 
+### 分批导入连续镜头
+
+首批按[连续帧导入说明](BENCHMARK-v0.5-dev.md#导入自己的连续帧)准备互相独立的训练、验证和测试游戏。以后可以只增加一个分区。用 `--reference-lock` 传入上次生成的清单，多个独立批次可重复指定这个选项。
+
+~~~powershell
+$work = "../.test-tmp/my-v05"
+python -m frayxel.sequences prepare "$work/new-shots.json" "$work/extra" --reference-lock "$work/split/frayxel-sequences.lock.json"
+~~~
+
+新目录只写本批三帧。新清单的 `reference_shots` 继承历史游戏、镜头、分区、帧号范围和 RGB 指纹，下次可以直接引用这份清单。原始来源与授权说明仍需保存各批次的完整清单。工具会拒绝同一游戏跨分区、重用已有镜头编号，以及跨分区出现完全相同的 RGB 帧。已有游戏新增镜头时，沿用游戏 ID 和分区，另取镜头 ID。改名后裁切或重新编码的近似重复，以及同一段录像中的相邻镜头，仍需人工核查。
+
 ### 连续帧运动边缘评测
 
 在[连续帧数据](BENCHMARK-v0.5-dev.md#导入自己的连续帧)的验证分区比较候选着色器。省略 `--baseline-shader` 或 `--candidate-shader` 时，对应一侧使用项目内的着色器。
