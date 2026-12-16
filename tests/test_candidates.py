@@ -6,12 +6,27 @@ from pathlib import Path
 import numpy as np
 
 from frayxel.candidates import (diagnose, flow_comparison, minimum_squared_error,
-                                 miss_changes, trajectory_gains, warp_misses)
+                                 miss_changes, pair_gains, trajectory_gains, warp_misses)
 from frayxel.data import write_rgb
 from frayxel.model import initialize
 
 
 class CandidateTests(unittest.TestCase):
+    def test_pair_gains_preserve_raw_and_exclude_masked(self):
+        colors = np.zeros((4, 3, 3))
+        colors[:, 0, 0] = 1
+        colors[2, 0] = 0
+        weights = np.tile([0.5, 0, 0.5], (4, 1))
+        residual = np.zeros((4, 3))
+        residual[:, 0] = [0.25, -0.5, 1, 1]
+        masked = np.zeros((4, 2), bool)
+        masked[3, 1] = True
+        # First pixel reaches the target. Second already uses all available A.
+        # Third has identical colors. Fourth cannot give any weight to B.
+        for order in ([0, 1, 2], [1, 0, 2]):
+            gains = pair_gains(colors[:, order], weights[:, order], residual, masked[:, order[:2]])
+            np.testing.assert_allclose(gains, [0.0625, -0.25])
+
     def test_trajectory_partitions_use_baseline_geometry(self):
         features = np.zeros((5, 2, 8))
         features[:, :, 2] = [[1, 0], [1, 2], [3, 4], [2, 2], [0, 0]]
@@ -123,6 +138,8 @@ class CandidateTests(unittest.TestCase):
             diagnose(root, Fixed(), initialize(42), path, 64)
             with path.open() as f:
                 first, second, total = csv.DictReader(f)
+            self.assertFalse(first["pair_oracle_gain_pct"])
+            self.assertEqual(float(total["pair_equal_gain_pct"]), 0)
             self.assertFalse(first["floor_pct"])
             self.assertFalse(first["both_miss_floor_pct"])
             self.assertFalse(first["both_miss_error_pct"])

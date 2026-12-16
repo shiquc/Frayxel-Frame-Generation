@@ -40,6 +40,22 @@ def minimum_squared_error(colors, target, masked):
     return best
 
 
+def pair_gains(colors, weights, residual, masked):
+    """SSE reductions from transferring weight between valid warps at fixed raw weight."""
+    # Transferring t from B to A changes the prediction by t * (A - B).
+    direction = colors[:, 0].astype(np.float64) - colors[:, 1]
+    length = dot(direction, direction)
+    slope = dot(residual, direction)
+    optimal = np.divide(-slope, length, out=np.zeros_like(length), where=length > 0)
+    left, right = weights[:, :2].astype(np.float64).T
+    valid = ~masked.any(axis=1)
+
+    def gain(t):
+        return (-t * (2 * slope + t * length))[valid].sum()
+
+    return gain(np.clip(optimal, -left, right)), gain((right - left) * 0.5)
+
+
 def warp_misses(colors, target, masked):
     """Both valid warps miss the target by more than 24 RGB levels on average."""
     errors = np.abs(colors[:, :2] - target[:, None, :]).mean(axis=2)
@@ -94,15 +110,16 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
         "gain_0_offtrack_pct", "gain_1_offtrack_pct", "gain_2_offtrack_pct", "gain_masked_pct"]
     writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct",
                      "both_miss_pixels", "both_miss_error_pct", "both_miss_floor_pct",
-                     "flow_rmse", "gain_lt8_pct", "gain_8to32_pct", "gain_ge32_pct", *extra])
-    total = np.zeros(10 if baseline is None else 23)
+                     "flow_rmse", "gain_lt8_pct", "gain_8to32_pct", "gain_ge32_pct", *extra,
+                     "pair_oracle_gain_pct", "pair_equal_gain_pct"])
+    total = np.zeros(12 if baseline is None else 25)
 
     def report(name, values):
         count, actual, floor, misses, missed_error, missed_floor, flow, *gains = values[:10]
         fixed = []
         if baseline is not None:
             n, before, after, *changes = values[10:18]
-            baseline_error, *parts = values[18:]
+            baseline_error, *parts = values[18:-2]
             fixed = [int(n), *[f"{255 * np.sqrt(e/(3*n)):.5f}" if n else "" for e in (before, after)],
                      f"{100*(before-after)/before:.5f}" if before else "", *map(int, changes),
                      *[f"{100*x/baseline_error:.5f}" if baseline_error else "" for x in parts]]
@@ -112,14 +129,15 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
                          int(misses), f"{100*missed_error/actual:.4f}" if actual else "",
                          f"{100*missed_floor/missed_error:.4f}" if missed_error else "",
                          f"{255 * np.sqrt(flow/(3*count)):.5f}",
-                         *[f"{100*gain/flow:.5f}" if flow else "" for gain in gains], *fixed])
+                         *[f"{100*gain/flow:.5f}" if flow else "" for gain in gains], *fixed,
+                         *[f"{100*x/actual:.5f}" if actual else "" for x in values[-2:]]])
 
     for name, a, mid, b in triplets(root):
         pixels = mid.size // 3
         indices = rng.choice(pixels, min(samples, pixels), replace=False)
         features, colors = gpu.samples(a, b, indices)
         target = mid.reshape(-1, 3)[indices].astype(np.float64) / 255
-        rgb = predict(features, colors, model)[0]
+        rgb, weights, _ = predict(features, colors, model)
         masked = features[..., 7] > 0
         floor = minimum_squared_error(colors, target, masked)
         misses = warp_misses(colors, target, masked)
@@ -138,6 +156,7 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
             values += (selected.sum(), before, error[selected].sum(),
                        *miss_changes(old_misses, misses, old_masked, masked),
                        old_error.sum(), *trajectory_gains(old_features, old_error, error))
+        values += pair_gains(colors, weights, rgb - target, masked)
         total += values
         report(name, values)
     report("ALL", total)

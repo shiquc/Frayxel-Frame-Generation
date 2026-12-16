@@ -4,7 +4,7 @@
 
 [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
-当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。[第十三轮](BENCHMARK-v0.5-dev13.md)增加相对纯光流的融合损失和评测指标，保持默认权重不变。[第十四轮](BENCHMARK-v0.5-dev14.md)支持用连续镜头训练融合网络的时序一致性。[第十五轮](BENCHMARK-v0.5-dev15.md)增加双路失配诊断，遮挡颜色修正实验因时序回退未启用。[第十六轮](BENCHMARK-v0.5-dev16.md)扩大快速运动区域的精细层采样范围。[第十七轮](BENCHMARK-v0.5-dev17.md)调整快速运动的横纵采样位置并评测运动边缘。[第十八轮](BENCHMARK-v0.5-dev18.md)按位移区间诊断融合收益并测试评分校准。[第十九轮](BENCHMARK-v0.5-dev19.md)支持加载推理模型开始微调，保留原默认权重。[第二十轮](BENCHMARK-v0.5-dev20.md)降低精细层扩大采样范围的位移门槛，并固定基准失配位置做对照。[第二十一轮](BENCHMARK-v0.5-dev21.md)跟踪新增与消除的双路失配。[第二十二轮](BENCHMARK-v0.5-dev22.md)按基准运动轨迹偏差统计误差变化。[第二十三轮](BENCHMARK-v0.5-dev23.md)增加运动边缘时序误差统计。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。[第十三轮](BENCHMARK-v0.5-dev13.md)增加相对纯光流的融合损失和评测指标，保持默认权重不变。[第十四轮](BENCHMARK-v0.5-dev14.md)支持用连续镜头训练融合网络的时序一致性。[第十五轮](BENCHMARK-v0.5-dev15.md)增加双路失配诊断，遮挡颜色修正实验因时序回退未启用。[第十六轮](BENCHMARK-v0.5-dev16.md)扩大快速运动区域的精细层采样范围。[第十七轮](BENCHMARK-v0.5-dev17.md)调整快速运动的横纵采样位置并评测运动边缘。[第十八轮](BENCHMARK-v0.5-dev18.md)按位移区间诊断融合收益并测试评分校准。[第十九轮](BENCHMARK-v0.5-dev19.md)支持加载推理模型开始微调，保留原默认权重。[第二十轮](BENCHMARK-v0.5-dev20.md)降低精细层扩大采样范围的位移门槛，并固定基准失配位置做对照。[第二十一轮](BENCHMARK-v0.5-dev21.md)跟踪新增与消除的双路失配。[第二十二轮](BENCHMARK-v0.5-dev22.md)按基准运动轨迹偏差统计误差变化。[第二十三轮](BENCHMARK-v0.5-dev23.md)增加运动边缘时序误差统计。[第二十四轮](BENCHMARK-v0.5-dev24.md)增加固定原图均值权重下的双向融合诊断。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
 给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
 
@@ -224,10 +224,14 @@ python -m frayxel.candidates data/demo/val --csv ../.test-tmp/candidates.csv --s
 | `both_miss_pixels` | 抽样位置中双路失配的数量 |
 | `both_miss_error_pct` | 双路失配位置贡献的融合平方误差占全部融合平方误差的百分比 |
 | `both_miss_floor_pct` | 仅在双路失配位置，用三种现有颜色做最优凸组合仍无法消除的平方误差占该处融合平方误差的百分比 |
+| `pair_oracle_gain_pct` | 固定原图均值权重，借助真实中间帧逐像素选择两路光流权重时，最多可消除的融合平方误差百分比 |
+| `pair_equal_gain_pct` | 固定原图均值权重，将剩余权重平均分给两路有效光流后的融合平方误差降幅，负值表示回退 |
 | `flow_rmse` | 纯光流两路颜色均值的采样 RMSE，单位为 8 位色阶 |
 | `gain_lt8_pct` | 两个方向中较大的估计位移小于 8 像素时，对总平方误差降幅的贡献 |
 | `gain_8to32_pct` | 位移在 [8, 32) 像素时的贡献 |
 | `gain_ge32_pct` | 位移不小于 32 像素时的贡献 |
+
+两项 `pair_` 指标以默认网络公式在全部抽样位置的融合平方误差为分母，零误差时留空。任一路被屏蔽时保持原分配。等分两路仍保留原图均值权重，与纯光流的直接平均有所区别。最优值依赖真实中间帧，仅用于估算改善空间。工具通过 GPU 抽样后用 Python 复算融合，无法反映仅改动 HLSL 的 `compose` 输出逻辑。
 
 各区间用区间内纯光流平方误差减去融合平方误差，再除以所有采样位置的纯光流平方误差并乘 100。三列相加得到总体相对降幅，负值代表融合增加误差。使用候选携带的估计位移，包含被屏蔽位置，不能视为真实物体速度。样本使用量化输出前的浮点 RGB，与整帧 PNG 指标可能不同。
 
