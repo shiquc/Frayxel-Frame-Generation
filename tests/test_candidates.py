@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from frayxel.candidates import diagnose, flow_comparison, minimum_squared_error, warp_misses
+from frayxel.candidates import diagnose, flow_comparison, minimum_squared_error, miss_changes, warp_misses
 from frayxel.data import write_rgb
 from frayxel.model import initialize
 
@@ -48,6 +48,16 @@ class CandidateTests(unittest.TestCase):
             actual = warp_misses(colors[:, order + [2]], target, masked[:, order])
             np.testing.assert_array_equal(actual, [False, True, False, False, False])
 
+    def test_miss_changes_separate_mask_transitions(self):
+        old_mask = np.zeros((7, 2), bool)
+        new_mask = old_mask.copy()
+        old_mask[3, 1] = True
+        new_mask[4, 0] = True
+        old = np.array([1, 0, 1, 0, 1, 0, 1], bool)
+        new = np.array([0, 1, 1, 1, 0, 0, 0], bool)
+        self.assertEqual(miss_changes(old, new, old_mask, new_mask), (5, 2, 1, 1, 1))
+        self.assertEqual(miss_changes(new, old, new_mask, old_mask), (5, 1, 2, 1, 1))
+
     def test_fixed_fast_misses_follow_baseline_only(self):
         class Samples:
             def __init__(self, baseline):
@@ -76,6 +86,10 @@ class CandidateTests(unittest.TestCase):
             self.assertFalse(first["fixed_fast_miss_rmse"])
             self.assertFalse(first["fixed_fast_miss_gain_pct"])
             self.assertEqual(total["baseline_fast_misses"], "2")
+            self.assertEqual(total["both_valid_pixels"], "6")
+            self.assertEqual(total["new_misses"], "3")
+            self.assertEqual(total["resolved_misses"], "0")
+            self.assertEqual(total["misses_now_unmasked"], "2")
             self.assertAlmostEqual(float(total["baseline_fast_miss_rmse"]), 100, places=4)
             self.assertAlmostEqual(float(second["fixed_fast_miss_rmse"]), 50, places=4)
             self.assertAlmostEqual(float(total["fixed_fast_miss_gain_pct"]), 75, places=4)

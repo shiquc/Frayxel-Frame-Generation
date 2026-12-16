@@ -56,10 +56,21 @@ def flow_comparison(features, colors, target, fusion_error):
     return error.sum(), *gains
 
 
-def fast_misses(features, colors, target):
+def fast_misses(features, colors, target, *, misses=None):
     """Select joint failures using the baseline displacement, before comparing shaders."""
-    fast = features[..., 3].max(axis=1) >= 2
-    return fast & warp_misses(colors, target, features[..., 7] > 0)
+    if misses is None:
+        misses = warp_misses(colors, target, features[..., 7] > 0)
+    return misses & (features[..., 3].max(axis=1) >= 2)
+
+
+def miss_changes(old_misses, misses, old_masked, masked):
+    """Count threshold crossings separately from changes in candidate validity."""
+    old_valid = ~old_masked.any(axis=1)
+    valid = ~masked.any(axis=1)
+    comparable = old_valid & valid
+    return (comparable.sum(), (comparable & old_misses & ~misses).sum(),
+            (comparable & ~old_misses & misses).sum(),
+            (old_misses & ~valid).sum(), (misses & ~old_valid).sum())
 
 
 def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
@@ -70,19 +81,20 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
     writer = csv.writer(rows)
     extra = [] if baseline is None else [
         "baseline_fast_misses", "baseline_fast_miss_rmse", "fixed_fast_miss_rmse",
-        "fixed_fast_miss_gain_pct"]
+        "fixed_fast_miss_gain_pct", "both_valid_pixels", "resolved_misses", "new_misses",
+        "misses_now_masked", "misses_now_unmasked"]
     writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct",
                      "both_miss_pixels", "both_miss_error_pct", "both_miss_floor_pct",
                      "flow_rmse", "gain_lt8_pct", "gain_8to32_pct", "gain_ge32_pct", *extra])
-    total = np.zeros(10 if baseline is None else 13)
+    total = np.zeros(10 if baseline is None else 18)
 
     def report(name, values):
         count, actual, floor, misses, missed_error, missed_floor, flow, *gains = values[:10]
         fixed = []
         if baseline is not None:
-            n, before, after = values[10:]
+            n, before, after, *changes = values[10:]
             fixed = [int(n), *[f"{255 * np.sqrt(e/(3*n)):.5f}" if n else "" for e in (before, after)],
-                     f"{100*(before-after)/before:.5f}" if before else ""]
+                     f"{100*(before-after)/before:.5f}" if before else "", *map(int, changes)]
         writer.writerow([name, int(count), f"{255 * np.sqrt(actual/(3*count)):.5f}",
                          f"{255 * np.sqrt(floor/(3*count)):.5f}",
                          f"{100*floor/actual:.4f}" if actual else "",
@@ -106,10 +118,13 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
                   *flow_comparison(features, colors, target, error))
         if baseline is not None:
             old_features, old_colors = baseline.samples(a, b, indices)
-            selected = fast_misses(old_features, old_colors, target)
+            old_masked = old_features[..., 7] > 0
+            old_misses = warp_misses(old_colors, target, old_masked)
+            selected = fast_misses(old_features, old_colors, target, misses=old_misses)
             old_rgb = predict(old_features, old_colors, model)[0]
             before = np.square(old_rgb[selected] - target[selected]).sum()
-            values += (selected.sum(), before, error[selected].sum())
+            values += (selected.sum(), before, error[selected].sum(),
+                       *miss_changes(old_misses, misses, old_masked, masked))
         total += values
         report(name, values)
     report("ALL", total)
