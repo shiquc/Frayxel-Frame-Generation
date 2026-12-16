@@ -5,12 +5,24 @@ from pathlib import Path
 
 import numpy as np
 
-from frayxel.candidates import diagnose, flow_comparison, minimum_squared_error, miss_changes, warp_misses
+from frayxel.candidates import (diagnose, flow_comparison, minimum_squared_error,
+                                 miss_changes, trajectory_gains, warp_misses)
 from frayxel.data import write_rgb
 from frayxel.model import initialize
 
 
 class CandidateTests(unittest.TestCase):
+    def test_trajectory_partitions_use_baseline_geometry(self):
+        features = np.zeros((5, 2, 8))
+        features[:, :, 2] = [[1, 0], [1, 2], [3, 4], [2, 2], [0, 0]]
+        features[3, 1, 7] = 1
+        before = np.array([2., 1., 6., 3., 1.])
+        after = np.array([1., 5., 3., 1., 1.])
+        for order in ([0, 1], [1, 0]):
+            gains = trajectory_gains(features[:, order], before, after)
+            np.testing.assert_array_equal(gains, [1, -4, 3, 2])
+            self.assertEqual(gains.sum(), before.sum() - after.sum())
+
     def test_flow_gain_uses_larger_motion_and_signed_error(self):
         features = np.zeros((4, 2, 8))
         features[:, 1, 3] = [0, .5, 2, 4]
@@ -88,6 +100,9 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(total["baseline_fast_misses"], "2")
             self.assertEqual(total["both_valid_pixels"], "6")
             self.assertEqual(total["new_misses"], "3")
+            self.assertFalse(first["gain_masked_pct"])
+            self.assertAlmostEqual(float(total["gain_0_offtrack_pct"]), 37.5, places=4)
+            self.assertAlmostEqual(float(total["gain_masked_pct"]), 12.5, places=4)
             self.assertEqual(total["resolved_misses"], "0")
             self.assertEqual(total["misses_now_unmasked"], "2")
             self.assertAlmostEqual(float(total["baseline_fast_miss_rmse"]), 100, places=4)

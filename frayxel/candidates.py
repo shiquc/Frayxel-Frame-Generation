@@ -73,6 +73,14 @@ def miss_changes(old_misses, misses, old_masked, masked):
             (old_misses & ~valid).sum(), (misses & ~old_valid).sum())
 
 
+def trajectory_gains(features, old_error, error):
+    """Partition the change in fusion SSE using only baseline trajectory residuals."""
+    # Feature 2 measures the distance from the predicted midpoint to the output pixel.
+    groups = (features[..., 2] > 1).sum(axis=1)
+    groups[(features[..., 7] > 0).any(axis=1)] = 3
+    return np.bincount(groups, weights=old_error - error, minlength=4)
+
+
 def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
     if not 1 <= samples <= 65536:
         raise ValueError("Choose 1 to 65536 samples per triplet")
@@ -82,19 +90,22 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
     extra = [] if baseline is None else [
         "baseline_fast_misses", "baseline_fast_miss_rmse", "fixed_fast_miss_rmse",
         "fixed_fast_miss_gain_pct", "both_valid_pixels", "resolved_misses", "new_misses",
-        "misses_now_masked", "misses_now_unmasked"]
+        "misses_now_masked", "misses_now_unmasked",
+        "gain_0_offtrack_pct", "gain_1_offtrack_pct", "gain_2_offtrack_pct", "gain_masked_pct"]
     writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct",
                      "both_miss_pixels", "both_miss_error_pct", "both_miss_floor_pct",
                      "flow_rmse", "gain_lt8_pct", "gain_8to32_pct", "gain_ge32_pct", *extra])
-    total = np.zeros(10 if baseline is None else 18)
+    total = np.zeros(10 if baseline is None else 23)
 
     def report(name, values):
         count, actual, floor, misses, missed_error, missed_floor, flow, *gains = values[:10]
         fixed = []
         if baseline is not None:
-            n, before, after, *changes = values[10:]
+            n, before, after, *changes = values[10:18]
+            baseline_error, *parts = values[18:]
             fixed = [int(n), *[f"{255 * np.sqrt(e/(3*n)):.5f}" if n else "" for e in (before, after)],
-                     f"{100*(before-after)/before:.5f}" if before else "", *map(int, changes)]
+                     f"{100*(before-after)/before:.5f}" if before else "", *map(int, changes),
+                     *[f"{100*x/baseline_error:.5f}" if baseline_error else "" for x in parts]]
         writer.writerow([name, int(count), f"{255 * np.sqrt(actual/(3*count)):.5f}",
                          f"{255 * np.sqrt(floor/(3*count)):.5f}",
                          f"{100*floor/actual:.4f}" if actual else "",
@@ -122,9 +133,11 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
             old_misses = warp_misses(old_colors, target, old_masked)
             selected = fast_misses(old_features, old_colors, target, misses=old_misses)
             old_rgb = predict(old_features, old_colors, model)[0]
-            before = np.square(old_rgb[selected] - target[selected]).sum()
+            old_error = np.square(old_rgb - target).sum(axis=1)
+            before = old_error[selected].sum()
             values += (selected.sum(), before, error[selected].sum(),
-                       *miss_changes(old_misses, misses, old_masked, masked))
+                       *miss_changes(old_misses, misses, old_masked, masked),
+                       old_error.sum(), *trajectory_gains(old_features, old_error, error))
         total += values
         report(name, values)
     report("ALL", total)
