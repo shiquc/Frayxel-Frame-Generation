@@ -25,6 +25,25 @@ class GpuTests(unittest.TestCase):
         cls.gpu = D3D11()
         cls.addClassCleanup(cls.gpu.close)
 
+    def test_reuse_probe_preserves_static_and_primary_motion(self):
+        code = GPU_MODEL.with_name("midpoint.hlsl").read_text(encoding="utf-8-sig")
+        a, _, b = synthetic(7)
+        # Use a full pyramid with a non-coarsest level in (100, 200].
+        a, b = (np.tile(frame, (3, 3, 1)) for frame in (a, b))
+        idx = np.arange(0, a.shape[0] * a.shape[1], 53)
+        with tempfile.TemporaryDirectory() as tmp:
+            shader = Path(tmp) / "probe.hlsl"
+            shader.write_text("#define FX_PROBE_FLOW 1\n" + code, encoding="utf8")
+            with D3D11(shader=shader) as normal:
+                base = normal.samples(a, b, idx)[0][:, 0]
+            shader.write_text("#define FX_PROBE_FLOW 1\n#define FX_PROBE_DUAL 1\n"
+                              "#define FX_PROBE_REUSE 200\n" + code, encoding="utf8")
+            with D3D11(shader=shader) as reuse:
+                pair = reuse.samples(a, b, idx)[0][:, 0]
+                np.testing.assert_array_equal(pair[:, [0, 1, 4, 5]], base[:, [0, 1, 4, 5]])
+                self.assertTrue(np.any(pair[:, 4:6] != pair[:, 6:8]))
+                self.assertTrue(np.all(reuse.samples(a, a, idx)[0][:, 0] == 0))
+
     def test_sample_inference_parity(self):
         model = load_model(GPU_MODEL)
         a, _, b = synthetic(7)

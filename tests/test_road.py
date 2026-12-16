@@ -5,12 +5,17 @@ from pathlib import Path
 import numpy as np
 
 from frayxel.data import triplets
-from frayxel.post_trials import coarse_indices, coverage, dual_counts, dual_coverage, trials
+from frayxel.post_trials import coarse_indices, coverage, dual_counts, dual_coverage, run, trials
 from frayxel.posts import alternate_posts, classify, correspondences, lookup, measure
 from frayxel.road import SHOTS, generate, render
 
 
 class RoadTests(unittest.TestCase):
+    def test_reuse_requires_a_nonfinal_pyramid_level(self):
+        for width, ceiling in ((800, 800), (640, 800), (960, 300)):
+            with self.assertRaisesRegex(ValueError, "coarse level"):
+                run("unused.csv", width=width, reuse=ceiling)
+
     def test_dual_union_counts_overlap_once_and_separates_endpoint_error(self):
         labels = np.array([[2, 0, 0, 0, 2, 0]])
         motions = np.array([[0, 0, 4, 0], [4, 0, 1, 0], [5, 0, 0, 0]])
