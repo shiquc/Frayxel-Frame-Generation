@@ -5,10 +5,46 @@ from pathlib import Path
 import numpy as np
 
 from frayxel.data import triplets
+from frayxel.posts import alternate_posts, classify, correspondences, lookup, measure
 from frayxel.road import SHOTS, generate, render
 
 
 class RoadTests(unittest.TestCase):
+    def test_post_tracking_preserves_pixels_and_control_geometry(self):
+        frame = render("fence", 7.5, 927, 640, track_posts=True)
+        rgb, ids, boxes = frame
+        control, labels, positions = alternate_posts(frame)
+        np.testing.assert_array_equal(rgb, render("fence", 7.5, 927, 640))
+        self.assertIs(ids, labels)
+        self.assertIs(boxes, positions)
+        self.assertTrue(np.any(ids % 4 == 2))
+        np.testing.assert_array_equal(np.any(control != rgb, axis=2), ids % 4 == 2)
+        xy, mapped, keys = correspondences(frame, frame)
+        np.testing.assert_array_equal(xy, mapped)
+        np.testing.assert_array_equal(lookup(ids, xy), keys)
+        self.assertGreater(len(xy), 100)
+
+    def test_post_identity_and_visibility(self):
+        labels = np.array([[2, 4, 6, 8]], np.uint8)
+        found = lookup(labels, np.array([[-1, 0], [0, 0], [1, 0], [3, 0], [4, 0]]))
+        self.assertEqual(classify(np.full(5, 2, np.uint8), found), (1, 1, 1, 2))
+        a = (None, np.array([[2, 2, 2, 0]], np.uint8), {2: (0, 0, 4, 2)})
+        b = (None, np.array([[0, 2, 0, 2]], np.uint8), {2: (2, 0, 6, 2)})
+        xy, target, _ = correspondences(a, b)
+        np.testing.assert_array_equal(xy, [[0, 0], [2, 0]])
+        np.testing.assert_array_equal(target, [[1, 0], [3, 0]])
+
+        class Translation:
+            def samples(self, left, right, idx):
+                features = np.zeros((len(idx), 2, 8))
+                features[:, 0, :4] = [1, 0, -1, 0]
+                return features, None
+
+        for reverse in (False, True):
+            rows = dict(measure(Translation(), a, b, reverse))
+            np.testing.assert_array_equal(rows["slow"], [2, 0, 0, 0, 0])
+            np.testing.assert_array_equal(rows["fast"], np.zeros(5))
+
     def test_native_midpoints_and_continuity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "sequences"

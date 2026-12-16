@@ -397,9 +397,15 @@ RWStructuredBuffer<Record> records : register(u3);
 void gather(uint index : SV_DispatchThreadID) {
     if (index >= passValue) return;
     uint pixel = indices[index];
+#ifdef FX_PROBE_FLOW
+    // Offline diagnostics only. Preserve the sample record stride and DLL interface.
+    Record r = (Record)0;
+    r.a0 = atGrid(uint2(pixel % size.x, pixel / size.x));
+#else
     Candidate a, b;
     float3 raw;
     candidates(uint2(pixel % size.x, pixel / size.x), a, b, raw);
     Record r = {a.f0, a.f1, b.f0, b.f1, a.rgb, b.rgb, raw};
+#endif
     records[index] = r;
 }

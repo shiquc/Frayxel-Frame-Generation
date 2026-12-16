@@ -13,12 +13,14 @@ from .data import write_rgb
 SHOTS = ("bend", "merge", "fence")
 
 
-def render(shot, frame, seed=42, width=960):
-    """Project a moving camera and traffic at 60 Hz. Render each instant independently."""
+def render(shot, frame, seed=42, width=960, *, track_posts=False):
+    """Render time frame/60 s, optionally returning post IDs and 2x raster bounds."""
     if shot not in SHOTS or not 0 <= frame <= 64 or seed < 0:
         raise ValueError("Unknown shot, frame outside 0..64 or negative seed")
     if width % 16 or not 320 <= width <= 1920:
         raise ValueError("Use a width divisible by 16, from 320 to 1920")
+    if track_posts and shot != "fence":
+        raise ValueError("Only the fence shot has tracked posts")
     rng = np.random.default_rng(seed)
     # Twice the output resolution in each dimension for thin, slanted edges.
     w, h = width * 2, width * 9 // 8
@@ -47,8 +49,14 @@ def render(shot, frame, seed=42, width=960):
     img[:top] = np.linspace((60, 140, 209), (247, 220, 178), top)[:, None]
     img[top:] = (105, 137, 86)
 
+    labels = None
+    post = 0
+
     def poly(color, points):
-        cv2.fillConvexPoly(img, np.array(points, np.int32), color, cv2.LINE_AA)
+        points = np.array(points, np.int32)
+        cv2.fillConvexPoly(img, points, color, cv2.LINE_AA)
+        if labels is not None:
+            cv2.fillConvexPoly(labels, points, post)
 
     def panel(x0, x1, y0, y1, z, color):
         poly(color, [project(x, y, z) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
@@ -113,8 +121,10 @@ def render(shot, frame, seed=42, width=960):
             centre = project(x + side, .31, z + dz)
             radius = max(1, round(.31 * f / (z + dz - distance)))
             for scale, color in ((1, (19, 23, 30)), (.52, (129, 143, 150))):
-                cv2.ellipse(img, centre, (round(radius * .31 * scale), round(radius * scale)),
-                            0, 0, 360, color, -1, cv2.LINE_AA)
+                axes = (round(radius * .31 * scale), round(radius * scale))
+                cv2.ellipse(img, centre, axes, 0, 0, 360, color, -1, cv2.LINE_AA)
+                if labels is not None:
+                    cv2.ellipse(labels, centre, axes, 0, 0, 360, 0, -1)
         poly(paint, [project(x + a, y, z + dz) for a, y, dz in
                      ((-1, .9, 0), (-.7, 1.52, 1.2), (.7, 1.52, 1.2), (1, .9, 0))])
         poly((28, 47, 66), [project(x + a, y, z + dz) for a, y, dz in
@@ -134,6 +144,9 @@ def render(shot, frame, seed=42, width=960):
                (lateral, distance + 10 - 3 * t, (242, 135, 36))]
 
     # Repeating foreground occluders, with a denser barrier on the fast straight.
+    if track_posts:
+        labels = np.zeros((h, w), np.uint8)
+        boxes = {}
     for z in range(148, near, -1):
         for vehicle in traffic:
             if z == int(vehicle[1]):
@@ -142,12 +155,24 @@ def render(shot, frame, seed=42, width=960):
             x = 6.5 * side
             fence = shot == "fence" and side == 1
             if z % (2 if fence else 4) == 0:
+                if track_posts and fence:
+                    # Fixed world depth identifies the same post across camera positions.
+                    post = z
+                    boxes[z] = (*project(x - .07, 2.7, z), *project(x + .07, 0, z))
                 panel(x - .07, x + .07, 0, 2.7 if fence else 1, z, (47, 57, 67))
                 panel(x - .055, x + .055, .76, .93, z, (255, 166, 45))
+                post = 0
             for y in ((.5, 1.3, 2.5) if fence else (.5,)):
                 poly((171, 184, 191), [project(x, y + dy, z + dz) for dy, dz in
                                        ((0, 0), (.13, 0), (.13, 1), (0, 1))])
-    return cv2.resize(img, (width, h // 2), interpolation=cv2.INTER_AREA)
+    rgb = cv2.resize(img, (width, h // 2), interpolation=cv2.INTER_AREA)
+    if track_posts:
+        # Never average IDs. Discard mixed pixels at silhouettes and occluders.
+        cells = labels.reshape(h // 2, 2, width, 2)
+        low = cells.min(axis=(1, 3))
+        low[low != cells.max(axis=(1, 3))] = 0
+        return rgb, low, boxes
+    return rgb
 
 
 def generate(root, seed=42, width=960, count=16):
