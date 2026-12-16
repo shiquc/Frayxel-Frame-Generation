@@ -111,14 +111,16 @@ def compare(root, methods, output):
     writer.writerow(["shot", "mode", "pairs", "transitions", "psnr_db", "moving_mae", "temporal_mae",
                      "extra_edge_pct", "missing_edge_pct", "reference_edges",
                      "temporal_p95", "temporal_max", "worst_transition_end",
-                     "moving_edge_pixels", "moving_edge_mae"])
-    totals = {name: np.zeros(11) for name in methods}
+                     "moving_edge_pixels", "moving_edge_mae",
+                     "moving_edge_transition_pixels", "moving_edge_temporal_mae"])
+    totals = {name: np.zeros(13) for name in methods}
     transitions_by_mode = {name: [] for name in methods}
     count = transitions = 0
 
     def report(shot, sums, pairs, links, start):
         for mode, values in sums.items():
-            channels, squared, error, moved, change, linked, extra, missed, edges, pixels, edge_error = values
+            channels, squared, error, moved, change, linked, extra, missed, edges, pixels, edge_error = values[:11]
+            edge_links, edge_change = values[11:]
             db = 10 * math.log10(255 ** 2 * channels / squared) if squared else math.inf
             peaks = ["", "", ""]
             if links:
@@ -132,13 +134,14 @@ def compare(root, methods, output):
                              f"{change/linked:.5f}" if linked else "",
                              f"{100*extra/edges:.5f}" if edges else "",
                              f"{100*missed/edges:.5f}" if edges else "", int(edges), *peaks,
-                             int(pixels), f"{edge_error/(3*pixels):.5f}" if pixels else ""])
+                             int(pixels), f"{edge_error/(3*pixels):.5f}" if pixels else "",
+                             int(edge_links), f"{edge_change/(3*edge_links):.5f}" if edge_links else ""])
 
     for shot in sorted(p for p in root.glob("*/*") if p.is_dir()):
         shot_id = shot.relative_to(root).as_posix()
         sums = {name: np.zeros_like(total) for name, total in totals.items()}
         previous = {}
-        end = last = None
+        end = last = previous_edges = None
         pairs = links = 0
         for name, a, target, b in triplets(shot):
             index = int(name)
@@ -151,14 +154,22 @@ def compare(root, methods, output):
             # Use the same reference band for every method, even if a prediction loses an edge.
             moving_edges = cv2.bitwise_and(moving, reference[1])
             pixels = cv2.countNonZero(moving_edges)
+            if previous_edges is not None:
+                # Include both newly visible and disappearing contours at fixed screen positions.
+                transition = cv2.bitwise_or(previous_edges, moving_edges)
+                transition_pixels = cv2.countNonZero(transition)
             for mode, (generate, model) in methods.items():
                 result = generate(a, b, model, flow_only=model is None)
-                values, previous[mode] = measure(result, target, moving, previous.get(mode))
-                if values[5]:
+                values, residual = measure(result, target, moving, previous.get(mode))
+                if previous_edges is not None:
+                    change = cv2.norm(residual, previous[mode], cv2.NORM_L1, transition)
+                    sums[mode][11:] += (transition_pixels, change)
                     transitions_by_mode[mode].append((values[4] / values[5], f"{shot_id}/{name}"))
+                previous[mode] = residual
                 sums[mode][:6] += values
                 sums[mode][6:9] += contour_counts(result, reference)
-                sums[mode][9:] += (pixels, cv2.norm(result, target, cv2.NORM_L1, moving_edges))
+                sums[mode][9:11] += (pixels, cv2.norm(result, target, cv2.NORM_L1, moving_edges))
+            previous_edges = moving_edges
             pairs += 1
             last, end = index, b
         report(shot_id, sums, pairs, links, transitions)

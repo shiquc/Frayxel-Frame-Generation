@@ -98,6 +98,28 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual([int(row["moving_edge_pixels"]) for row in rows], [32, 64, 96])
         self.assertEqual([float(row["moving_edge_mae"]) for row in rows], [0, 127.5, 85])
 
+    def test_temporal_edge_union_and_shot_reset(self):
+        report = self.root / "transitions.csv"
+        target = np.full((32, 32, 3), 50, np.uint8)
+        target[:, 16:] = 200
+        for shot, columns in (("moving", [[14, 15], [15, 16]]), ("still", [[], []])):
+            a = np.zeros_like(target)
+            for index, cols in zip(("00001", "00003"), columns):
+                b = a.copy()
+                b[:, cols] += 20
+                for name, image in (("a", a), ("mid", target), ("b", b)):
+                    write_rgb(self.out / "val/game" / shot / index / (name + ".png"), image)
+                a = b
+
+        def generate(a, b, model, flow_only):
+            return target + 10 if not a.any() else target - 10
+
+        compare(self.out / "val", {"flip": (generate, None)}, report)
+        with report.open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([int(r["moving_edge_transition_pixels"]) for r in rows], [96, 0, 96])
+        self.assertEqual([r["moving_edge_temporal_mae"] for r in rows], ["20.00000", "", "20.00000"])
+
     def test_prepared_split_guard(self):
         self.build()
         for folder in (self.root, self.out, self.out / "val", self.out / "test/game2/first"):
