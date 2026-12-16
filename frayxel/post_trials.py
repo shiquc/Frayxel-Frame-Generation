@@ -100,7 +100,7 @@ def dual_coverage(probes, a, b, reverse):
     return totals
 
 
-def run(output, width=1280, seed=927, count=16, dual=False, stride=2):
+def run(output, width=1280, seed=927, count=16, dual=False, stride=2, reuse=None):
     output = Path(output)
     if output.suffix.lower() != ".csv" or not 1 <= count <= 32:
         raise ValueError("Choose a CSV file and 1 to 32 midpoint groups")
@@ -108,6 +108,10 @@ def run(output, width=1280, seed=927, count=16, dual=False, stride=2):
         raise ValueError("Choose a positive stride with last midpoint at most 63")
     if width % 16 or not 416 <= width <= 1920:
         raise ValueError("Fine grid requires width divisible by 16 from 416 to 1920")
+    if reuse is not None:
+        if reuse not in (200, 400, 800) or width <= reuse:
+            raise ValueError("Reuse needs a coarse level of 200, 400 or 800 below the input width")
+        dual = True
     code = Path(__file__).with_name("midpoint.hlsl").read_text(encoding="utf-8-sig")
     output.parent.mkdir(parents=True, exist_ok=True)
     report = io.StringIO()
@@ -128,6 +132,8 @@ def run(output, width=1280, seed=927, count=16, dual=False, stride=2):
         for name in names:
             path = Path(tmp) / (name + ".hlsl")
             extra = "" if name == "winner" else f"#define {name} 1\n"
+            if name == "FX_PROBE_DUAL" and reuse is not None:
+                extra += f"#define FX_PROBE_REUSE {reuse}\n"
             path.write_text("#define FX_PROBE_FLOW 1\n" + extra + code, encoding="utf8")
             probes.append(stack.enter_context(D3D11(shader=path)))
         print(probes[0].adapter)
@@ -149,10 +155,13 @@ if __name__ == "__main__":
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--seed", type=int, default=927)
     parser.add_argument("--count", type=int, default=16)
-    parser.add_argument("--dual", action="store_true", help="Measure independent coarse motion paths")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dual", action="store_true", help="Measure independent coarse motion paths")
+    mode.add_argument("--reuse", type=int, choices=(200, 400, 800),
+                      help="Seed the second path from existing trials at the specified level ceiling")
     parser.add_argument("--stride", type=int, default=2, help="Distance between midpoint indices")
     args = parser.parse_args()
     try:
-        run(args.csv, args.width, args.seed, args.count, args.dual, args.stride)
+        run(args.csv, args.width, args.seed, args.count, args.dual, args.stride, args.reuse)
     except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))

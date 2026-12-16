@@ -83,7 +83,32 @@ float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
     return cost;
 }
 
+#ifdef FX_PROBE_REUSE
+// Keep one distinct alternative while visiting the existing search trials.
+// If a new winner absorbs the runner, older discarded trials stay discarded.
+void trackRunner(float2 d, float trial, float2 best, float cost,
+                 inout float2 runner, inout float runnerCost) {
+    bool distinct = dot(d - best, d - best) >= 9;
+    if (trial < cost) {
+        if (distinct) {
+            runner = best;
+            runnerCost = cost;
+        } else if (dot(d - runner, d - runner) < 9) {
+            runnerCost = 1e6;
+        }
+    } else if (distinct && trial < runnerCost) {
+        runner = d;
+        runnerCost = trial;
+    }
+}
+#define TRACK_RUNNER trackRunner(d, trial, best, cost, runner, runnerCost)
+float2 search(float2 p, float2 prior, bool reverse, out float2 runner) {
+    runner = 0;
+    float runnerCost = 1e6;
+#else
+#define TRACK_RUNNER
 float2 search(float2 p, float2 prior, bool reverse) {
+#endif
     // Use a single footprint for the entire search, including zero motion.
     // Fast motion uses diagonal offsets of (+/-7, +/-7) and axial offsets of 12.
     // Keep the 7x7 footprint for slow motion and thin stationary details.
@@ -139,6 +164,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
         [loop] for (int x = -radius; x <= radius; ++x) {
             float2 d = base + float2(x,y);
             float trial = patchCost(p, d, reverse, spacing) + strength * length(d - prior);
+            TRACK_RUNNER;
             if (trial < cost) {
                 cost = trial;
                 best = d;
@@ -173,6 +199,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
                 // Every offset is at least five pixels from this prior:
                 // the usual 0.08 * min(distance, 4) penalty is saturated.
                 float trial = patchCost(p, d, reverse, spacing) + 0.32;
+                TRACK_RUNNER;
                 if (trial < cost) {
                     cost = trial;
                     best = d;
@@ -194,6 +221,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
             // Slow neighbours can follow a different part of a repeating surface.
             if (length(d) > max(length(prior) + 2, 4)) {
                 float trial = patchCost(p, d, reverse, spacing) + 0.08 * min(length(d - prior), 4);
+                TRACK_RUNNER;
                 if (trial < cost) {
                     cost = trial;
                     best = d;
@@ -218,6 +246,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
             // Keep the stronger penalty at small scales where repeated patterns alias.
             float penalty = max(size.x, size.y) > 400 && length(d) > length(prior) + 1 ? 0.02 : 0.08;
             float trial = patchCost(p, d, reverse, spacing) + penalty * min(length(d - prior), 4);
+            TRACK_RUNNER;
             if (trial < cost) {
                 cost = trial;
                 best = d;
@@ -225,8 +254,12 @@ float2 search(float2 p, float2 prior, bool reverse) {
         }
     }
 #endif
+#ifdef FX_PROBE_REUSE
+    if (runnerCost == 1e6) runner = best;
+#endif
     return best;
 }
+#undef TRACK_RUNNER
 
 #ifdef FX_PROBE_DUAL
 // Offline only: use BA for an independent A->B hypothesis. Swap the input
@@ -270,8 +303,20 @@ void estimate(uint2 id : SV_DispatchThreadID) {
     float4 prior = 0;
     if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
 #ifdef FX_PROBE_DUAL
+#ifdef FX_PROBE_REUSE
+    float2 runner;
+    float2 best = search(p, prior.xy, false, runner);
+    uint edge = max(size.x, size.y);
+    float2 other = best;
+    if (!coarsest && edge > FX_PROBE_REUSE / 2 && edge <= FX_PROBE_REUSE)
+        other = runner;
+    else if (edge > FX_PROBE_REUSE)
+        other = alternateMotion(id, p, prior.xy, best);
+    nextVectors[id] = float4(best, other);
+#else
     float2 best = search(p, prior.xy, false);
     nextVectors[id] = float4(best, alternateMotion(id, p, prior.xy, best));
+#endif
 #elif defined(FX_FINE_GRID) && defined(FX_PROBE_COARSE)
     // Each 2x2 group of fine cells shares its nearest coarse vector.
     nextVectors[id] = 2 * vectors[id / 2];
