@@ -159,6 +159,8 @@ def main():
                      help="penalize excess per-pixel MSE over the average of both warps (default 0, inherited on resume)")
     fit.add_argument("--pair-weight", type=float,
                      help="train relative warp scores against RGB projections (default 0, inherited on resume)")
+    fit.add_argument("--spatial-weight", type=float,
+                     help="match horizontal and vertical RGB differences (default 0, inherited on resume)")
     fit.add_argument("--temporal-dir", type=Path,
                      help="training shots with consecutive numbered midpoints for temporal loss")
     fit.add_argument("--init-model", type=Path, help="start a new run from model JSON with fresh Adam state")
@@ -205,7 +207,8 @@ def main():
             if args.command == "train":
                 train(args.directory, args.out, args.epochs, args.seed, args.resume, gpu,
                       args.squared_weight, args.flow_weight, args.temporal_dir, args.temporal_weight,
-                      init_model=args.init_model, learning_rate=args.learning_rate, pair_weight=args.pair_weight)
+                      init_model=args.init_model, learning_rate=args.learning_rate,
+                      pair_weight=args.pair_weight, spatial_weight=args.spatial_weight)
             elif args.command == "interpolate":
                 if args.output.resolve() in (args.a.resolve(), args.b.resolve()):
                     parser.error("Output must differ from both inputs")

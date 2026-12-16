@@ -147,8 +147,8 @@ def gradients(features, colors, target, params, squared_weight=0.0, flow_weight=
     return loss, _backward(colors, features, params, result, weights, hidden, d_rgb, pair_derivative)
 
 
-def temporal_gradients(features, colors, target, params):
-    """Inputs contain matching screen coordinates from two consecutive midpoints."""
+def difference_gradients(features, colors, target, params):
+    """Match signed RGB differences between two neighbours in space or time."""
     features = features.reshape(-1, 2, 8)
     colors = colors.reshape(-1, 3, 3)
     result, weights, hidden = predict(features, colors, params)
@@ -158,6 +158,10 @@ def temporal_gradients(features, colors, target, params):
     derivative = delta / smooth / delta.size
     d_rgb = np.stack((-derivative, derivative), axis=1).reshape(-1, 3)
     return float(smooth.mean()), _backward(colors, features, params, result, weights, hidden, d_rgb)
+
+
+# Keep the original entry point for temporal training scripts.
+temporal_gradients = difference_gradients
 
 
 def _backward(colors, features, params, result, weights, hidden, d_rgb, pair_derivative=None):

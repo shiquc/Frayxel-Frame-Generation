@@ -9,7 +9,8 @@ import numpy as np
 
 from .core import tiles
 from .data import triplets
-from .model import SCHEMA, SHAPES, _parse_model, atomic_write, gradients, initialize, save_model, temporal_gradients
+from .model import (SCHEMA, SHAPES, _parse_model, atomic_write, difference_gradients,
+                    gradients, initialize, save_model)
 
 
 def _hash_triplet(digest, name, a, mid, b):
@@ -62,6 +63,38 @@ def _at_indices(a, b, indices, gpu):
         local = indices[selected] - rows.start * width
         features[selected], colors[selected] = f[local], c[local]
     return features, colors
+
+
+def _spatial_indices(mid, rng):
+    """Draw adjacent pixel pairs, with extra examples across reference edges."""
+    h, w = mid.shape[:2]
+    horizontal = h * (w - 1)
+    count = horizontal + (h - 1) * w
+    # Enumerate each right/down link once, without building full-frame index arrays.
+    links = rng.choice(count, min(count, 8192), replace=False)
+    right = links < horizontal
+    start = np.where(right, links + links // (w - 1), links - horizontal)
+    end = start + np.where(right, 1, w)
+    rgb = mid.reshape(-1, 3)
+    contrast = np.abs(rgb[start].astype(np.int16) - rgb[end]).max(axis=1)
+    # The remaining links are already shuffled. Do not duplicate uniform samples.
+    extra = np.flatnonzero(contrast[512:] > 15)[:512] + 512
+    selected = np.concatenate((np.arange(min(512, len(links))), extra))
+    return np.stack((start[selected], end[selected]), axis=1)
+
+
+def spatial_samples(root, seed, gpu=None):
+    """Sample horizontal and vertical colour differences within each training frame."""
+    rng = np.random.default_rng(seed)
+    digest = hashlib.sha256()
+    samples = []
+    for name, a, mid, b in triplets(root):
+        _hash_triplet(digest, name, a, mid, b)
+        idx = _spatial_indices(mid, rng)
+        features, colors = _at_indices(a, b, idx.ravel(), gpu)
+        targets = mid.reshape(-1, 3)[idx].astype(np.float32) / 255
+        samples.append((features.reshape(-1, 2, 2, 8), colors.reshape(-1, 2, 3, 3), targets))
+    return tuple(np.concatenate(group) for group in zip(*samples)), digest.hexdigest()
 
 
 def temporal_samples(root, seed, gpu=None):
@@ -130,7 +163,8 @@ def _training_root(root):
 
 
 def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_weight=None,
-          temporal_dir=None, temporal_weight=None, *, init_model=None, learning_rate=None, pair_weight=None):
+          temporal_dir=None, temporal_weight=None, *, init_model=None, learning_rate=None,
+          pair_weight=None, spatial_weight=None):
     root = _training_root(root)
     if temporal_dir is not None:
         temporal_dir = _training_root(temporal_dir)
@@ -175,6 +209,10 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             if pair_weight is not None and pair_weight != saved_pair:
                 raise ValueError("Resume with the original pair weight or start a new run")
             pair_weight = saved_pair
+            saved_spatial = metadata.get("spatial_weight", 0.0)
+            if spatial_weight is not None and spatial_weight != saved_spatial:
+                raise ValueError("Resume with the original spatial weight or start a new run")
+            spatial_weight = saved_spatial
             saved_temporal = metadata.get("temporal_weight", 0.0)
             if temporal_weight is not None and temporal_weight != saved_temporal:
                 raise ValueError("Resume with the original temporal weight or start a new run")
@@ -211,6 +249,10 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
         pair_weight = 0.0
     if not np.isfinite(pair_weight) or pair_weight < 0:
         raise ValueError("Pair weight must be finite and nonnegative")
+    if spatial_weight is None:
+        spatial_weight = 0.0
+    if not np.isfinite(spatial_weight) or spatial_weight < 0:
+        raise ValueError("Spatial weight must be finite and nonnegative")
     if temporal_weight is None:
         temporal_weight = 0.0
     if not np.isfinite(temporal_weight) or temporal_weight < 0:
@@ -228,11 +270,19 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
     print(f"{len(samples)} triplets, {len(targets)} sampled pixels", flush=True)
     triplet_count = len(samples)
     del samples
+    differences = []
     if temporal_weight:
         temporal, temporal_hash, links = temporal_samples(temporal_dir, seed, gpu)
         if resume and metadata.get("temporal_sha256") != temporal_hash:
             raise ValueError("Temporal training data changed. Use the original sequences.")
         print(f"{links} temporal links, {len(temporal[0])} sampled pixel pairs", flush=True)
+        differences.append((temporal_weight, temporal))
+    if spatial_weight:
+        spatial, spatial_hash = spatial_samples(root, seed, gpu)
+        if spatial_hash != fingerprint:
+            raise ValueError("Training data changed during spatial sampling")
+        print(f"{len(spatial[0])} spatial pixel pairs", flush=True)
+        differences.append((spatial_weight, spatial))
     for epoch in range(start, epochs):
         rng = np.random.default_rng(seed + epoch)
         order = rng.permutation(len(targets))
@@ -241,13 +291,13 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             idx = order[offset:offset + 1024]
             loss, grads = gradients(features[idx], colors[idx], targets[idx], params,
                                     squared_weight, flow_weight, pair_weight=pair_weight)
-            if temporal_weight:
+            for weight, pairs in differences:
                 # Keep both ends of each link together as the optimizer shuffles pixels.
-                j = rng.integers(len(temporal[0]), size=256)
-                term, extra = temporal_gradients(*(part[j] for part in temporal), params)
-                loss += temporal_weight * term
+                j = rng.integers(len(pairs[0]), size=256)
+                term, extra = difference_gradients(*(part[j] for part in pairs), params)
+                loss += weight * term
                 for key in grads:
-                    grads[key] += temporal_weight * extra[key]
+                    grads[key] += weight * extra[key]
             if not np.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
             step += 1
@@ -265,6 +315,8 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             metadata["flow_weight"] = flow_weight
         if pair_weight:
             metadata["pair_weight"] = pair_weight
+        if spatial_weight:
+            metadata.update(spatial_weight=spatial_weight, spatial_pairs=len(spatial[0]))
         if temporal_weight:
             metadata.update(temporal_weight=temporal_weight, temporal_sha256=temporal_hash,
                             temporal_links=links)
