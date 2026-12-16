@@ -3,6 +3,7 @@
 import argparse
 import csv
 import io
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -55,26 +56,40 @@ def flow_comparison(features, colors, target, fusion_error):
     return error.sum(), *gains
 
 
-def diagnose(root, gpu, model, output, samples=8192, seed=42):
+def fast_misses(features, colors, target):
+    """Select joint failures using the baseline displacement, before comparing shaders."""
+    fast = features[..., 3].max(axis=1) >= 2
+    return fast & warp_misses(colors, target, features[..., 7] > 0)
+
+
+def diagnose(root, gpu, model, output, samples=8192, seed=42, *, baseline=None):
     if not 1 <= samples <= 65536:
         raise ValueError("Choose 1 to 65536 samples per triplet")
     rng = np.random.default_rng(seed)
     rows = io.StringIO()
     writer = csv.writer(rows)
+    extra = [] if baseline is None else [
+        "baseline_fast_misses", "baseline_fast_miss_rmse", "fixed_fast_miss_rmse",
+        "fixed_fast_miss_gain_pct"]
     writer.writerow(["sample", "pixels", "fusion_rmse", "minimum_rmse", "floor_pct",
                      "both_miss_pixels", "both_miss_error_pct", "both_miss_floor_pct",
-                     "flow_rmse", "gain_lt8_pct", "gain_8to32_pct", "gain_ge32_pct"])
-    total = np.zeros(10)
+                     "flow_rmse", "gain_lt8_pct", "gain_8to32_pct", "gain_ge32_pct", *extra])
+    total = np.zeros(10 if baseline is None else 13)
 
     def report(name, values):
-        count, actual, floor, misses, missed_error, missed_floor, flow, *gains = values
+        count, actual, floor, misses, missed_error, missed_floor, flow, *gains = values[:10]
+        fixed = []
+        if baseline is not None:
+            n, before, after = values[10:]
+            fixed = [int(n), *[f"{255 * np.sqrt(e/(3*n)):.5f}" if n else "" for e in (before, after)],
+                     f"{100*(before-after)/before:.5f}" if before else ""]
         writer.writerow([name, int(count), f"{255 * np.sqrt(actual/(3*count)):.5f}",
                          f"{255 * np.sqrt(floor/(3*count)):.5f}",
                          f"{100*floor/actual:.4f}" if actual else "",
                          int(misses), f"{100*missed_error/actual:.4f}" if actual else "",
                          f"{100*missed_floor/missed_error:.4f}" if missed_error else "",
                          f"{255 * np.sqrt(flow/(3*count)):.5f}",
-                         *[f"{100*gain/flow:.5f}" if flow else "" for gain in gains]])
+                         *[f"{100*gain/flow:.5f}" if flow else "" for gain in gains], *fixed])
 
     for name, a, mid, b in triplets(root):
         pixels = mid.size // 3
@@ -89,6 +104,12 @@ def diagnose(root, gpu, model, output, samples=8192, seed=42):
         values = (len(indices), error.sum(), floor.sum(), misses.sum(),
                   error[misses].sum(), floor[misses].sum(),
                   *flow_comparison(features, colors, target, error))
+        if baseline is not None:
+            old_features, old_colors = baseline.samples(a, b, indices)
+            selected = fast_misses(old_features, old_colors, target)
+            old_rgb = predict(old_features, old_colors, model)[0]
+            before = np.square(old_rgb[selected] - target[selected]).sum()
+            values += (selected.sum(), before, error[selected].sum())
         total += values
         report(name, values)
     report("ALL", total)
@@ -104,6 +125,7 @@ def main():
     parser.add_argument("--csv", required=True, type=Path)
     parser.add_argument("--model", type=Path, default=GPU_MODEL)
     parser.add_argument("--shader", type=Path)
+    parser.add_argument("--baseline-shader", type=Path, help="also score fixed fast misses from this HLSL")
     parser.add_argument("--samples", type=int, default=8192)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--adapter", type=int, default=-1)
@@ -111,8 +133,9 @@ def main():
     try:
         if args.csv.suffix.lower() != ".csv":
             raise ValueError("Use a .csv output path")
-        with D3D11(args.adapter, shader=args.shader) as gpu:
-            diagnose(args.root, gpu, load_model(args.model), args.csv, args.samples, args.seed)
+        with (D3D11(args.adapter, shader=args.shader) as gpu,
+              (D3D11(args.adapter, shader=args.baseline_shader) if args.baseline_shader else nullcontext()) as old):
+            diagnose(args.root, gpu, load_model(args.model), args.csv, args.samples, args.seed, baseline=old)
     except (OSError, ValueError, KeyError, RuntimeError) as error:
         parser.error(str(error))
 

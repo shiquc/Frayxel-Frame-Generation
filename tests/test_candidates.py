@@ -48,6 +48,38 @@ class CandidateTests(unittest.TestCase):
             actual = warp_misses(colors[:, order + [2]], target, masked[:, order])
             np.testing.assert_array_equal(actual, [False, True, False, False, False])
 
+    def test_fixed_fast_misses_follow_baseline_only(self):
+        class Samples:
+            def __init__(self, baseline):
+                self.baseline = baseline
+
+            def samples(self, a, b, indices):
+                features = np.zeros((len(indices), 2, 8), np.float32)
+                if self.baseline:
+                    features[:, 1, 3] = [2, 1.99, 3, 4]
+                    features[2, 0, 7] = 1
+                colors = np.zeros((len(indices), 3, 3), np.float32)
+                if not self.baseline:
+                    colors[:] = 50 / 255
+                return features, colors
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for value in (0, 100):
+                for name in ("a", "mid", "b"):
+                    write_rgb(root / str(value) / (name + ".png"), np.full((32, 32, 3), value, np.uint8))
+            output = root / "compare.csv"
+            diagnose(root, Samples(False), initialize(42), output, 4, baseline=Samples(True))
+            with output.open() as stream:
+                first, second, total = csv.DictReader(stream)
+            self.assertEqual(first["baseline_fast_misses"], "0")
+            self.assertFalse(first["fixed_fast_miss_rmse"])
+            self.assertFalse(first["fixed_fast_miss_gain_pct"])
+            self.assertEqual(total["baseline_fast_misses"], "2")
+            self.assertAlmostEqual(float(total["baseline_fast_miss_rmse"]), 100, places=4)
+            self.assertAlmostEqual(float(second["fixed_fast_miss_rmse"]), 50, places=4)
+            self.assertAlmostEqual(float(total["fixed_fast_miss_gain_pct"]), 75, places=4)
+
     def test_report_uses_summed_squared_error(self):
         class Fixed:
             def samples(self, a, b, indices):

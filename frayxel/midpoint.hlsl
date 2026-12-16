@@ -88,7 +88,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
     // Fast motion uses diagonal offsets of (+/-7, +/-7) and axial offsets of 12.
     // Keep the 7x7 footprint for slow motion and thin stationary details.
 #ifdef FX_FINE_GRID
-    float spacing = dot(prior, prior) > 32.0 * 32.0 ? 7.0 : 3.0;
+    float spacing = dot(prior, prior) > 24.0 * 24.0 ? 7.0 : 3.0;
 #else
     float spacing = max(size.x, size.y) > 100 ? 1.85 : 1.5;
 #endif
