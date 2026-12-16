@@ -9,7 +9,7 @@ import numpy as np
 
 from .core import tiles
 from .data import triplets
-from .model import SCHEMA, SHAPES, atomic_write, gradients, initialize, save_model, temporal_gradients
+from .model import SCHEMA, SHAPES, _parse_model, atomic_write, gradients, initialize, save_model, temporal_gradients
 
 
 def _hash_triplet(digest, name, a, mid, b):
@@ -99,7 +99,7 @@ def temporal_samples(root, seed, gpu=None):
     return tuple(np.concatenate(group) for group in zip(*samples)), digest.hexdigest(), len(samples)
 
 
-def adam(params, first, second, grads, step):
+def adam(params, first, second, grads, step, learning_rate=0.005):
     for key, grad in grads.items():
         first[key] *= 0.9
         first[key] += 0.1 * grad
@@ -107,7 +107,7 @@ def adam(params, first, second, grads, step):
         second[key] += 0.001 * grad ** 2
         mean = first[key] / (1 - 0.9 ** step)
         variance = second[key] / (1 - 0.999 ** step)
-        params[key] -= 0.005 * mean / (np.sqrt(variance) + 1e-8)
+        params[key] -= learning_rate * mean / (np.sqrt(variance) + 1e-8)
 
 
 def checkpoint(path, groups, metadata):
@@ -130,7 +130,7 @@ def _training_root(root):
 
 
 def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_weight=None,
-          temporal_dir=None, temporal_weight=None):
+          temporal_dir=None, temporal_weight=None, *, init_model=None, learning_rate=None):
     root = _training_root(root)
     if temporal_dir is not None:
         temporal_dir = _training_root(temporal_dir)
@@ -139,7 +139,15 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
     model_path = out / "model.json"
     if not resume and (state_path.exists() or model_path.exists()):
         raise ValueError("Output exists. Choose a new --out directory or pass --resume.")
-    params = initialize(seed)
+    init_hash = None
+    if init_model is not None:
+        if resume:
+            raise ValueError("Use --init-model only for a new run")
+        data = Path(init_model).read_bytes()
+        params = _parse_model(data)
+        init_hash = hashlib.sha256(data).hexdigest()
+    else:
+        params = initialize(seed)
     first = {k: np.zeros_like(v) for k, v in params.items()}
     second = {k: np.zeros_like(v) for k, v in params.items()}
     groups = {"model": params, "first": first, "second": second}
@@ -167,6 +175,11 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             if temporal_weight is not None and temporal_weight != saved_temporal:
                 raise ValueError("Resume with the original temporal weight or start a new run")
             temporal_weight = saved_temporal
+            init_hash = metadata.get("init_sha256")
+            saved_rate = metadata.get("learning_rate", 0.005)
+            if learning_rate is not None and learning_rate != saved_rate:
+                raise ValueError("Resume with the original learning rate or start a new run")
+            learning_rate = saved_rate
             seed = metadata["seed"]
             start, step = metadata["epochs"], metadata["step"]
             expected_hash = metadata["dataset_sha256"]
@@ -176,6 +189,12 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
                     if arr.shape != shape or arr.dtype != np.float32 or not np.isfinite(arr).all():
                         raise ValueError("Invalid checkpoint tensor")
                     group[key] = arr
+    if learning_rate is None:
+        learning_rate = 0.005
+    if not np.isfinite(learning_rate) or not 0 < learning_rate <= float(np.finfo(np.float32).max):
+        raise ValueError("Learning rate must be finite and positive")
+    if np.float32(learning_rate) == 0:
+        raise ValueError("Learning rate underflows float32")
     if squared_weight is None:
         squared_weight = 0.0
     if not np.isfinite(squared_weight) or squared_weight < 0:
@@ -224,10 +243,14 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             if not np.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
             step += 1
-            adam(params, first, second, grads, step)
+            with np.errstate(over="raise", invalid="raise"):
+                adam(params, first, second, grads, step, learning_rate)
             total_loss += loss * len(idx)
         metadata = {"schema": SCHEMA, "backend": backend, "seed": seed, "epochs": epoch + 1, "step": step,
                     "triplets": triplet_count, "dataset_sha256": fingerprint}
+        metadata["learning_rate"] = learning_rate
+        if init_hash:
+            metadata["init_sha256"] = init_hash
         if squared_weight:
             metadata["squared_weight"] = squared_weight
         if flow_weight:

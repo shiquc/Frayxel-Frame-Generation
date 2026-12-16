@@ -1,3 +1,5 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -117,6 +119,35 @@ class ReferenceTests(unittest.TestCase):
             param[index] = old
             self.assertAlmostEqual(float(grads[key][index]), (high - low) / .002, delta=1e-4)
 
+    def test_fine_tuning_starts_fresh_and_resumes_without_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_dataset(root / "data", 4, 42)
+            data = root / "data/train"
+            source = root / "source.json"
+            source.write_bytes(GPU_MODEL.read_bytes())
+            original = load_model(source)
+            run = root / "split"
+            for invalid in (0, -1, np.nan, np.inf, 1e-60):
+                with self.assertRaisesRegex(ValueError, "Learning rate"):
+                    train(data, run, 1, 5, False, learning_rate=invalid)
+            for out, epochs in ((run, 1), (root / "full", 2)):
+                train(data, out, epochs, 5, False, init_model=source, learning_rate=.0001)
+            first = load_model(run / "model.json")
+            for key in first:
+                np.testing.assert_allclose(first[key], original[key], atol=.002)
+            self.assertTrue(any(np.any(first[k] != original[k]) for k in first))
+            with self.assertRaisesRegex(ValueError, "init-model"):
+                train(data, run, 2, 5, True, init_model=source)
+            with self.assertRaisesRegex(ValueError, "learning rate"):
+                train(data, run, 2, 5, True, learning_rate=.005)
+            source.unlink()
+            train(data, run, 2, 5, True)
+            model = json.loads((run / "model.json").read_bytes())
+            self.assertEqual(model["metadata"]["learning_rate"], .0001)
+            self.assertEqual(model["metadata"]["init_sha256"], hashlib.sha256(GPU_MODEL.read_bytes()).hexdigest())
+            self.assertEqual(model, json.loads((root / "full/model.json").read_bytes()))
+
     def test_resume(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -124,6 +155,14 @@ class ReferenceTests(unittest.TestCase):
             data = root / "data/train"
             train(data, root / "continuous", 2, 5, False)
             train(data, root / "split", 1, 5, False)
+            # Checkpoints before configurable learning rates used Adam at 0.005.
+            checkpoint = root / "split/checkpoint.npz"
+            with np.load(checkpoint, allow_pickle=False) as saved:
+                arrays = dict(saved)
+            metadata = json.loads(arrays["metadata"].item())
+            self.assertEqual(metadata.pop("learning_rate"), .005)
+            arrays["metadata"] = json.dumps(metadata)
+            np.savez(checkpoint, **arrays)
             train(data, root / "split", 2, 5, True)
             full = load_model(root / "continuous/model.json")
             split = load_model(root / "split/model.json")
