@@ -228,13 +228,51 @@ float2 search(float2 p, float2 prior, bool reverse) {
     return best;
 }
 
+#ifdef FX_PROBE_DUAL
+// Offline only: use BA for an independent A->B hypothesis. Swap the input
+// images to measure B->A without adding a texture to the runtime.
+float2 alternateMotion(uint2 id, float2 p, float2 prior, float2 best) {
+    uint edge = max(size.x, size.y);
+    if (coarsest || edge <= 100) return best;
+#ifdef FX_FINE_GRID
+    float spacing = dot(prior, prior) > 24.0 * 24.0 ? 7.0 : 3.0;
+#else
+    float spacing = 1.85;
+#endif
+    if (patchCost(p, 0, false, spacing) == 0) return 0;
+    float2 anchor = 2 * vectors[id / 2].zw;
+    if (edge > 800) return anchor;
+    bool seed = edge <= 200;
+    if (!seed && length(anchor - best) < 3) return best;
+    int radius = seed ? 4 : 1;
+    float2 winner = best;
+    float minimum = 1e6;
+    [loop] for (int y = -radius; y <= radius; ++y) {
+        [loop] for (int x = -radius; x <= radius; ++x) {
+            float2 offset = float2(x, y);
+            float2 motion = seed ? 2 * offset : anchor + offset;
+            if (seed && length(motion - best) < 3) continue;
+            float error = patchCost(p, motion, false, spacing);
+            if (error < minimum) {
+                minimum = error;
+                winner = motion;
+            }
+        }
+    }
+    return winner;
+}
+#endif
+
 [numthreads(8,8,1)]
 void estimate(uint2 id : SV_DispatchThreadID) {
     if (any(id >= (size + 3) / 4)) return;
     float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
     float4 prior = 0;
     if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
-#if defined(FX_FINE_GRID) && defined(FX_PROBE_COARSE)
+#ifdef FX_PROBE_DUAL
+    float2 best = search(p, prior.xy, false);
+    nextVectors[id] = float4(best, alternateMotion(id, p, prior.xy, best));
+#elif defined(FX_FINE_GRID) && defined(FX_PROBE_COARSE)
     // Each 2x2 group of fine cells shares its nearest coarse vector.
     nextVectors[id] = 2 * vectors[id / 2];
 #else
