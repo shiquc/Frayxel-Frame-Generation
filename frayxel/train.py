@@ -130,7 +130,7 @@ def _training_root(root):
 
 
 def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_weight=None,
-          temporal_dir=None, temporal_weight=None, *, init_model=None, learning_rate=None):
+          temporal_dir=None, temporal_weight=None, *, init_model=None, learning_rate=None, pair_weight=None):
     root = _training_root(root)
     if temporal_dir is not None:
         temporal_dir = _training_root(temporal_dir)
@@ -171,6 +171,10 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             if flow_weight is not None and flow_weight != saved_flow:
                 raise ValueError("Resume with the original flow weight or start a new run")
             flow_weight = saved_flow
+            saved_pair = metadata.get("pair_weight", 0.0)
+            if pair_weight is not None and pair_weight != saved_pair:
+                raise ValueError("Resume with the original pair weight or start a new run")
+            pair_weight = saved_pair
             saved_temporal = metadata.get("temporal_weight", 0.0)
             if temporal_weight is not None and temporal_weight != saved_temporal:
                 raise ValueError("Resume with the original temporal weight or start a new run")
@@ -203,6 +207,10 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
         flow_weight = 0.0
     if not np.isfinite(flow_weight) or flow_weight < 0:
         raise ValueError("Flow weight must be finite and nonnegative")
+    if pair_weight is None:
+        pair_weight = 0.0
+    if not np.isfinite(pair_weight) or pair_weight < 0:
+        raise ValueError("Pair weight must be finite and nonnegative")
     if temporal_weight is None:
         temporal_weight = 0.0
     if not np.isfinite(temporal_weight) or temporal_weight < 0:
@@ -232,7 +240,7 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
         for offset in range(0, len(order), 1024):
             idx = order[offset:offset + 1024]
             loss, grads = gradients(features[idx], colors[idx], targets[idx], params,
-                                    squared_weight, flow_weight)
+                                    squared_weight, flow_weight, pair_weight=pair_weight)
             if temporal_weight:
                 # Keep both ends of each link together as the optimizer shuffles pixels.
                 j = rng.integers(len(temporal[0]), size=256)
@@ -255,6 +263,8 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
             metadata["squared_weight"] = squared_weight
         if flow_weight:
             metadata["flow_weight"] = flow_weight
+        if pair_weight:
+            metadata["pair_weight"] = pair_weight
         if temporal_weight:
             metadata.update(temporal_weight=temporal_weight, temporal_sha256=temporal_hash,
                             temporal_links=links)

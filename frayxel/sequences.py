@@ -92,12 +92,19 @@ def contour_counts(result, reference):
             cv2.countNonZero(cv2.subtract(edges, covered)), cv2.countNonZero(edges))
 
 
+def masked_l1(a, b, mask):
+    """Sum RGB differences without OpenCV's masked two-input norm path."""
+    # That overload can crash on 720p three-channel images on Windows.
+    # Signed residuals are in [-255, 255], so their difference fits int16.
+    return sum(cv2.sumElems(cv2.copyTo(cv2.absdiff(a, b), mask)))
+
+
 def measure(result, target, moving, previous):
     """Return additive totals. Temporal error compares adjacent signed residuals."""
     residual = cv2.subtract(result, target, dtype=cv2.CV_16S)
     mask = moving.astype(np.uint8, copy=False)
     values = [target.size, cv2.norm(result, target, cv2.NORM_L2SQR),
-              cv2.norm(result, target, cv2.NORM_L1, mask), 3 * cv2.countNonZero(mask),
+              masked_l1(result, target, mask), 3 * cv2.countNonZero(mask),
               cv2.norm(residual, previous, cv2.NORM_L1) if previous is not None else 0,
               target.size if previous is not None else 0]
     return np.array(values, dtype=np.float64), residual
@@ -162,13 +169,13 @@ def compare(root, methods, output):
                 result = generate(a, b, model, flow_only=model is None)
                 values, residual = measure(result, target, moving, previous.get(mode))
                 if previous_edges is not None:
-                    change = cv2.norm(residual, previous[mode], cv2.NORM_L1, transition)
+                    change = masked_l1(residual, previous[mode], transition)
                     sums[mode][11:] += (transition_pixels, change)
                     transitions_by_mode[mode].append((values[4] / values[5], f"{shot_id}/{name}"))
                 previous[mode] = residual
                 sums[mode][:6] += values
                 sums[mode][6:9] += contour_counts(result, reference)
-                sums[mode][9:11] += (pixels, cv2.norm(result, target, cv2.NORM_L1, moving_edges))
+                sums[mode][9:11] += (pixels, masked_l1(result, target, moving_edges))
             previous_edges = moving_edges
             pairs += 1
             last, end = index, b

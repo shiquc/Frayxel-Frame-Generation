@@ -8,7 +8,7 @@ import numpy as np
 
 from frayxel.data import make_dataset, write_rgb
 from frayxel.model import gradients, initialize, load_model, temporal_gradients
-from frayxel.sequences import compare, contour_counts, contours, measure, prepare
+from frayxel.sequences import compare, contour_counts, contours, masked_l1, measure, prepare
 from frayxel.train import temporal_samples, train
 
 
@@ -78,6 +78,16 @@ class SequenceTests(unittest.TestCase):
         write_rgb(self.out / "val/game1/first/00003/a.png", np.zeros((32, 32, 3), np.uint8))
         with self.assertRaisesRegex(ValueError, "Discontinuous"):
             run()
+
+    def test_masked_rgb_totals_at_720p(self):
+        rng = np.random.default_rng(91)
+        a, b = rng.integers(0, 256, (2, 720, 1280, 3), dtype=np.uint8)
+        mask = rng.choice(np.array([0, 1, 255], np.uint8), a.shape[:2])
+        diff = a.astype(np.int16) - b
+        expected = np.abs(diff[mask != 0]).sum(dtype=np.int64)
+        self.assertEqual(masked_l1(a, b, mask), expected)
+        self.assertEqual(masked_l1(diff, -diff, mask), 2 * expected)
+        self.assertEqual(masked_l1(a, b, np.zeros_like(mask)), 0)
 
     def test_moving_edge_error_uses_reference_and_pixel_weights(self):
         report = self.root / "edges.csv"

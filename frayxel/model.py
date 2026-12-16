@@ -105,7 +105,23 @@ def predict(features, colors, params):
     return result, weights, hidden
 
 
-def gradients(features, colors, target, params, squared_weight=0.0, flow_weight=0.0):
+def _pair_loss(features, colors, target, hidden, output):
+    """Teach relative warp scores using the target's projection onto the RGB segment."""
+    direction = colors[:, 0] - colors[:, 1]
+    energy = np.mean(direction ** 2, axis=1)
+    projection = np.mean((target - colors[:, 1]) * direction, axis=1)
+    share = np.clip(projection / np.maximum(energy, 1e-12), 0, 1)
+    # Bound the influence of high-contrast outliers and ignore unavailable pairs.
+    confidence = energy / (0.01 + energy) * 0.02
+    confidence[(features[..., 7] > 0).any(axis=1)] = 0
+    delta = (hidden[:, 0] - hidden[:, 1]) @ output
+    # Logistic cross entropy on the score difference. The common bias cancels.
+    loss = np.logaddexp(0, delta) - share * delta
+    prob = 1 / (1 + np.exp(-np.clip(delta, -70, 70)))
+    return (confidence * loss).mean(), confidence, prob - share
+
+
+def gradients(features, colors, target, params, squared_weight=0.0, flow_weight=0.0, *, pair_weight=0.0):
     result, weights, hidden = predict(features, colors, params)
     residual = result - target
     # Charbonnier loss behaves like absolute error, with a smooth minimum.
@@ -122,7 +138,13 @@ def gradients(features, colors, target, params, squared_weight=0.0, flow_weight=
         excess = (residual ** 2 - flow_error ** 2).mean(axis=1, keepdims=True)
         smooth += flow_weight * np.maximum(excess, 0)
         d_rgb += (2 * flow_weight / residual.size) * residual * (excess > 0)
-    return float(smooth.mean()), _backward(colors, features, params, result, weights, hidden, d_rgb)
+    loss = float(smooth.mean())
+    pair_derivative = None
+    if pair_weight:
+        term, confidence, derivative = _pair_loss(features, colors, target, hidden, params["out"])
+        loss += pair_weight * float(term)
+        pair_derivative = (pair_weight / len(target)) * confidence * derivative
+    return loss, _backward(colors, features, params, result, weights, hidden, d_rgb, pair_derivative)
 
 
 def temporal_gradients(features, colors, target, params):
@@ -138,10 +160,13 @@ def temporal_gradients(features, colors, target, params):
     return float(smooth.mean()), _backward(colors, features, params, result, weights, hidden, d_rgb)
 
 
-def _backward(colors, features, params, result, weights, hidden, d_rgb):
+def _backward(colors, features, params, result, weights, hidden, d_rgb, pair_derivative=None):
     d_score = weights[:, :2] * np.einsum(
         "nck,nk->nc", colors[:, :2] - result[:, None, :], d_rgb
     )
+    if pair_derivative is not None:
+        d_score[:, 0] += pair_derivative
+        d_score[:, 1] -= pair_derivative
     d_hidden = d_score[..., None] * params["out"] * (1 - hidden ** 2)
     grads = {
         "w": features.reshape(-1, 8).T @ d_hidden.reshape(-1, 12),

@@ -119,6 +119,60 @@ class ReferenceTests(unittest.TestCase):
             param[index] = old
             self.assertAlmostEqual(float(grads[key][index]), (high - low) / .002, delta=1e-4)
 
+    def test_pair_projection_gradient_and_symmetry(self):
+        rng = np.random.default_rng(18)
+        f = rng.random((16, 2, 8))
+        f[:, :, 7] = 0
+        c = rng.random((16, 3, 3))
+        y = rng.random((16, 3))
+        p = {k: v.astype(np.float64) for k, v in initialize(24).items()}
+        loss, g = gradients(f, c, y, p, pair_weight=8)
+        rev, flipped = gradients(f[:, ::-1], c[:, [1, 0, 2]], y, p, pair_weight=8)
+        self.assertAlmostEqual(loss, rev)
+        self.assertGreater(loss, gradients(f, c, y, p)[0])
+        for key, tensor in p.items():
+            np.testing.assert_allclose(g[key], flipped[key], atol=1e-9)
+            for i in np.ndindex(tensor.shape):
+                original = tensor[i]
+                tensor[i] = original + 1e-5
+                high = gradients(f, c, y, p, pair_weight=8)[0]
+                tensor[i] = original - 1e-5
+                low = gradients(f, c, y, p, pair_weight=8)[0]
+                tensor[i] = original
+                self.assertAlmostEqual(g[key][i], (high - low) / 2e-5, delta=1e-7)
+
+    def test_pair_ignores_missing_and_identical_warps(self):
+        rng = np.random.default_rng(18)
+        f = rng.random((4, 2, 8), dtype=np.float32)
+        f[..., 7] = [[1, 0], [0, 1], [1, 1], [0, 0]]
+        c = rng.random((4, 3, 3), dtype=np.float32)
+        c[3, 0] = c[3, 1]
+        y = rng.random((4, 3), dtype=np.float32)
+        p = initialize(2)
+        base, g = gradients(f, c, y, p)
+        loss, actual = gradients(f, c, y, p, pair_weight=1)
+        self.assertEqual(base, loss)
+        for key in p:
+            np.testing.assert_array_equal(g[key], actual[key])
+
+    def test_pair_training_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_dataset(root / "data", 4, 42)
+            data = root / "data/train"
+            out = root / "split"
+            for invalid in (-1, np.inf, np.nan):
+                with self.assertRaisesRegex(ValueError, "Pair weight"):
+                    train(data, out, 1, 1, False, pair_weight=invalid)
+            train(data, out, 1, 1, False, pair_weight=0.25)
+            with self.assertRaisesRegex(ValueError, "pair weight"):
+                train(data, out, 2, 1, True, pair_weight=0)
+            train(data, out, 2, 99, True)
+            train(data, root / "full", 2, 1, False, pair_weight=0.25)
+            model = json.loads((out / "model.json").read_bytes())
+            self.assertEqual(model["metadata"]["pair_weight"], 0.25)
+            self.assertEqual(model, json.loads((root / "full/model.json").read_bytes()))
+
     def test_fine_tuning_starts_fresh_and_resumes_without_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
