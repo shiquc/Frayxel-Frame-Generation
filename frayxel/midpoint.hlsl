@@ -395,8 +395,15 @@ Candidate warp(float2 p, bool reverse) {
     float2 end = q + v;
     float2 back = motion(end, !reverse);
     Candidate c;
-    c.opposite = 2 * p - q;
-    c.rgb = colorAt(q, reverse);
+    float2 samplePos = q;
+#if defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)
+    // Blend the bilinear phase with smoothstep on moving surfaces. Keep the
+    // same two texels per axis and reflect the adjusted position as a pair.
+    float2 f = frac(q);
+    samplePos += 0.6 * saturate(0.25 * length(q - p)) * f * (1 - f) * (2 * f - 1);
+#endif
+    c.opposite = 2 * p - samplePos;
+    c.rgb = colorAt(samplePos, reverse);
     c.f0 = float4(difference(c.rgb, colorAt(end, !reverse)),
                   min(length(v + back) / (1 + 0.1 * length(v)), 4),
                   min(length(q + v * 0.5 - p), 4), min(length(v) / 16, 4));
@@ -425,7 +432,16 @@ float2 repairPair(inout Candidate a, inout Candidate b) {
     b.rgb = lerp(b.rgb, fromA, repairWeight(errA, errB, mismatch));
     // Reuse both opposite samples after repair. At the frame edge these
     // measure agreement with the clamped colors, not geometric visibility.
-    return float2(difference(a.rgb, fromA), difference(b.rgb, fromB));
+    float2 residual = float2(difference(a.rgb, fromA), difference(b.rgb, fromB));
+#if defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)
+    // Use both ends of each trajectory when the repaired warps disagree.
+    // Keep the pre-blend residual for scoring. Error 1 also marks clamped
+    // samples, which must not feed color back into the visible image.
+    float support = 0.05 + 0.25 * saturate(4 * difference(a.rgb, b.rgb));
+    a.rgb = lerp(a.rgb, fromA, errA < 1 ? support : 0);
+    b.rgb = lerp(b.rgb, fromB, errB < 1 ? support : 0);
+#endif
+    return residual;
 }
 
 // Only protect fixed near-white strokes. Matching a single pixel would also
@@ -504,7 +520,11 @@ void compose(uint2 id : SV_DispatchThreadID) {
     // Reduce trust when the two paths disagree or either misses the midpoint.
     float2 separation = (a.opposite - id) + (b.opposite - id);
     float miss = max(max(a.f0.z, b.f0.z), 0.25 * length(separation));
-    float fallback = 0.40 * saturate(4 * min(residual.x, residual.y)) * saturate(miss);
+    // Avoid washing out thin strokes for small fitting errors. Large misses
+    // with poor color agreement can still use up to half the input mean.
+    float error = min(residual.x, residual.y);
+    float limit = 0.10 + 0.40 * saturate(0.5 * miss + 2 * error - 0.25);
+    float fallback = limit * saturate(4 * error) * saturate(miss);
     rgb = lerp(rgb, raw, fallback);
 #else
     // When both warps equal the raw midpoint, every blend gives that colour.

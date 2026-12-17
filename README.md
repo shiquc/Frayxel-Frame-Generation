@@ -2,6 +2,8 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
+[第 41 轮运动细线实测](BENCHMARK-v0.5-dev41.md)改进 D3D11 纯光流对移动边缘的采样与合成。推荐先试 `--flow-only --luma8`。T600 Laptop GPU 上 1080p 总 P95 为 1.442 ms，96 组录像中 82 组优于第 40 轮同档。体素和赛车遗漏边缘减少，重复细线的旧位置仍可能留下残影。模型融合、训练和 CPU 参考版保持原样。
+
 [第 40 轮纯光流实测](BENCHMARK-v0.5-dev40.md)在合成时检查两条轨迹的端点是否一致，并结合绝对和相对色差分配权重。1080p 八候选全 8 位总 P95 为 1.436 ms，96 组录像中 82 组比上轮同档提高。新增混合精度档，P95 为 1.483 ms，合成暗场和体素地形误差更低。两档均有部分细边缘损失。需同步更新 EXE、DLL 和着色器。
 
 [第 39 轮亮度精度实测](BENCHMARK-v0.5-dev39.md)新增 D3D11 推理选项 `--luma8`。在 T600 Laptop GPU 上，1080p 八候选纯光流总 P95 从 2.010 降到 1.422 ms，四候选从 1.780 降到 1.292 ms。96 组游戏录像的汇总 PSNR 基本持平，暗场和部分运动边缘会退化。默认保留原精度。
@@ -232,6 +234,8 @@ python -m frayxel scale-model frayxel/motion.json ../.test-tmp/calibrated.json -
 ### 独立测试候选着色器
 
 在[交替测速](BENCHMARK-v0.5-dev2.md#复测)命令上增加 --candidate-shader 可直接比较两份 HLSL。省略时使用项目内的 midpoint.hlsl。--candidate 单独指定候选模型，默认使用 motion.json。以下示例使用同一套默认权重，pairs 下每组含 1920×1080 的 a.png 和 b.png。
+
+同档比较时，亮度精度需要在两侧分别指定。全 8 位使用 `--baseline-luma8 --candidate-luma8`，混合精度使用 `--baseline-luma-mixed --candidate-luma-mixed`。省略对应一侧的精度参数时，该侧使用半精度亮度。
 
 ~~~powershell
 $work = "../.test-tmp"

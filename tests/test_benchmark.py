@@ -16,11 +16,11 @@ class BenchmarkTests(unittest.TestCase):
         frame = np.zeros((1080, 1920, 4), dtype=np.uint8)
         args = ["benchmark", "pairs", "--baseline-shader", "old.hlsl",
                 "--baseline", str(GPU_MODEL), "--adapter", "1", "--csv", "out.csv"]
-        for shader, baseline8, mode in product((None, Path("experiment.hlsl")), (False, True),
-                                               (None, "luma8", "luma-mixed")):
+        modes = (None, "luma8", "luma-mixed")
+        for shader, baseline, mode in product((None, Path("experiment.hlsl")), modes, modes):
             extra = ["--candidate-shader", str(shader)] if shader else []
-            if baseline8:
-                extra.append("--baseline-luma8")
+            if baseline:
+                extra.append("--baseline-" + baseline)
             if mode:
                 extra.append("--candidate-" + mode)
             with patch("sys.argv", args + extra), patch("frayxel.benchmark.load_pairs",
@@ -30,7 +30,7 @@ class BenchmarkTests(unittest.TestCase):
                 with self.assertRaises(StopIteration):
                     main()
                 self.assertEqual(gpu.call_args_list, [
-                    call(1, shader=Path("old.hlsl"), luma8=baseline8),
+                    call(1, shader=Path("old.hlsl"), luma8=baseline == "luma8", luma_mixed=baseline == "luma-mixed"),
                     call(1, shader=shader, luma8=mode == "luma8", luma_mixed=mode == "luma-mixed")])
 
     def test_counterbalanced_sweeps(self):
