@@ -1,4 +1,8 @@
 #include "frayxel.h"
+#include "shader_variants.h"
+#ifdef FX_EMBED_SHADERS
+#include "embedded_shaders.h"
+#endif
 
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -8,7 +12,8 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
-#include <filesystem>
+#include <cwchar>
+#include <utility>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -65,13 +70,16 @@ struct Level {
 };
 
 struct Transfers {
-    Texture a, b, output, staging;
-    std::vector<Texture> extra; // Lazily cached for time-stamped batch readback.
+    struct Output {
+        Texture image, staging;
+        Output(ID3D11Device* d, UINT w, UINT h)
+            : image(d, w, h, rgba, D3D11_BIND_UNORDERED_ACCESS), staging(d, w, h, rgba, 0) {}
+    };
+    Texture a, b;
+    std::vector<Output> outputs;
     Transfers(ID3D11Device* d, UINT w, UINT h)
         : a(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE),
-          b(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE),
-          output(d, w, h, rgba, D3D11_BIND_UNORDERED_ACCESS),
-          staging(d, w, h, rgba, 0) {}
+          b(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE) {}
 };
 
 struct Frames {
@@ -142,9 +150,8 @@ struct Readback {
     ID3D11Resource* resource;
     D3D11_MAPPED_SUBRESOURCE mapped{};
 
-    Readback(ID3D11DeviceContext* ctx, ID3D11Resource* staging, ID3D11Resource* source)
+    Readback(ID3D11DeviceContext* ctx, ID3D11Resource* staging)
         : context(ctx), resource(staging) {
-        context->CopyResource(staging, source);
         check(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped), "Readback");
     }
     ~Readback() { context->Unmap(resource, 0); }
@@ -181,7 +188,8 @@ struct FxContext {
     ComPtr<ID3D11DeviceContext> immediate;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
     ComPtr<ID3D11ComputeShader> composeAt;
-    std::filesystem::path shaderFile;
+    const fxshader::Bundle* bundle = nullptr;
+    std::string customSource;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Query> disjoint;
@@ -212,43 +220,53 @@ struct FxContext {
         initialize(file);
     }
 
-    void compile(const char* entry, ComPtr<ID3D11ComputeShader>& shader,
-                 const D3D_SHADER_MACRO* defines = nullptr) {
-        ComPtr<ID3DBlob> code, diagnostics;
-        HRESULT hr = D3DCompileFromFile(shaderFile.c_str(), defines, nullptr, entry, "cs_5_0",
-                                        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);
-        if (FAILED(hr) && diagnostics)
-            throw std::runtime_error(static_cast<const char*>(diagnostics->GetBufferPointer()));
-        check(hr, entry);
-        check(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(),
-                                          nullptr, &shader), entry);
+    void loadShader(fxshader::Pass pass, ComPtr<ID3D11ComputeShader>& shader) {
+        ComPtr<ID3DBlob> code;
+        fxshader::Bytes bytes{};
+        if (bundle) {
+            bytes = bundle->passes[pass];
+        } else {
+            code = fxshader::compile(customSource, pass);
+            bytes = {static_cast<const unsigned char*>(code->GetBufferPointer()), code->GetBufferSize()};
+        }
+        check(device->CreateComputeShader(bytes.data, bytes.size, nullptr, &shader),
+              fxshader::variants[pass].entry);
     }
 
     void ensureBatch(UINT multiplier) {
-        // Existing midpoint-only shaders remain usable with the original API.
-        if (multiplier > 2 && !composeAt) {
-            const D3D_SHADER_MACRO timed[] = {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}, {nullptr, nullptr}};
-            compile("composeAt", composeAt, timed);
-        }
+        // A custom midpoint-only shader need not implement composeAt.
+        if (multiplier > 2 && !composeAt) loadShader(fxshader::Timed, composeAt);
     }
 
     void initialize(const wchar_t* file) {
         if (!file) throw std::invalid_argument("Missing shader path");
-        shaderFile = std::filesystem::absolute(file);
-        compile("luminance", luminance);
-        compile("shrink", shrink);
-        compile("estimate", estimate);
-        // Keep the extra motion hypothesis out of the trained feature path
-        // and the much larger intermediate passes.
-        const D3D_SHADER_MACRO coarsePass[] = {{"FX_FLOW_COARSE", "1"}, {nullptr, nullptr}};
-        compile("estimate", coarseFlow, coarsePass);
-        const D3D_SHADER_MACRO finalPass[] = {{"FX_FINE_GRID", "1"}, {nullptr, nullptr}};
-        compile("estimate", refine, finalPass);
-        compile("compose", compose);
-        // Specialize away the network and its feature-only texture reads.
-        const D3D_SHADER_MACRO flowPass[] = {{"FX_FLOW_ONLY", "1"}, {nullptr, nullptr}};
-        compile("compose", composeFlow, flowPass);
-        compile("gather", gather);
+#ifdef FX_EMBED_SHADERS
+        if (std::wcscmp(file, FX_SHADER_STANDARD) == 0) bundle = &fxshader::standard;
+        if (std::wcscmp(file, FX_SHADER_PERFORMANCE) == 0) bundle = &fxshader::performance;
+#endif
+        if (!bundle) {
+            // Snapshot the source once, including for lazy custom batch compilation.
+            auto source = fxshader::readSource(file);
+#ifdef FX_EMBED_SHADERS
+            for (auto* candidate : {&fxshader::standard, &fxshader::performance}) {
+                if (source.size() == candidate->source.size &&
+                    !std::memcmp(source.data(), candidate->source.data, source.size())) {
+                    bundle = candidate;
+                    break;
+                }
+            }
+#endif
+            if (!bundle) customSource = std::move(source);
+        }
+        loadShader(fxshader::Luma, luminance);
+        loadShader(fxshader::Shrink, shrink);
+        loadShader(fxshader::Estimate, estimate);
+        loadShader(fxshader::Coarse, coarseFlow);
+        loadShader(fxshader::Fine, refine);
+        loadShader(fxshader::Compose, compose);
+        loadShader(fxshader::Flow, composeFlow);
+        loadShader(fxshader::Gather, gather);
+        if (bundle) loadShader(fxshader::Timed, composeAt);
         constants = buffer(device.Get(), sizeof(Settings), D3D11_BIND_CONSTANT_BUFFER);
         D3D11_SAMPLER_DESC desc{};
         desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -486,6 +504,7 @@ int fxInterpolateD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
     return submitBatch(context, a, b, nullptr, multiplier, outputs, count);
 }
 
+int fxUsesEmbeddedShaders(FxContext* context) { return context && context->bundle ? 1 : 0; }
 const wchar_t* fxAdapter(FxContext* context) { return context ? context->name.c_str() : L""; }
 const char* fxLastError() { return lastError.c_str(); }
 void fxDestroy(FxContext* context) { delete context; }
@@ -506,20 +525,24 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
         gpu.ensureBatch(multiplier);
         gpu.resize(w, h);
         auto& io = *gpu.frames->transfers;
-        while (io.extra.size() < multiplier - 2)
-            io.extra.emplace_back(gpu.device.Get(), w, h, rgba, D3D11_BIND_UNORDERED_ACCESS);
-        ID3D11UnorderedAccessView* outputs[3]{io.output.uav.Get()};
-        for (UINT i = 1; i < multiplier - 1; ++i)
-            outputs[i] = io.extra[i-1].uav.Get();
+        while (io.outputs.size() < multiplier - 1)
+            io.outputs.emplace_back(gpu.device.Get(), w, h);
+        ID3D11UnorderedAccessView* outputs[3]{};
+        for (UINT i = 0; i < multiplier - 1; ++i)
+            outputs[i] = io.outputs[i].image.uav.Get();
         gpu.prepare(w, h, a, b, timing != nullptr, weights == nullptr);
         gpu.fuse(settings, multiplier, outputs);
         if (timing) {
             gpu.ctx->End(gpu.stamps[2].Get());
             gpu.ctx->End(gpu.disjoint.Get());
         }
+        // Queue all copies before the first blocking Map so CPU and GPU transfers overlap.
         for (UINT i = 0; i < multiplier - 1; ++i) {
-            auto& source = i ? io.extra[i-1] : io.output;
-            Readback data(gpu.ctx.Get(), io.staging.resource.Get(), source.resource.Get());
+            auto& output = io.outputs[i];
+            gpu.ctx->CopyResource(output.staging.resource.Get(), output.image.resource.Get());
+        }
+        for (UINT i = 0; i < multiplier - 1; ++i) {
+            Readback data(gpu.ctx.Get(), io.outputs[i].staging.resource.Get());
             for (UINT y = 0; y < h; ++y) {
                 const auto* row = static_cast<uint8_t*>(data.mapped.pData) + size_t(y) * data.mapped.RowPitch;
                 std::memcpy(result + i * stride + size_t(y) * w * 4, row, w * 4);
@@ -573,7 +596,8 @@ int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_
         gpu.ctx->CSSetShaderResources(5, 1, &extra);
 #endif
         gpu.unbindImages();
-        Readback data(gpu.ctx.Get(), staging.Get(), output.Get());
+        gpu.ctx->CopyResource(staging.Get(), output.Get());
+        Readback data(gpu.ctx.Get(), staging.Get());
         std::memcpy(records, data.mapped.pData, count * stride);
         return 0;
     } catch (const std::exception& error) {

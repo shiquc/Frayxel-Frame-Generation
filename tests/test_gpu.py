@@ -25,6 +25,38 @@ class GpuTests(unittest.TestCase):
         cls.gpu = D3D11()
         cls.addClassCleanup(cls.gpu.close)
 
+    def test_embedded_shaders(self):
+        if not hasattr(self.gpu.lib, "fxUsesEmbeddedShaders"):
+            self.skipTest("Requires v0.6.2 shader bundle")
+        self.assertTrue(self.gpu.embedded_shaders)
+        with D3D11(performance=True) as gpu:
+            self.assertTrue(gpu.embedded_shaders)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "midpoint.hlsl"
+            with self.assertRaises(RuntimeError):
+                D3D11(shader=path)
+            src = Path(__file__).resolve().parents[1] / "frayxel" / path.name
+            path.write_bytes(src.read_bytes())
+            with D3D11(shader=path) as gpu:
+                self.assertTrue(gpu.embedded_shaders)
+            path.write_bytes(b"#error invalid custom shader")
+            with self.assertRaisesRegex(RuntimeError, "invalid custom shader"):
+                D3D11(shader=path)
+
+    def test_custom_batch_source_snapshot(self):
+        if not hasattr(self.gpu.lib, "fxUsesEmbeddedShaders"):
+            self.skipTest("Requires v0.6.2 shader snapshot")
+        a, _, b = synthetic(39)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "midpoint.hlsl"
+            src = Path(__file__).resolve().parents[1] / "frayxel" / path.name
+            path.write_bytes(src.read_bytes() + b"\n// custom source")
+            with D3D11(shader=path) as gpu:
+                self.assertFalse(gpu.embedded_shaders)
+                path.write_bytes(b"#error source changed after creation")
+                np.testing.assert_array_equal(gpu.interpolate_batch(a, b, 4),
+                                              self.gpu.interpolate_batch(a, b, 4))
+
     def test_batch(self):
         a, _, b = synthetic(39)
         a, b = (np.tile(frame, (2, 2, 1))[:-1, :-1] for frame in (a, b))
@@ -37,6 +69,8 @@ class GpuTests(unittest.TestCase):
             for n in (2, 3, 4):
                 result = gpu.interpolate_batch(a, b, n)
                 self.assertEqual(result.shape, (n-1, *a.shape))
+                self.assertEqual(result.dtype, np.uint8)
+                self.assertTrue(result.flags.c_contiguous and result.flags.owndata)
                 self.assertTrue(np.all(result[:, 141, 240:260] == 255))
                 if n != 3:
                     np.testing.assert_array_equal(result[n//2-1], reference)

@@ -34,6 +34,8 @@ struct Host {
         if (!direct) throw std::runtime_error(fxLastError());
         memory.reset(fxCreate(shader, index));
         if (!memory) throw std::runtime_error(fxLastError());
+        if (shader[0] == L':' && (!fxUsesEmbeddedShaders(direct.get()) || !fxUsesEmbeddedShaders(memory.get())))
+            throw std::runtime_error("Expected embedded shaders on both paths");
     }
 };
 

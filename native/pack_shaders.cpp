@@ -1,0 +1,46 @@
+#include "shader_variants.h"
+
+#include <iostream>
+#include <sstream>
+
+namespace {
+void emit(std::ostream& out, const std::string& id, const void* data, size_t length) {
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    out << "static constexpr unsigned char " << id << "[] = {";
+    for (size_t i = 0; i < length; ++i) {
+        if (i % 32 == 0) out << '\n';
+        out << static_cast<unsigned>(bytes[i]) << ',';
+    }
+    out << "\n};\n";
+}
+} // namespace
+
+int wmain(int argc, wchar_t** argv) try {
+    if (argc != 4) return 2;
+    std::ostringstream out;
+    out << "namespace fxshader {\n";
+    for (int i = 1; i <= 2; ++i) {
+        const std::string prefix = i == 1 ? "standard" : "performance";
+        auto source = fxshader::readSource(argv[i]);
+        emit(out, prefix + "Source", source.data(), source.size());
+        for (int j = 0; j < fxshader::Count; ++j) {
+            auto code = fxshader::compile(source, static_cast<fxshader::Pass>(j));
+            emit(out, prefix + std::to_string(j), code->GetBufferPointer(), code->GetBufferSize());
+        }
+        out << "static constexpr Bundle " << prefix << " = {{" << prefix << "Source, sizeof("
+            << prefix << "Source)}, {\n";
+        for (int j = 0; j < fxshader::Count; ++j)
+            out << "{" << prefix << j << ", sizeof(" << prefix << j << ")},\n";
+        out << "}};\n";
+    }
+    out << "}\n";
+    std::ofstream file;
+    file.exceptions(std::ios::failbit | std::ios::badbit);
+    file.open(std::filesystem::path(argv[3]), std::ios::binary);
+    file << out.str();
+    file.close();
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

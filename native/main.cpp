@@ -147,7 +147,9 @@ int process(wchar_t** args, int argc) {
     if (left.width != right.width || left.height != right.height)
         throw std::invalid_argument("Input sizes differ");
     auto shader = folder / (performance ? "midpoint-performance.hlsl" : "midpoint.hlsl");
-    std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(fxCreate(shader.c_str(), -1), fxDestroy);
+    const auto* builtin = performance ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD;
+    const auto* source = fs::exists(shader) ? shader.c_str() : builtin;
+    std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(fxCreate(source, -1), fxDestroy);
     if (!gpu) throw std::runtime_error(fxLastError());
     if (fxSetLumaMode(gpu.get(), lumaMode)) throw std::runtime_error(fxLastError());
     FxTiming time{};

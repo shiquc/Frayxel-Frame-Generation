@@ -33,6 +33,9 @@ def load_library():
     lib.fxLastError.restype = ct.c_char_p
     lib.fxDestroy.argtypes = [ptr]
     lib.fxDestroy.restype = None
+    if hasattr(lib, "fxUsesEmbeddedShaders"):
+        lib.fxUsesEmbeddedShaders.argtypes = [ptr]
+        lib.fxUsesEmbeddedShaders.restype = ct.c_int
     if hasattr(lib, "fxSetLuma8"):
         lib.fxSetLuma8.argtypes = [ptr, ct.c_int]
         lib.fxSetLuma8.restype = ct.c_int
@@ -65,19 +68,27 @@ class D3D11:
             raise RuntimeError("Rebuild frayxel_gpu for --luma-mixed")
         self.luma8 = luma8
         self.luma_mixed = luma_mixed
-        if performance:
-            shader = Path(self.lib._name).with_name("midpoint-performance.hlsl")
-            if not shader.is_file():
-                raise FileNotFoundError("Rebuild frayxel_assets for performance mode")
-        self.custom_shader = shader is not None
-        shader = (Path(shader) if self.custom_shader else Path(__file__).with_name("midpoint.hlsl")).resolve()
-        self.handle = self.lib.fxCreate(str(shader), adapter)
+        self.custom_shader = shader is not None or performance
+        embedded = hasattr(self.lib, "fxUsesEmbeddedShaders")
+        if shader is not None:
+            source = str(Path(shader).resolve())
+        else:
+            path = (Path(self.lib._name).with_name("midpoint-performance.hlsl") if performance
+                    else Path(__file__).with_name("midpoint.hlsl"))
+            if embedded and not path.exists():
+                source = ":frayxel-performance" if performance else ":frayxel-standard"
+            else:
+                if performance and not path.is_file():
+                    raise FileNotFoundError("Rebuild frayxel_assets for performance mode")
+                source = str(path.resolve())
+        self.handle = self.lib.fxCreate(source, adapter)
         if not self.handle:
             self._fail()
         if ((luma8 and self.lib.fxSetLuma8(self.handle, 1)) or
                 (luma_mixed and self.lib.fxSetLumaMode(self.handle, 2))):
             self.close()
             self._fail()
+        self.embedded_shaders = embedded and bool(self.lib.fxUsesEmbeddedShaders(self.handle))
         self.adapter = self.lib.fxAdapter(self.handle)
         self.timing = Timing(-1, -1)
 
@@ -131,7 +142,10 @@ class D3D11:
         if self.lib.fxInterpolate(self.handle, w, h, left.ctypes.data, right.ctypes.data,
                                   multiplier, result.ctypes.data, result.nbytes, ct.byref(self.timing)):
             self._fail()
-        return result[..., :3].copy()
+        # Convert all time slices in one pass, keeping a contiguous, owned RGB result.
+        rgb = np.empty((multiplier - 1, h, w, 3), dtype=np.uint8)
+        cv2.cvtColor(result.reshape(-1, w, 4), cv2.COLOR_RGBA2RGB, dst=rgb.reshape(-1, w, 3))
+        return rgb
 
     def samples(self, a, b, indices):
         left, right = self._inputs(a, b)

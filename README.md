@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.0-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+**v0.6.2-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -20,14 +20,14 @@
 |3×|1/3、2/3|`triple-1.png`、`triple-2.png`|
 |4×|1/4、1/2、3/4|`quad-1.png`、`quad-2.png`、`quad-3.png`|
 
-显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率保持原 2× 行为，默认使用融合模型。更新时一并替换 EXE、DLL 和两份 HLSL。首次运行 3× / 4× 会编译非中点着色器，请在预热结束前保留原着色器路径。
+显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率保持原 2× 行为，默认使用融合模型。升级时请同步替换 EXE 和 DLL。标准及性能模式的全部倍率都已预编译，开发包无需外置 HLSL。建议解压到新目录，避免旧版同名 HLSL 覆盖内置版本。
 
 ~~~python
 from frayxel.gpu import D3D11
 
 with D3D11(luma8=True) as gpu:
     frames = gpu.interpolate_batch(a, b, 4)  # uint8 RGB, (3, H, W, 3)
-    print(gpu.timing.flow_ms, gpu.timing.fusion_ms)
+    print(gpu.embedded_shaders, gpu.timing.flow_ms, gpu.timing.fusion_ms)
 ~~~
 
 在 D3D11 宿主中，为每个中间帧准备一张独立的 RGBA8 UNORM 输出纹理。使用下方的 `fxCreateD3D11` 建立上下文后，可按以下方式提交整批。返回成功表示已提交命令，按 A、三个输出、B 的顺序使用画面。
@@ -39,6 +39,10 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 ~~~
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+[v0.6.2 实测](BENCHMARK-v0.6.2.md)记录启动耗时、批量回读和 Python 转换开销。C/C++ 可向两个创建函数传入 `FX_SHADER_STANDARD` 或 `FX_SHADER_PERFORMANCE`，通过 `fxUsesEmbeddedShaders(fx)` 检查是否使用内置着色器。
+
+CLI 优先读取 EXE 旁的同名 HLSL。Python 标准模式优先读取包内的 `midpoint.hlsl`，性能模式优先读取 DLL 旁的 `midpoint-performance.hlsl`。文件与内置源码逐字节一致时复用预编译结果，有差异时动态编译。显式指定的路径必须存在。自定义着色器在创建时读取一次，首次 3× / 4× 按需从同一份源码编译额外入口。修改源码后请重建上下文。
 
 [连续帧验证](BENCHMARK-v0.6-validation.md)覆盖 15 个镜头、3,454 次过渡。3× 和 4× 在两张插帧之间的运动边缘误差较高，尤其要留意 2D 小物体。使用 `python -m frayxel.batch_sequence data/test runs/temporal.csv` 复测。
 
@@ -91,9 +95,9 @@ cmake --build build --config Release
 .\build\Release\frayxel.exe A.png B.png outputs\custom.png runs\gpu\model.json
 ~~~
 
-前三条命令可直接使用已有的 8 位 SDR 图片。第四条使用纯光流，跳过融合网络并保留固定白色笔画保护。最后一条使用自训模型。独立运行时将 `frayxel.exe`、`frayxel_gpu.dll`、`midpoint.hlsl` 和 `motion.json` 放在同一目录，目标电脑需要 x64 Visual C++ 运行库。程序启动时编译着色器，默认选择独立显存最多的硬件适配器。升级时重新构建并同步全部文件，旧 DLL 不会编译新版的精细搜索变体。
+前三条命令可直接使用已有的 8 位 SDR 图片。第四条使用纯光流，跳过融合网络并保留固定白色笔画保护。最后一条使用自训模型。独立运行时将 `frayxel.exe`、`frayxel_gpu.dll` 和 `motion.json` 放在同一目录，目标电脑需要 x64 Visual C++ 运行库。程序默认选择独立显存最多的硬件适配器。
 
-可选的 `--performance` 将精细层每方向的候选从 8 个减至 4 个，保留全分辨率融合。T600 上 1080p AI 总 P95 降低约 9%，赛车回归集 PSNR 下降约 0.052 dB，详见[性能与画质对照](BENCHMARK-v0.5-dev35.md)。默认仍使用完整搜索。使用性能模式时还需把构建生成的 `midpoint-performance.hlsl` 放在 DLL 旁。该选项可与纯光流或指定模型搭配。
+可选的 `--performance` 将精细层每方向的候选从 8 个减至 4 个，保留全分辨率融合。T600 上 1080p AI 总 P95 降低约 9%，赛车回归集 PSNR 下降约 0.052 dB，详见[性能与画质对照](BENCHMARK-v0.5-dev35.md)。默认仍使用完整搜索。该选项可与纯光流或指定模型搭配。
 
 ~~~powershell
 .\build\Release\frayxel.exe A.png B.png outputs\fast.png --performance
@@ -101,7 +105,7 @@ cmake --build build --config Release
 python -m frayxel interpolate A.png B.png outputs/fast.png --backend d3d11 --performance
 ~~~
 
-Python 的 `evaluate` 同样支持该开关。直接调用时用 `D3D11(performance=True)`。C++ 的 `fxCreate` 和 `fxCreateD3D11` 可直接传入 `midpoint-performance.hlsl` 路径。训练仍使用默认着色器。
+Python 的 `evaluate` 同样支持该开关。直接调用时用 `D3D11(performance=True)`。C++ 的 `fxCreate` 和 `fxCreateD3D11` 可直接传入 `FX_SHADER_PERFORMANCE`。训练仍使用默认着色器。
 
 默认亮度金字塔使用双通道半精度浮点。`--luma8` 将所有层改为双通道 8 位归一化值，`--luma-mixed` 只改最细四层，更粗的层仍存为半精度浮点。两者互斥，均保留原图、运动矢量和最终合成精度。先试八候选全 8 位，遇到暗场和重复纹理可切换到混合精度，耗时优先时再加 `--performance`。
 
@@ -121,8 +125,8 @@ C++ 调用接口见 [native/frayxel.h](native/frayxel.h)。每个工作线程创
 链接 `frayxel_gpu.lib`，包含 `frayxel.h`，运行时提供 DLL、着色器和权重。下面的 `device` 来自宿主，`weights` 指向按上文顺序展开的 121 个 float。JSON 读取示例见 [native/main.cpp](native/main.cpp) 中的 `readModel`。
 
 ~~~cpp
-// 初始化时创建一次，使用实际的着色器路径
-FxContext* fx = fxCreateD3D11(L"midpoint.hlsl", device);
+// 初始化时创建一次，使用内置标准模式
+FxContext* fx = fxCreateD3D11(FX_SHADER_STANDARD, device);
 if (!fx) throw std::runtime_error(fxLastError());
 
 // A 和 B 就绪后，在宿主的即时上下文线程上调用
@@ -136,7 +140,7 @@ fxDestroy(fx);
 
 - 三个视图属于同一设备，均为同尺寸、非 MSAA、非数组的 Texture2D，起始 mip 为 0。输入 SRV 使用 RGBA8 或 BGRA8 UNORM。输出 UAV 使用独立的 RGBA8 UNORM 纹理。后续采样时，创建输出纹理需同时指定 `D3D11_BIND_SHADER_RESOURCE`。暂不接受 sRGB 视图或 HDR 格式。
 - 设备需能创建延迟上下文。DLL 在延迟上下文记录命令，再由即时上下文执行并恢复管线状态。调用返回 0 代表已提交。可在同一即时上下文继续排队读取结果。跨设备、CPU 读取或外部消费者需要宿主另行同步。分辨率变化时内部资源会重新分配。
-- 纹理上下文仅用于 `fxMidpointD3D11`。内存输入和训练采样仍用 `fxCreate`。首次创建会编译 HLSL，建议在加载阶段完成。
+- 纹理上下文用于 `fxMidpointD3D11` 和 `fxInterpolateD3D11`。内存输入和训练采样仍用 `fxCreate`。建议在加载阶段创建上下文。
 - 运行 `ctest --test-dir build -C Release --output-on-failure` 检查默认编号 0 的显卡。也可用 `.\build\Release\frayxel_texture_test.exe .\build\Release\midpoint.hlsl 1` 指定 DXGI 编号 1。完整的资源创建和逐字节对比见 [tests/texture.cpp](tests/texture.cpp)。
 
 ## 在新电脑上安装训练与评测工具
@@ -542,7 +546,7 @@ v0.3 的 HLSL 用相邻四个块和中心块的分量中值约束粗层位移，
 
 ### v0.4 的遮挡边缘修正（历史版本）
 
-粗层用 5×5 的 25 个点确定大范围运动。长边大于 400 像素且已有粗层位移时，最细一级在相同区域交错采样 13 个点，保留中心和四角。DLL 在初始化时编译两套搜索着色器，按金字塔层选择，避免在每次匹配时判断取样方式。纯光流和 AI 模式都对符合固定白色笔画条件的像素保留原位置均值。
+粗层用 5×5 的 25 个点确定大范围运动。长边大于 400 像素且已有粗层位移时，最细一级在相同区域交错采样 13 个点，保留中心和四角。DLL 在初始化时加载两套搜索着色器，按金字塔层选择，避免在每次匹配时判断取样方式。纯光流和 AI 模式都对符合固定白色笔画条件的像素保留原位置均值。
 
 中间帧像素位于 p。若一个物体匀速运动，A 帧中的位置 q 对应 B 帧中的位置就是 2p − q。正向和反向的光流会各给出一条运动轨迹。在车辆边缘，一条可能跟着车辆走，另一条可能跟着背景走。
 
