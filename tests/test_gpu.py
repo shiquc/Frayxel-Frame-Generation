@@ -91,15 +91,18 @@ class GpuTests(unittest.TestCase):
                 self.assertEqual(mode(gpu.handle, 2), 0)
                 np.testing.assert_array_equal(gpu.interpolate(left, right, flow_only=True), mixed)
 
-    def test_flow_blend_matches_cpu(self):
+    def _flow_samples(self, a, b):
         source = GPU_MODEL.with_name("midpoint.hlsl").read_text(encoding="utf-8-sig")
-        a, _, b = synthetic(37)
         indices = np.arange(a.shape[0] * a.shape[1])
         with tempfile.TemporaryDirectory() as tmp:
             shader = Path(tmp) / "blend.hlsl"
             shader.write_text("#define FX_PROBE_BLEND 1\n" + source, encoding="utf8")
             with D3D11(shader=shader) as probe:
-                features, colors = probe.samples(a, b, indices)
+                return probe.samples(a, b, indices)
+
+    def test_flow_blend_matches_cpu(self):
+        a, _, b = synthetic(37)
+        features, colors = self._flow_samples(a, b)
         left, right, raw = colors.transpose(1, 0, 2)
         ea, eb = features[:, 0, 4:6].T
         bias = .175 * (np.clip(4 * (eb - ea), -1, 1) + (eb - ea) / (ea + eb + .04))
@@ -108,15 +111,18 @@ class GpuTests(unittest.TestCase):
         error = features[:, :, 2].max(axis=1)
         miss = np.maximum(error, separation * .25)
         self.assertTrue(np.any((miss > error) & (error < 1) & (np.minimum(ea, eb) > 0)))
-        fallback = .4 * np.minimum(1, 4 * np.minimum(ea, eb)) * np.minimum(1, miss)
+        residual = np.minimum(ea, eb)
+        limit = .1 + .4 * np.clip(.5 * miss + 2 * residual - .25, 0, 1)
+        fallback = limit * np.minimum(1, 4 * residual) * np.minimum(1, miss)
+        self.assertTrue(np.any((limit < .4) & (fallback > 0)))
+        self.assertTrue(np.any(fallback > .4))
         expected = warped + fallback[:, None] * (raw - warped)
         actual = self.gpu.interpolate(a, b, flow_only=True)
         np.testing.assert_allclose(actual.reshape(-1, 3), expected * 255, atol=1)
 
     def test_flow_blend_is_bounded_and_independent_of_model(self):
         a, _, b = synthetic(37)
-        idx = np.arange(a.shape[0] * a.shape[1])
-        features, colors = self.gpu.samples(a, b, idx)
+        _, colors = self._flow_samples(a, b)
         left, right, raw = (colors[:, i] * 255 for i in range(3))
         flow = self.gpu.interpolate(a, b, flow_only=True)
         # Each warp keeps at least 15% before the optional raw fallback.
@@ -124,8 +130,8 @@ class GpuTests(unittest.TestCase):
         mean = (left + right) * 0.5
         span = 0.35 * np.abs(left - right)
         low, high = mean - span, mean + span
-        # The input mean can contribute at most 40% when trajectories conflict.
-        limit = 0.4
+        # The input mean can contribute at most 50% when trajectories conflict.
+        limit = 0.5
         low = np.minimum(low, (1 - limit) * low + limit * raw)
         high = np.maximum(high, (1 - limit) * high + limit * raw)
         actual = flow.reshape(-1, 3).astype(np.float32)
@@ -264,6 +270,36 @@ class GpuTests(unittest.TestCase):
                                 0.5 * np.abs(mean - truth).mean())
                 np.testing.assert_allclose(self.gpu.interpolate(b, a, flow_only=pure),
                                            mid, atol=1)
+
+    def test_translated_thin_lines_and_old_positions(self):
+        # Score the true line and its two displaced copies independently.
+        # The texture travels with the line, making the translation observable.
+        y, x = np.indices((361, 641))
+        roi = (y > 30) & (y < 331) & (x > 64) & (x < 577)
+        with D3D11(luma8=True) as gpu:
+            # With 38 px of motion the 47 px pattern aliases. The previous
+            # shader reached 28% of blend MAE on the line and 70% at its old
+            # positions. Keep tighter limits for the two unambiguous cases.
+            cases = [(1, 7, 225, .15, .10), (2, 19, 20, .32, .75), (3, 32, 225, .05, .05)]
+            for width, shift, color, line_limit, ghost_limit in cases:
+                frames, strokes = [], []
+                for t in (-1, 0, 1):
+                    u, v = x - t * shift, y + t * (shift // 3)
+                    image = np.stack((110 + 50 * np.sin(u / 13),
+                                      105 + 45 * np.cos((u + v) / 17),
+                                      65 + (u // 11 + v // 17) % 4 * 30), axis=2).astype(np.uint8)
+                    line = (u + v // 9) % 47 < width
+                    image[line] = color
+                    strokes.append(line & roi)
+                    frames.append(image)
+                a, target, b = frames
+                result = gpu.interpolate(a, b, flow_only=True)
+                error = np.abs(result.astype(np.float32) - target)
+                blend = np.abs((a.astype(np.float32) + b) * .5 - target)
+                ghosts = (strokes[0] | strokes[2]) & ~strokes[1]
+                with self.subTest(width=width, shift=shift):
+                    self.assertLess(error[strokes[1]].mean(), line_limit * blend[strokes[1]].mean())
+                    self.assertLess(error[ghosts].mean(), ghost_limit * blend[ghosts].mean())
 
     def _check_crossing(self, shift, max_ratio):
         # Measure only the foreground. Large background areas can hide a

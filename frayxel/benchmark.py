@@ -47,7 +47,8 @@ def percentiles(samples):
 
 
 def benchmark(pairs, baseline_shader, baseline_model, candidate_model, adapter, output,
-              *, candidate_shader=None, baseline_luma8=False, candidate_luma8=False, candidate_luma_mixed=False):
+              *, candidate_shader=None, baseline_luma8=False, baseline_luma_mixed=False,
+              candidate_luma8=False, candidate_luma_mixed=False):
     if not pairs:
         raise ValueError("No input pairs")
     for _, a, b in pairs:
@@ -63,7 +64,7 @@ def benchmark(pairs, baseline_shader, baseline_model, candidate_model, adapter, 
     writer = csv.writer(rows)
     writer.writerow(["round", "mode", "sample", "version", "flow_ms", "fusion_ms", "total_ms"])
     passed = True
-    with D3D11(adapter, shader=baseline_shader, luma8=baseline_luma8) as old, D3D11(
+    with D3D11(adapter, shader=baseline_shader, luma8=baseline_luma8, luma_mixed=baseline_luma_mixed) as old, D3D11(
             adapter, shader=candidate_shader, luma8=candidate_luma8, luma_mixed=candidate_luma_mixed) as new:
         if old.adapter != new.adapter:
             raise RuntimeError("Adapter mismatch")
@@ -111,10 +112,10 @@ def main():
     parser.add_argument("--candidate-shader", type=Path, help="Candidate HLSL (default: bundled midpoint.hlsl)")
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidate", type=Path, default=GPU_MODEL)
-    parser.add_argument("--baseline-luma8", action="store_true", help="Use 8-bit luminance on the baseline")
-    precision = parser.add_mutually_exclusive_group()
-    precision.add_argument("--candidate-luma8", action="store_true", help="Use 8-bit luminance on the candidate")
-    precision.add_argument("--candidate-luma-mixed", action="store_true", help="Use mixed luminance on the candidate")
+    for side in ("baseline", "candidate"):
+        precision = parser.add_mutually_exclusive_group()
+        precision.add_argument(f"--{side}-luma8", action="store_true", help=f"Use 8-bit luminance on the {side}")
+        precision.add_argument(f"--{side}-luma-mixed", action="store_true", help=f"Use mixed luminance on the {side}")
     parser.add_argument("--limit", type=int, default=48)
     parser.add_argument("--adapter", type=int, default=-1)
     parser.add_argument("--csv", type=Path, required=True)
@@ -124,7 +125,8 @@ def main():
             raise ValueError("Use a .csv output path")
         ok = benchmark(load_pairs(args.root, args.limit), args.baseline_shader, args.baseline,
                        args.candidate, args.adapter, args.csv, candidate_shader=args.candidate_shader,
-                       baseline_luma8=args.baseline_luma8, candidate_luma8=args.candidate_luma8,
+                       baseline_luma8=args.baseline_luma8, baseline_luma_mixed=args.baseline_luma_mixed,
+                       candidate_luma8=args.candidate_luma8,
                        candidate_luma_mixed=args.candidate_luma_mixed)
     except (OSError, ValueError, RuntimeError, KeyError) as error:
         parser.error(str(error))
