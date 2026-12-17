@@ -2,6 +2,8 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
+[第 48 轮稀疏全局匹配](BENCHMARK-v0.5-dev48.md)在 10% 区块内尝试两种运动。96 组录像汇总比第 42 轮提高 0.051 dB，2D 连续画面提高 0.216 dB，林地下降 0.717 dB。保留[离线实验](experiments/sparse48/README.md)，建议继续使用第 42 轮 `--flow-only --luma8`。
+
 [第 47 轮双向运动网络](BENCHMARK-v0.5-dev47.md)用两帧直接预测中点采样位置和可见性。96 组录像汇总为 28.05 dB，低于第 42 轮的 29.26 dB，五类连续镜头的运动边缘时序误差都增加。保留[独立 CPU 实验](experiments/midpoint47/README.md)，暂停这版网络的 GPU 移植。推荐继续用第 42 轮 `--flow-only --luma8`。
 
 [第 46 轮低分辨率运动传播](BENCHMARK-v0.5-dev46.md)让每个 4×4 区块从邻近位置借用运动。T600 上 1080p 总 P95 为 2.131 ms，仅用中心位移的对照版为 1.708 ms。邻域版相对第 42 轮的 96 组录像汇总 PSNR 增加 0.056 dB，净多遗漏 34,485 个参考边缘像素。两版都留作独立实验，继续推荐第 42 轮 `--flow-only --luma8`。
