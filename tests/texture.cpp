@@ -109,12 +109,16 @@ int wmain(int argc, wchar_t** argv) try {
             !fxMidpointD3D11(host.memory.get(), pair.a.Get(), pair.b.Get(), nullptr, pair.output.Get()))
             throw std::runtime_error("Accepted an invalid binding");
         Pixels a(w*h*4), b(a.size()), expected(a.size());
-        for (int frame = 0; frame < 3; ++frame) {
+        // Exercise both formats and switch back without changing dimensions.
+        for (int frame = 0; frame < 6; ++frame) {
+            const int luma8 = frame >= 2 && frame < 4;
+            if (fxSetLuma8(host.direct.get(), luma8) || fxSetLuma8(host.memory.get(), luma8))
+                throw std::runtime_error(fxLastError());
             for (size_t i = 0; i < a.size(); ++i) {
                 a[i] = uint8_t(i * 13 + i / 17 + frame);
                 b[i] = uint8_t(i * 7 + i / 31 + frame * 23);
             }
-            const float* model = frame == 1 ? nullptr : weights;
+            const float* model = frame % 2 ? nullptr : weights;
             if (fxMidpoint(host.memory.get(), w, h, a.data(), b.data(), model, expected.data(), nullptr))
                 throw std::runtime_error(fxLastError());
             if (bgra)

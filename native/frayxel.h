@@ -24,6 +24,10 @@ FX_API FxContext* fxCreate(const wchar_t* shader, int adapter);
 FX_API const wchar_t* fxAdapter(FxContext* context);
 FX_API const char* fxLastError(void);
 FX_API void fxDestroy(FxContext* context);
+// Opt in to R8G8_UNORM for the two luminance channels (default R16G16_FLOAT).
+// Applies to both context types. Changing the format invalidates cached textures.
+// Returns 0 on success. Unsupported devices retain the previous setting.
+FX_API int fxSetLuma8(FxContext* context, int enabled);
 
 // GPU-only context for a caller-owned D3D11 device. Call on the thread that
 // owns the immediate context. Dispatch is asynchronous and restores its state.
