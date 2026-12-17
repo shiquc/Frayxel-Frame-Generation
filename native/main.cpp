@@ -43,7 +43,7 @@ Image readImage(IWICImagingFactory* factory, const fs::path& path) {
     return image;
 }
 
-void writePng(IWICImagingFactory* factory, const fs::path& path, Image& image) {
+void writePng(IWICImagingFactory* factory, const fs::path& path, UINT width, UINT height, const uint8_t* rgba) {
     if (path.has_parent_path()) fs::create_directories(path.parent_path());
     com_ptr<IWICStream> stream;
     check_hresult(factory->CreateStream(stream.put()));
@@ -54,14 +54,14 @@ void writePng(IWICImagingFactory* factory, const fs::path& path, Image& image) {
     com_ptr<IWICBitmapFrameEncode> frame;
     check_hresult(encoder->CreateNewFrame(frame.put(), nullptr));
     check_hresult(frame->Initialize(nullptr));
-    check_hresult(frame->SetSize(image.width, image.height));
+    check_hresult(frame->SetSize(width, height));
     WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
     check_hresult(frame->SetPixelFormat(&format));
     if (format != GUID_WICPixelFormat24bppBGR) throw std::runtime_error("Unsupported PNG encoder");
-    std::vector<uint8_t> row(image.width * 3);
-    for (UINT y = 0; y < image.height; ++y) {
-        auto source = image.rgba.data() + size_t(y) * image.width * 4;
-        for (UINT x = 0; x < image.width; ++x) {
+    std::vector<uint8_t> row(width * 3);
+    for (UINT y = 0; y < height; ++y) {
+        auto source = rgba + size_t(y) * width * 4;
+        for (UINT x = 0; x < width; ++x) {
             row[x * 3] = source[x * 4 + 2];
             row[x * 3 + 1] = source[x * 4 + 1];
             row[x * 3 + 2] = source[x * 4];
@@ -100,24 +100,44 @@ int process(wchar_t** args, int argc) {
     const fs::path a = args[1], b = args[2], output = args[3];
     if (_wcsicmp(output.extension().c_str(), L".png") != 0)
         throw std::invalid_argument("Use a .png output path");
-    if (fs::exists(output) && (fs::equivalent(output, a) || fs::equivalent(output, b)))
-        throw std::invalid_argument("Output must differ from the two inputs");
     std::wstring exe(32768, L'\0');
     DWORD length = GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size()));
     if (!length || length >= exe.size()) throw std::runtime_error("Cannot locate executable");
     exe.resize(length);
     auto folder = fs::path(exe).parent_path();
     bool performance = false, flowOnly = false;
+    UINT multiplier = 0;
     int lumaMode = FX_LUMA_FLOAT16;
     fs::path modelPath;
     for (int i = 4; i < argc; ++i) {
         const std::wstring arg(args[i]);
-        if (arg == L"--performance" && !performance) performance = true;
+        if (arg == L"--multiplier" && !multiplier && i + 1 < argc) {
+            const std::wstring number(args[++i]);
+            if (number != L"2" && number != L"3" && number != L"4")
+                throw std::invalid_argument("Use --multiplier 2, 3 or 4");
+            multiplier = number[0] - L'0';
+        }
+        else if (arg == L"--performance" && !performance) performance = true;
         else if (arg == L"--luma8" && lumaMode == FX_LUMA_FLOAT16) lumaMode = FX_LUMA_UNORM8;
         else if (arg == L"--luma-mixed" && lumaMode == FX_LUMA_FLOAT16) lumaMode = FX_LUMA_MIXED;
         else if (arg == L"--flow-only" && !flowOnly && modelPath.empty()) flowOnly = true;
         else if (arg.rfind(L"--", 0) != 0 && !flowOnly && modelPath.empty()) modelPath = arg;
         else throw std::invalid_argument("Invalid or duplicate interpolation option");
+    }
+    if (multiplier) {
+        if (!modelPath.empty()) throw std::invalid_argument("--multiplier requires pure flow");
+        flowOnly = true;
+    } else {
+        multiplier = 2;
+    }
+    std::vector<fs::path> paths;
+    for (UINT i = 1; i < multiplier; ++i) {
+        auto path = output;
+        if (multiplier > 2)
+            path = output.parent_path() / (output.stem().wstring() + L"-" + std::to_wstring(i) + L".png");
+        if (fs::exists(path) && (fs::is_directory(path) || fs::equivalent(path, a) || fs::equivalent(path, b)))
+            throw std::invalid_argument("Expected output files distinct from both inputs");
+        paths.push_back(path);
     }
     std::array<float, 121> model{};
     if (!flowOnly) model = readModel(modelPath.empty() ? folder / "motion.json" : modelPath);
@@ -130,22 +150,27 @@ int process(wchar_t** args, int argc) {
     std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(fxCreate(shader.c_str(), -1), fxDestroy);
     if (!gpu) throw std::runtime_error(fxLastError());
     if (fxSetLumaMode(gpu.get(), lumaMode)) throw std::runtime_error(fxLastError());
-    Image result{left.width, left.height, std::vector<uint8_t>(left.rgba.size())};
     FxTiming time{};
-    if (fxMidpoint(gpu.get(), result.width, result.height, left.rgba.data(), right.rgba.data(),
-                   flowOnly ? nullptr : model.data(), result.rgba.data(), &time))
-        throw std::runtime_error(fxLastError());
-    auto temporary = output;
-    temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
-    try {
-        writePng(factory.get(), temporary, result);
-        fs::rename(temporary, output);
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove(temporary, ignored);
-        throw;
+    std::vector<uint8_t> batch(left.rgba.size() * paths.size());
+    const int status = flowOnly
+        ? fxInterpolate(gpu.get(), left.width, left.height, left.rgba.data(), right.rgba.data(),
+                        multiplier, batch.data(), batch.size(), &time)
+        : fxMidpoint(gpu.get(), left.width, left.height, left.rgba.data(), right.rgba.data(),
+                     model.data(), batch.data(), &time);
+    if (status) throw std::runtime_error(fxLastError());
+    for (size_t i = 0; i < paths.size(); ++i) {
+        auto temporary = paths[i];
+        temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+        try {
+            writePng(factory.get(), temporary, left.width, left.height, batch.data() + i * left.rgba.size());
+            fs::rename(temporary, paths[i]);
+        } catch (...) {
+            std::error_code ignored;
+            fs::remove(temporary, ignored);
+            throw;
+        }
     }
-    std::wcout << fxAdapter(gpu.get()) << L"  " << result.width << L"x" << result.height;
+    std::wcout << fxAdapter(gpu.get()) << L"  " << left.width << L"x" << left.height << L"  " << multiplier << L"x";
     if (time.flow_ms >= 0)
         std::wcout << L"  flow " << time.flow_ms << L" ms, fusion " << time.fusion_ms << L" ms";
     std::wcout << L'\n';
@@ -154,9 +179,10 @@ int process(wchar_t** args, int argc) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 4 || argc > 7) {
+    if (argc < 4 || argc > 9) {
         std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only] "
-                      L"[--performance] [--luma8 | --luma-mixed]\n";
+                      L"[--performance] [--luma8 | --luma-mixed] [--multiplier 2|3|4]\n"
+                      L"Explicit multiplier selects pure flow. 3x/4x write name-1.png, name-2.png, ...\n";
         return 2;
     }
     try {

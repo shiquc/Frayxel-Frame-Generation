@@ -406,20 +406,29 @@ struct Candidate {
     float2 opposite;
 };
 
+// Only the pure-flow off-center variant uses the padding after weight 120.
+// x = distance from A, y = distance from B, both in units of the frame gap.
+#ifdef FX_TIMED
+#define PHASE weights[30].yz
+#else
+#define PHASE float2(0.5, 0.5)
+#endif
+
 Candidate warp(float2 p, bool reverse) {
+    float distanceToSource = reverse ? PHASE.y : PHASE.x;
     // The opposite field points towards this source. Start there so an
     // edge moving across p need not start on the same layer in both frames.
-    // Refine twice in the source field to satisfy q + flow(q)/2 = p.
-    float2 start = p + 0.5 * motion(p, !reverse);
+    // Refine twice in the source field to satisfy q + distanceToSource * flow(q) = p.
+    float2 start = p + distanceToSource * motion(p, !reverse);
     float2 initial = motion(start, reverse);
-    float2 next = p - 0.5 * initial;
-    float2 q = p - 0.5 * motion(next, reverse);
+    float2 next = p - distanceToSource * initial;
+    float2 q = p - distanceToSource * motion(next, reverse);
     float2 v = motion(q, reverse);
     // Refinement can jump from a fast silhouette to the slower background.
     // Keep the longer trajectory only if it starts inside the source and
-    // its squared midpoint error is within one pixel squared of the final fit.
+    // its squared trajectory error is within one pixel squared of the final fit.
     float2 firstError = start - next;
-    float2 lastError = q + 0.5 * v - p;
+    float2 lastError = q + distanceToSource * v - p;
     if (!outside(start) && length(start - p) > length(q - p) + 1 &&
         dot(firstError, firstError) <= dot(lastError, lastError) + 1) {
         q = start;
@@ -435,11 +444,17 @@ Candidate warp(float2 p, bool reverse) {
     float2 f = frac(q);
     samplePos += 0.6 * saturate(0.25 * length(q - p)) * f * (1 - f) * (2 * f - 1);
 #endif
+#ifdef FX_TIMED
+    // Solve p = (1-t)*A + t*B for the opposite endpoint.
+    float other = reverse ? PHASE.x : PHASE.y;
+    c.opposite = p + (p - samplePos) * (other / distanceToSource);
+#else
     c.opposite = 2 * p - samplePos;
+#endif
     c.rgb = colorAt(samplePos, reverse);
     c.f0 = float4(difference(c.rgb, colorAt(end, !reverse)),
                   min(length(v + back) / (1 + 0.1 * length(v)), 4),
-                  min(length(q + v * 0.5 - p), 4), min(length(v) / 16, 4));
+                  min(length(q + v * distanceToSource - p), 4), min(length(v) / 16, 4));
     c.f1 = float4(outside(end), 0, 0, outside(q));
     return c;
 }
@@ -496,7 +511,11 @@ float2 candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     float2 residual = repairPair(a, b);
     float3 left = imageA[p].rgb;
     float3 right = imageB[p].rgb;
+#ifdef FX_TIMED
+    raw = left * PHASE.y + right * PHASE.x;
+#else
     raw = (left + right) * 0.5;
+#endif
     a.f1.yz = float2(difference(a.rgb, b.rgb), difference(left, right));
     b.f1.yz = a.f1.yz;
     [branch] if (nearWhite(left, right)) {
@@ -536,22 +555,38 @@ float2 scores(Candidate a, Candidate b) {
     return float2(a.f1.w > 0 ? -1e9 : result.x, b.f1.w > 0 ? -1e9 : result.y);
 }
 
+#ifdef FX_TIMED
+// Distinct entry point prevents silently using a midpoint-only shader.
+#define compose composeAt
+#endif
 [numthreads(8,8,1)]
 void compose(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;
     Candidate a, b;
     float3 raw;
     float2 residual = candidates(id, a, b, raw);
+#ifdef FX_TIMED
+    float3 rgb = a.rgb * PHASE.y + b.rgb * PHASE.x;
+#else
     float3 rgb = (a.rgb + b.rgb) * 0.5;
+#endif
 #ifdef FX_FLOW_ONLY
     // Blend absolute and relative residual contrast. The floor limits the
     // influence of quantization noise when both colors are a close match.
     float diff = residual.y - residual.x;
     float bias = 0.175 * (clamp(4 * diff, -1, 1) + diff / (residual.x + residual.y + 0.04));
+#ifdef FX_TIMED
+    // Bound the correction so neither source gets a negative coefficient.
+    bias *= 2 * min(PHASE.x, PHASE.y);
+#endif
     rgb += bias * (a.rgb - b.rgb);
     // Compatible endpoint predictions lie on opposite sides of the midpoint.
     // Reduce trust when the two paths disagree or either misses the midpoint.
+#ifdef FX_TIMED
+    float2 separation = 2 * (PHASE.x * (a.opposite - id) + PHASE.y * (b.opposite - id));
+#else
     float2 separation = (a.opposite - id) + (b.opposite - id);
+#endif
     float miss = max(max(a.f0.z, b.f0.z), 0.25 * length(separation));
     // Avoid washing out thin strokes for small fitting errors. Large misses
     // with poor color agreement can still use up to half the input mean.

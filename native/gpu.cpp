@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -65,6 +66,7 @@ struct Level {
 
 struct Transfers {
     Texture a, b, output, staging;
+    std::vector<Texture> extra; // Lazily cached for time-stamped batch readback.
     Transfers(ID3D11Device* d, UINT w, UINT h)
         : a(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE),
           b(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE),
@@ -178,6 +180,8 @@ struct FxContext {
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11DeviceContext> immediate;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
+    ComPtr<ID3D11ComputeShader> composeAt;
+    std::filesystem::path shaderFile;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Query> disjoint;
@@ -208,19 +212,29 @@ struct FxContext {
         initialize(file);
     }
 
+    void compile(const char* entry, ComPtr<ID3D11ComputeShader>& shader,
+                 const D3D_SHADER_MACRO* defines = nullptr) {
+        ComPtr<ID3DBlob> code, diagnostics;
+        HRESULT hr = D3DCompileFromFile(shaderFile.c_str(), defines, nullptr, entry, "cs_5_0",
+                                        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);
+        if (FAILED(hr) && diagnostics)
+            throw std::runtime_error(static_cast<const char*>(diagnostics->GetBufferPointer()));
+        check(hr, entry);
+        check(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(),
+                                          nullptr, &shader), entry);
+    }
+
+    void ensureBatch(UINT multiplier) {
+        // Existing midpoint-only shaders remain usable with the original API.
+        if (multiplier > 2 && !composeAt) {
+            const D3D_SHADER_MACRO timed[] = {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}, {nullptr, nullptr}};
+            compile("composeAt", composeAt, timed);
+        }
+    }
+
     void initialize(const wchar_t* file) {
         if (!file) throw std::invalid_argument("Missing shader path");
-        auto compile = [&](const char* entry, ComPtr<ID3D11ComputeShader>& shader,
-                           const D3D_SHADER_MACRO* defines = nullptr) {
-            ComPtr<ID3DBlob> code, diagnostics;
-            HRESULT hr = D3DCompileFromFile(file, defines, nullptr, entry, "cs_5_0",
-                                             D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);
-            if (FAILED(hr) && diagnostics)
-                throw std::runtime_error(static_cast<const char*>(diagnostics->GetBufferPointer()));
-            check(hr, entry);
-            check(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(),
-                                               nullptr, &shader), entry);
-        };
+        shaderFile = std::filesystem::absolute(file);
         compile("luminance", luminance);
         compile("shrink", shrink);
         compile("estimate", estimate);
@@ -323,10 +337,18 @@ struct FxContext {
         }
     }
 
-    void fuse(const Settings& settings, ID3D11UnorderedAccessView* output) {
-        run(settings.passValue ? composeFlow.Get() : compose.Get(), settings,
-            (settings.width+7)/8, (settings.height+7)/8, nullptr,
-            frames->levels.front().flow.srv.Get(), 2, output);
+    void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs) {
+        for (UINT i = 1; i < multiplier; ++i) {
+            auto* shader = settings.passValue ? composeFlow.Get() : compose.Get();
+            if (2 * i != multiplier) {
+                shader = composeAt.Get();
+                settings.weights[121] = float(i) / multiplier;
+                settings.weights[122] = float(multiplier - i) / multiplier;
+            }
+            run(shader, settings,
+                (settings.width+7)/8, (settings.height+7)/8, nullptr,
+                frames->levels.front().flow.srv.Get(), 2, outputs[i-1]);
+        }
         unbindImages();
     }
 
@@ -396,19 +418,33 @@ int fxSetLumaMode(FxContext* context, int mode) {
     }
 }
 
-int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
-                    const float* weights, ID3D11UnorderedAccessView* output) {
+static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
+                       const float* weights, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
+                       UINT count) {
     try {
-        if (!context || !context->immediate || !a || !b || !output)
-            throw std::invalid_argument("Expected fxCreateD3D11 and three valid views");
+        if (!context || !context->immediate || !a || !b || !outputs)
+            throw std::invalid_argument("Expected fxCreateD3D11 and valid views");
+        if (multiplier < 2 || multiplier > 4 || count != multiplier - 1)
+            throw std::invalid_argument("Expected 2x to 4x and exactly multiplier-1 outputs");
         auto& gpu = *context;
-        D3D11_UNORDERED_ACCESS_VIEW_DESC dst{};
-        output->GetDesc(&dst);
-        if (dst.ViewDimension != D3D11_UAV_DIMENSION_TEXTURE2D || dst.Texture2D.MipSlice || dst.Format != rgba)
-            throw std::invalid_argument("Output must be an RGBA8 UNORM mip-0 Texture2D UAV");
-        auto target = textureOf(output, gpu.device.Get());
+        std::array<ComPtr<ID3D11Texture2D>, 3> targets;
         D3D11_TEXTURE2D_DESC size{};
-        target->GetDesc(&size);
+        for (UINT i = 0; i < count; ++i) {
+            if (!outputs[i]) throw std::invalid_argument("Missing output UAV");
+            D3D11_UNORDERED_ACCESS_VIEW_DESC dst{};
+            outputs[i]->GetDesc(&dst);
+            if (dst.ViewDimension != D3D11_UAV_DIMENSION_TEXTURE2D || dst.Texture2D.MipSlice || dst.Format != rgba)
+                throw std::invalid_argument("Output must be an RGBA8 UNORM mip-0 Texture2D UAV");
+            targets[i] = textureOf(outputs[i], gpu.device.Get());
+            D3D11_TEXTURE2D_DESC desc{};
+            targets[i]->GetDesc(&desc);
+            if (i && (desc.Width != size.Width || desc.Height != size.Height))
+                throw std::invalid_argument("Output sizes differ");
+            size = desc;
+            for (UINT j = 0; j < i; ++j)
+                if (targets[i].Get() == targets[j].Get())
+                    throw std::invalid_argument("Output textures must be distinct");
+        }
         for (auto* view : {a, b}) {
             D3D11_SHADER_RESOURCE_VIEW_DESC src{};
             view->GetDesc(&src);
@@ -418,13 +454,17 @@ int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Shade
             auto texture = textureOf(view, gpu.device.Get());
             D3D11_TEXTURE2D_DESC source{};
             texture->GetDesc(&source);
-            if (texture.Get() == target.Get() || source.Width != size.Width || source.Height != size.Height)
+            for (UINT i = 0; i < count; ++i)
+                if (texture.Get() == targets[i].Get())
+                    throw std::invalid_argument("Output aliases input");
+            if (source.Width != size.Width || source.Height != size.Height)
                 throw std::invalid_argument("Output must be separate and match both input dimensions");
         }
         const auto settings = fusionSettings(size.Width, size.Height, weights);
+        gpu.ensureBatch(multiplier);
         gpu.resize(size.Width, size.Height);
         gpu.estimateFlow(a, b, weights == nullptr);
-        gpu.fuse(settings, output);
+        gpu.fuse(settings, multiplier, outputs);
         ComPtr<ID3D11CommandList> commands;
         check(gpu.ctx->FinishCommandList(FALSE, &commands), "Record midpoint commands");
         gpu.immediate->ExecuteCommandList(commands.Get(), TRUE);
@@ -436,27 +476,54 @@ int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Shade
     }
 }
 
+int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
+                    const float* weights, ID3D11UnorderedAccessView* output) {
+    return submitBatch(context, a, b, weights, 2, &output, 1);
+}
+
+int fxInterpolateD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
+                       UINT multiplier, ID3D11UnorderedAccessView* const* outputs, UINT count) {
+    return submitBatch(context, a, b, nullptr, multiplier, outputs, count);
+}
+
 const wchar_t* fxAdapter(FxContext* context) { return context ? context->name.c_str() : L""; }
 const char* fxLastError() { return lastError.c_str(); }
 void fxDestroy(FxContext* context) { delete context; }
 
-int fxMidpoint(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
-               const float* weights, uint8_t* result, FxTiming* timing) {
+static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
+                            const float* weights, UINT multiplier, uint8_t* result, size_t capacity,
+                            FxTiming* timing) {
     try {
-        if (!context || !result) throw std::invalid_argument("Missing context or output");
-        const auto settings = fusionSettings(w, h, weights);
+        if (!context || context->immediate || !a || !b || !result)
+            throw std::invalid_argument("Expected fxCreate and valid image buffers");
+        if (multiplier < 2 || multiplier > 4 || std::min(w,h) < 32 || std::max(w,h) > 16384)
+            throw std::invalid_argument("Expected 2x to 4x and dimensions from 32 to 16384");
+        const size_t stride = size_t(w) * h * 4;
+        if (capacity < stride * (multiplier - 1))
+            throw std::invalid_argument("Output buffer is too small for this multiplier");
         auto& gpu = *context;
-        gpu.prepare(w, h, a, b, timing != nullptr, weights == nullptr);
+        const auto settings = fusionSettings(w, h, weights);
+        gpu.ensureBatch(multiplier);
+        gpu.resize(w, h);
         auto& io = *gpu.frames->transfers;
-        gpu.fuse(settings, io.output.uav.Get());
+        while (io.extra.size() < multiplier - 2)
+            io.extra.emplace_back(gpu.device.Get(), w, h, rgba, D3D11_BIND_UNORDERED_ACCESS);
+        ID3D11UnorderedAccessView* outputs[3]{io.output.uav.Get()};
+        for (UINT i = 1; i < multiplier - 1; ++i)
+            outputs[i] = io.extra[i-1].uav.Get();
+        gpu.prepare(w, h, a, b, timing != nullptr, weights == nullptr);
+        gpu.fuse(settings, multiplier, outputs);
         if (timing) {
             gpu.ctx->End(gpu.stamps[2].Get());
             gpu.ctx->End(gpu.disjoint.Get());
         }
-        Readback data(gpu.ctx.Get(), io.staging.resource.Get(), io.output.resource.Get());
-        for (UINT y = 0; y < h; ++y) {
-            const auto* row = static_cast<uint8_t*>(data.mapped.pData) + size_t(y) * data.mapped.RowPitch;
-            std::memcpy(result + size_t(y) * w * 4, row, w * 4);
+        for (UINT i = 0; i < multiplier - 1; ++i) {
+            auto& source = i ? io.extra[i-1] : io.output;
+            Readback data(gpu.ctx.Get(), io.staging.resource.Get(), source.resource.Get());
+            for (UINT y = 0; y < h; ++y) {
+                const auto* row = static_cast<uint8_t*>(data.mapped.pData) + size_t(y) * data.mapped.RowPitch;
+                std::memcpy(result + i * stride + size_t(y) * w * 4, row, w * 4);
+            }
         }
         if (timing) gpu.readTiming(*timing);
         return 0;
@@ -464,6 +531,16 @@ int fxMidpoint(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8
         lastError = error.what();
         return -1;
     }
+}
+
+int fxMidpoint(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
+               const float* weights, uint8_t* result, FxTiming* timing) {
+    return interpolateBatch(context, w, h, a, b, weights, 2, result, size_t(w) * h * 4, timing);
+}
+
+int fxInterpolate(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
+                  UINT multiplier, uint8_t* results, size_t capacity, FxTiming* timing) {
+    return interpolateBatch(context, w, h, a, b, nullptr, multiplier, results, capacity, timing);
 }
 
 int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,

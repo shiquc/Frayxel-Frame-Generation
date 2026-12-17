@@ -52,6 +52,19 @@ FX_API int fxMidpoint(FxContext* context, unsigned width, unsigned height,
                       const uint8_t* a, const uint8_t* b, const float* weights,
                       uint8_t* result, FxTiming* timing);
 
+// Pure flow, multiplier 2..4. Estimate once and emit multiplier-1 frames
+// at t = 1/multiplier, ..., (multiplier-1)/multiplier, in that order.
+// results: tightly packed consecutive RGBA8 frames. Timing covers the batch.
+FX_API int fxInterpolate(FxContext* context, unsigned width, unsigned height,
+                         const uint8_t* a, const uint8_t* b, unsigned multiplier,
+                         uint8_t* results, size_t capacityBytes, FxTiming* timing);
+// Supply multiplier-1 distinct UAVs following the fxMidpointD3D11 contract.
+// No readback. All views are validated before submission.
+FX_API int fxInterpolateD3D11(FxContext* context, struct ID3D11ShaderResourceView* a,
+                              struct ID3D11ShaderResourceView* b, unsigned multiplier,
+                              struct ID3D11UnorderedAccessView* const* outputs,
+                              unsigned outputCount);
+
 // Each index is y*width+x. Each record contains 8+8 features, 3+3+3 RGB values.
 // This path runs the exact motion and candidate shaders used at inference.
 FX_API int fxSamples(FxContext* context, unsigned width, unsigned height,
