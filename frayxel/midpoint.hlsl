@@ -5,6 +5,11 @@ cbuffer Settings : register(b0) {
     uint passValue; // compose: 1 for flow-only, gather: number of samples
     float4 weights[31];  // 8 x 12, 12 hidden biases, 12 output weights, scalar bias
 };
+#ifdef FX_FLOW_COARSE
+// This variant is dispatched only for the first grid. Let the compiler
+// remove the intermediate searches and all reads of the previous grid.
+#define coarsest 1
+#endif
 Texture2D<float4> imageA : register(t0);
 Texture2D<float4> imageB : register(t1);
 Texture2D<float2> luma : register(t2);
@@ -81,6 +86,23 @@ float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
     if (sparse) cost *= 25.0 / 13.0;
 #endif
     return cost;
+}
+
+// Keep the anchor fixed so the neighbourhood does not depend on loop order.
+void refineHalf(float2 p, bool reverse, float spacing, float strength,
+                inout float2 best, inout float cost) {
+    float2 anchor = best;
+    [loop] for (int x = -1; x <= 1; ++x) {
+        [loop] for (int y = -1; y <= 1; ++y) {
+            if (x == 0 && y == 0) continue;
+            float2 d = anchor + 0.5 * float2(x, y);
+            float trial = patchCost(p, d, reverse, spacing) + strength * length(d);
+            if (trial < cost) {
+                cost = trial;
+                best = d;
+            }
+        }
+    }
 }
 
 #ifdef FX_PROBE_REUSE
@@ -171,10 +193,23 @@ float2 search(float2 p, float2 prior, bool reverse) {
     }
 #else
     int radius = coarsest ? 4 : (max(size.x, size.y) > 400 ? 1 : 2);
+#if defined(FX_FLOW_COARSE) || defined(FX_PROBE_BLEND)
+    // The central 5x5 is already part of the 9x9 search. Keep its winner
+    // in case a distant repeat looks better at integer coordinates.
+    float2 inner = 0;
+    float innerCost = cost;
+    float staticCost = cost;
+#endif
     [loop] for (int y = -radius; y <= radius; ++y) {
         [loop] for (int x = -radius; x <= radius; ++x) {
             float2 d = base + float2(x,y);
             float trial = patchCost(p, d, reverse, spacing) + strength * length(d - prior);
+#if defined(FX_FLOW_COARSE) || defined(FX_PROBE_BLEND)
+            if (max(abs(x), abs(y)) <= 2 && trial < innerCost) {
+                inner = d;
+                innerCost = trial;
+            }
+#endif
             TRACK_RUNNER;
             if (trial < cost) {
                 cost = trial;
@@ -182,22 +217,20 @@ float2 search(float2 p, float2 prior, bool reverse) {
             }
         }
     }
-    // Refine a poor integer match before the next level doubles its error.
-    // Keep the anchor fixed so the neighbourhood does not depend on loop order.
-    if (coarsest && cost > 1) {
-        float2 anchor = best;
-        [loop] for (int x = -1; x <= 1; ++x) {
-            [loop] for (int y = -1; y <= 1; ++y) {
-                if (x == 0 && y == 0) continue;
-                float2 d = anchor + 0.5 * float2(x, y);
-                float trial = patchCost(p, d, reverse, spacing) + strength * length(d);
-                if (trial < cost) {
-                    cost = trial;
-                    best = d;
-                }
-            }
+#if defined(FX_FLOW_COARSE) || defined(FX_PROBE_BLEND)
+    // Recheck moving alternatives at least one grid cell away. Only
+    // favour shorter motion if the refined patch also matches closely.
+    // Small raw changes (especially in shadows) do not support a switch.
+    if (coarsest && staticCost >= 1 && any(inner != 0) && length(best - inner) >= 4) {
+        refineHalf(p, reverse, spacing, strength, inner, innerCost);
+        if (innerCost < 0.5 && innerCost < cost + 0.08 * (length(best) - length(inner))) {
+            best = inner;
+            cost = innerCost;
         }
     }
+#endif
+    // Refine a poor integer match before the next level doubles its error.
+    if (coarsest && cost > 1) refineHalf(p, reverse, spacing, strength, best, cost);
 
     // A slow prior can belong to the background. On one coarse level,
     // try 16 distant offsets around zero if local matching still fails.
