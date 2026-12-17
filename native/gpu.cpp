@@ -175,7 +175,7 @@ struct FxContext {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11DeviceContext> immediate;
-    ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, refine, compose, gather;
+    ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, refine, compose, composeFlow, gather;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Query> disjoint;
@@ -224,6 +224,9 @@ struct FxContext {
         const D3D_SHADER_MACRO finalPass[] = {{"FX_FINE_GRID", "1"}, {nullptr, nullptr}};
         compile("estimate", refine, finalPass);
         compile("compose", compose);
+        // Specialize away the network and its feature-only texture reads.
+        const D3D_SHADER_MACRO flowPass[] = {{"FX_FLOW_ONLY", "1"}, {nullptr, nullptr}};
+        compile("compose", composeFlow, flowPass);
         compile("gather", gather);
         constants = buffer(device.Get(), sizeof(Settings), D3D11_BIND_CONSTANT_BUFFER);
         D3D11_SAMPLER_DESC desc{};
@@ -312,7 +315,8 @@ struct FxContext {
     }
 
     void fuse(const Settings& settings, ID3D11UnorderedAccessView* output) {
-        run(compose.Get(), settings, (settings.width+7)/8, (settings.height+7)/8, nullptr,
+        run(settings.passValue ? composeFlow.Get() : compose.Get(), settings,
+            (settings.width+7)/8, (settings.height+7)/8, nullptr,
             frames->levels.front().flow.srv.Get(), 2, output);
         unbindImages();
     }

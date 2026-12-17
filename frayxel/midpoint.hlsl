@@ -414,7 +414,7 @@ float repairWeight(float error, float otherError, float disagreement) {
     return saturate(16 * margin) * saturate(1 - 3 * error);
 }
 
-void repairPair(inout Candidate a, inout Candidate b) {
+float2 repairPair(inout Candidate a, inout Candidate b) {
     float3 fromA = colorAt(a.opposite, true);
     float3 fromB = colorAt(b.opposite, false);
     float mismatch = difference(a.rgb, b.rgb);
@@ -423,6 +423,9 @@ void repairPair(inout Candidate a, inout Candidate b) {
     float errB = (b.f1.w > 0 || outside(b.opposite)) ? 1 : difference(b.rgb, fromB);
     a.rgb = lerp(a.rgb, fromB, repairWeight(errB, errA, mismatch));
     b.rgb = lerp(b.rgb, fromA, repairWeight(errA, errB, mismatch));
+    // Reuse both opposite samples after repair. At the frame edge these
+    // measure agreement with the clamped colors, not geometric visibility.
+    return float2(difference(a.rgb, fromA), difference(b.rgb, fromB));
 }
 
 // Only protect fixed near-white strokes. Matching a single pixel would also
@@ -438,10 +441,10 @@ bool stableWhite(int2 p) {
     return all(min(imageA[p].rgb, imageB[p].rgb) >= 0.95);
 }
 
-void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
+float2 candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     a = warp(p, false);
     b = warp(p, true);
-    repairPair(a, b);
+    float2 residual = repairPair(a, b);
     float3 left = imageA[p].rgb;
     float3 right = imageB[p].rgb;
     raw = (left + right) * 0.5;
@@ -453,11 +456,12 @@ void candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
             stableWhite(q + int2(0,1)) || stableWhite(q - int2(0,1))) {
             // Mask both warped candidates in training and inference.
             a.f1.w = b.f1.w = 1;
-            // Flow-only averages colors directly and never evaluates score().
+            // Both candidates and the fallback now have the same color.
             a.rgb = b.rgb = raw;
             a.f1.y = b.f1.y = 0;
         }
     }
+    return residual;
 }
 
 float hiddenScore(float4 h, int k) {
@@ -488,8 +492,17 @@ void compose(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;
     Candidate a, b;
     float3 raw;
-    candidates(id, a, b, raw);
+    float2 residual = candidates(id, a, b, raw);
     float3 rgb = (a.rgb + b.rgb) * 0.5;
+#ifdef FX_FLOW_ONLY
+    // Favor the better supported warp, keeping at least 15% of each side.
+    float bias = 0.35 * clamp(4 * (residual.y - residual.x), -1, 1);
+    rgb += bias * (a.rgb - b.rgb);
+    // Fade toward the input mean only when neither direction gives a good
+    // color match or a good midpoint fit. A one-pixel miss saturates the latter.
+    float fallback = 0.30 * saturate(3 * min(residual.x, residual.y)) * saturate(min(a.f0.z, b.f0.z));
+    rgb = lerp(rgb, raw, fallback);
+#else
     // When both warps equal the raw midpoint, every blend gives that colour.
     [branch] if (passValue == 0 && (a.f1.y != 0 || any(a.rgb != raw))) {
         float3 s = float3(scores(a, b), 0);
@@ -497,6 +510,7 @@ void compose(uint2 id : SV_DispatchThreadID) {
         alpha /= alpha.x + alpha.y + alpha.z;
         rgb = a.rgb * alpha.x + b.rgb * alpha.y + raw * alpha.z;
     }
+#endif
     outputImage[id] = float4(rgb, 1);
 }
 
