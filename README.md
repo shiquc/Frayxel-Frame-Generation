@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.3-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+**v0.6.4-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -39,6 +39,8 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 ~~~
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+[v0.6.4 RGB 回读实测](BENCHMARK-v0.6.4.md)覆盖内存接口和精度切换。只需要 RGB 时可调用 `fxInterpolateRGB`，输入仍为两张 RGBA8，输出缓冲区为连续的 `(倍率 - 1) × 宽 × 高 × 3` 字节。内置着色器在 GPU 上打包，自定义 HLSL 由 CPU 去掉透明通道。Python 纯光流单帧和批量接口使用内置着色器时自动选择新路径。原有 RGBA 与纹理接口保持兼容。
 
 [v0.6.3 GPU 实测](BENCHMARK-v0.6.3.md)覆盖双向搜索和对称时刻合成。内置 3× 在一次合成调度中输出两帧，4× 另用原有中点路径。T600 上 1080p 整批 GPU 中位耗时分别降低 9.38% 和 7.49%。自定义 HLSL 沿用原有调度方式。
 
@@ -118,7 +120,7 @@ Python 的 `evaluate` 同样支持该开关。直接调用时用 `D3D11(performa
 python -m frayxel interpolate A.png B.png outputs/flow8.png --backend d3d11 --flow-only --luma8
 ~~~
 
-两种选项支持纯光流和模型融合，Python 的 `evaluate` 也可使用。Python 接口为 `D3D11(luma8=True)` 或 `D3D11(luma_mixed=True)`。更新 DLL 后，内存和纹理上下文均可调用 `fxSetLumaMode(context, FX_LUMA_MIXED)`，另外两档为 `FX_LUMA_FLOAT16` 和 `FX_LUMA_UNORM8`。原 `fxSetLuma8` 接口仍可用。切换精度会清空纹理缓存，建议在预热前设置。设备需支持 `R8G8_UNORM` 采样与 UAV 写入。设置失败时返回非零值并保留原配置。训练沿用原精度。
+两种选项支持纯光流和模型融合，Python 的 `evaluate` 也可使用。Python 接口为 `D3D11(luma8=True)` 或 `D3D11(luma_mixed=True)`。更新 DLL 后，内存和纹理上下文均可调用 `fxSetLumaMode(context, FX_LUMA_MIXED)`，另外两档为 `FX_LUMA_FLOAT16` 和 `FX_LUMA_UNORM8`。原 `fxSetLuma8` 接口仍可用。切换精度后，同尺寸下次调用只替换格式有变化的亮度层，保留运动纹理和输入输出缓存。设备需支持 `R8G8_UNORM` 采样与 UAV 写入。设置失败时返回非零值并保留原配置。训练沿用原精度。
 
 C++ 调用接口见 [native/frayxel.h](native/frayxel.h)。每个工作线程创建一个上下文，顺序复用，结束时调用 `fxDestroy`。传入紧密排列的 RGBA8 内存和 121 个 float 权重，按 `w[8][12]`、`b[12]`、`out[12]`、`bias[1]` 排列。权重指针为空时使用纯光流合成着色器。使用返回码检查失败，并在同一线程读取 `fxLastError()`。
 

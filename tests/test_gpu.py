@@ -56,6 +56,10 @@ class GpuTests(unittest.TestCase):
                 path.write_bytes(b"#error source changed after creation")
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, 4),
                                               self.gpu.interpolate_batch(a, b, 4))
+                if hasattr(gpu.lib, "fxInterpolateRGB"):
+                    left, right = gpu._inputs(a, b)
+                    rgb = gpu._read_rgb(left, right, 4, (3, *a.shape))
+                    np.testing.assert_array_equal(rgb, gpu.interpolate_batch(a, b, 4))
                 # Compare embedded paired/sparse searches with the generic
                 # shader at the 400/401 half-resolution cutoff and odd edges.
                 rng = np.random.default_rng(603)
@@ -67,6 +71,23 @@ class GpuTests(unittest.TestCase):
                         for n in (3, 4):
                             np.testing.assert_array_equal(gpu.interpolate_batch(left, right, n),
                                                           self.gpu.interpolate_batch(left, right, n))
+
+    def test_packed_rgb_layout_and_precision_switches(self):
+        if not hasattr(self.gpu.lib, "fxInterpolateRGB"):
+            self.skipTest("Requires v0.6.4 packed output")
+        rng = np.random.default_rng(604)
+        a = rng.integers(0, 256, (363, 805, 3), dtype=np.uint8)
+        b = np.roll(a, (9, -13), axis=(0, 1))
+        with D3D11() as gpu:
+            for mode, n in ((0, 3), (1, 4), (2, 2), (1, 3), (0, 4)):
+                self.assertEqual(gpu.lib.fxSetLumaMode(gpu.handle, mode), 0)
+                with D3D11(luma8=mode == 1, luma_mixed=mode == 2) as ref:
+                    expected = ref.interpolate_batch(a, b, n)
+                result = gpu.interpolate_batch(a, b, n)
+                np.testing.assert_array_equal(result, expected)
+                gpu.interpolate(a, b)  # switch to RGBA model output and back
+                np.testing.assert_array_equal(gpu.interpolate_batch(a, b, n), expected)
+                self.assertTrue(result.flags.owndata and result.flags.c_contiguous)
 
     def test_batch(self):
         a, _, b = synthetic(39)
