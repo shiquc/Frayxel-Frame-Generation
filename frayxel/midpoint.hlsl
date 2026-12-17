@@ -102,8 +102,9 @@ void trackRunner(float2 d, float trial, float2 best, float cost,
     }
 }
 #define TRACK_RUNNER trackRunner(d, trial, best, cost, runner, runnerCost)
-float2 search(float2 p, float2 prior, bool reverse, out float2 runner) {
+float2 search(float2 p, float2 prior, bool reverse, out float2 runner, out float finalCost) {
     runner = 0;
+    finalCost = -1; // Static early exit. A moving match can also cost exactly zero.
     float runnerCost = 1e6;
 #else
 #define TRACK_RUNNER
@@ -256,6 +257,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
 #endif
 #ifdef FX_PROBE_REUSE
     if (runnerCost == 1e6) runner = best;
+    finalCost = cost;
 #endif
     return best;
 }
@@ -296,16 +298,25 @@ float2 alternateMotion(uint2 id, float2 p, float2 prior, float2 best) {
 }
 #endif
 
+#ifdef FX_PROBE_GATES
+Texture2D<float4> alternatives : register(t5);
+RWTexture2D<float4> nextAlternatives : register(u4);
+void gateEstimate(uint2 id, float2 p, float4 prior);
+#endif
+
 [numthreads(8,8,1)]
 void estimate(uint2 id : SV_DispatchThreadID) {
     if (any(id >= (size + 3) / 4)) return;
     float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
     float4 prior = 0;
     if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
-#ifdef FX_PROBE_DUAL
+#ifdef FX_PROBE_GATES
+    gateEstimate(id, p, prior);
+#elif defined(FX_PROBE_DUAL)
 #ifdef FX_PROBE_REUSE
     float2 runner;
-    float2 best = search(p, prior.xy, false, runner);
+    float unused;
+    float2 best = search(p, prior.xy, false, runner, unused);
     uint edge = max(size.x, size.y);
     float2 other = best;
     if (!coarsest && edge > FX_PROBE_REUSE / 2 && edge <= FX_PROBE_REUSE)
@@ -495,6 +506,9 @@ void gather(uint index : SV_DispatchThreadID) {
     uint2 p = uint2(pixel % size.x, pixel / size.x);
     r.a0 = atGrid(p);
     r.a1 = vectors[p / 4];
+#ifdef FX_PROBE_GATES
+    r.b0 = alternatives[p / 4];
+#endif
 #else
     Candidate a, b;
     float3 raw;

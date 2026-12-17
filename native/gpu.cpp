@@ -51,9 +51,16 @@ constexpr DXGI_FORMAT rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
 struct Level {
     UINT width, height;
     Texture luma, flow;
+#ifdef FX_GATE_TEXTURE
+    Texture alternative;
+#endif
     Level(ID3D11Device* device, UINT w, UINT h)
         : width(w), height(h), luma(device, w, h, DXGI_FORMAT_R16G16_FLOAT, readWrite),
-          flow(device, (w+3)/4, (h+3)/4, DXGI_FORMAT_R16G16B16A16_FLOAT, readWrite) {}
+          flow(device, (w+3)/4, (h+3)/4, DXGI_FORMAT_R16G16B16A16_FLOAT, readWrite)
+#ifdef FX_GATE_TEXTURE
+          , alternative(device, (w+3)/4, (h+3)/4, DXGI_FORMAT_R16G16B16A16_FLOAT, readWrite)
+#endif
+    {}
 };
 
 struct Transfers {
@@ -280,12 +287,26 @@ struct FxContext {
             previous = level.luma.srv.Get();
         }
         ID3D11ShaderResourceView* coarse = nullptr;
+#ifdef FX_GATE_TEXTURE
+        ID3D11ShaderResourceView* previousAlt = nullptr;
+#endif
         for (auto it = frames->levels.rbegin(); it != frames->levels.rend(); ++it) {
             Settings settings{it->width, it->height, coarse ? 0u : 1u, 0, {}};
             // Only the full-resolution pass uses the local 9-tap refinement.
             bool fine = &*it == &frames->levels.front() && coarse && std::max(it->width, it->height) > 400;
+#ifdef FX_GATE_TEXTURE
+            ctx->CSSetShaderResources(5, 1, &previousAlt);
+            ctx->CSSetUnorderedAccessViews(4, 1, it->alternative.uav.GetAddressOf(), nullptr);
+#endif
             run(fine ? refine.Get() : estimate.Get(), settings, (it->width+31)/32, (it->height+31)/32,
                 it->luma.srv.Get(), coarse, 1, it->flow.uav.Get());
+#ifdef FX_GATE_TEXTURE
+            ID3D11UnorderedAccessView* empty = nullptr;
+            ctx->CSSetUnorderedAccessViews(4, 1, &empty, nullptr);
+            previousAlt = nullptr;
+            ctx->CSSetShaderResources(5, 1, &previousAlt);
+            previousAlt = it->alternative.srv.Get();
+#endif
             coarse = it->flow.srv.Get();
         }
     }
@@ -421,8 +442,16 @@ int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_
         check(device->CreateUnorderedAccessView(output.Get(), nullptr, &uav), "Sample buffer UAV");
         gpu.prepare(w, h, a, b, false);
         Settings settings{w, h, 0, count, {}};
+#ifdef FX_GATE_TEXTURE
+        auto extra = gpu.frames->levels.front().alternative.srv.Get();
+        gpu.ctx->CSSetShaderResources(5, 1, &extra);
+#endif
         gpu.run(gpu.gather.Get(), settings, (count+63)/64, 1, nullptr,
                 gpu.frames->levels.front().flow.srv.Get(), 3, uav.Get(), srv.Get());
+#ifdef FX_GATE_TEXTURE
+        extra = nullptr;
+        gpu.ctx->CSSetShaderResources(5, 1, &extra);
+#endif
         gpu.unbindImages();
         Readback data(gpu.ctx.Get(), staging.Get(), output.Get());
         std::memcpy(records, data.mapped.pData, count * stride);
