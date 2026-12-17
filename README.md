@@ -219,6 +219,16 @@ $work = "../.test-tmp"
 python -m frayxel.benchmark "$work/pairs" --baseline-shader frayxel/midpoint.hlsl --baseline frayxel/motion.json --candidate-shader "$work/candidate.hlsl" --csv "$work/ab.csv"
 ~~~
 
+### 评估按块选择两种模式的收益上限
+
+[第三十六轮实验](BENCHMARK-v0.5-dev36.md)使用同一份 motion.json，分别运行默认和性能着色器。先构建 Release，确保 DLL 旁的 midpoint-performance.hlsl 和当前源码来自同一次构建。输入目录按镜头和帧号组织，每组包含 a.png、mid.png 和 b.png。
+
+~~~powershell
+python -m frayxel.block_oracle ../.test-tmp/triplets ../.test-tmp/blocks.csv
+~~~
+
+工具按 4×4 区块比较两种输出对真实中点的 RGB 平方误差和。每帧按收益降序选取最多 1%、5%、10% 的块，向上取整，只计切换到默认模式后误差下降的块。CSV 按镜头及整体汇总。default_win_pct 和 fast_win_pct 以全部块为分母，剩余为平局。saved_pct 表示自由选块能消除的性能模式误差占比，top5_share_pct 表示 5% 预算能拿到的收益占全部可消除误差的比例。分母为零时留空。真值只参与离线评分，实际运行时无法照此选块。
+
 ### 快速生成类 3D 公路回归镜头
 
 无需下载素材。以下命令生成高速转弯、前车变道和密集护栏三个镜头，每段 16 组三帧。画面按 60 Hz 仿真步长分别渲染，参考帧与两端输入共享场景和时间轴。第二条命令需要构建 Release，比较纯光流、默认 AI 与自己的候选模型。修改输出路径以重复生成，已有目录不会被覆盖。
