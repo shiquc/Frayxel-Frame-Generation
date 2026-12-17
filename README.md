@@ -40,6 +40,8 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
 
+[连续帧验证](BENCHMARK-v0.6-validation.md)覆盖 15 个镜头、3,454 次过渡。3× 和 4× 在两张插帧之间的运动边缘误差较高，尤其要留意 2D 小物体。使用 `python -m frayxel.batch_sequence data/test runs/temporal.csv` 复测。
+
 <details>
 <summary>v0.5 研究记录与历史版本</summary>
 

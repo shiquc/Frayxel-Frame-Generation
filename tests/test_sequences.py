@@ -3,13 +3,50 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from frayxel.data import make_dataset, write_rgb
 from frayxel.model import gradients, initialize, load_model, temporal_gradients
-from frayxel.sequences import compare, contour_counts, contours, masked_l1, measure, prepare
+from frayxel.sequences import _publish_staging, compare, contour_counts, contours, masked_l1, measure, prepare
 from frayxel.train import temporal_samples, train
+
+
+class PublicationTests(unittest.TestCase):
+    @staticmethod
+    def locked(code):
+        error = PermissionError("busy")
+        error.winerror = code
+        return error
+
+    @patch("frayxel.sequences.time.sleep")
+    def test_transient_windows_lock(self, sleep):
+        source, target = Mock(), Mock()
+        target.exists.return_value = False
+        source.rename.side_effect = [self.locked(5), self.locked(32), None]
+        _publish_staging(source, target)
+        self.assertEqual(source.rename.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    @patch("frayxel.sequences.time.sleep")
+    def test_competing_output_is_never_replaced_on_retry(self, sleep):
+        source, target = Mock(), Mock()
+        target.exists.side_effect = [False, True]
+        source.rename.side_effect = self.locked(5)
+        with self.assertRaises(FileExistsError):
+            _publish_staging(source, target)
+        source.rename.assert_called_once_with(target)
+
+    @patch("frayxel.sequences.time.sleep")
+    def test_persistent_and_unrelated_errors_propagate(self, sleep):
+        for code, calls in ((5, 6), (33, 6), (3, 1)):
+            source, target = Mock(), Mock()
+            target.exists.return_value = False
+            source.rename.side_effect = self.locked(code)
+            with self.assertRaises(PermissionError):
+                _publish_staging(source, target)
+            self.assertEqual(source.rename.call_count, calls)
 
 
 class SequenceTests(unittest.TestCase):
