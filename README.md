@@ -2,6 +2,8 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
+[第 43 轮路线评估](BENCHMARK-v0.5-dev43.md)保留第 42 轮运行版。额外复核运动轨迹让 96 组录像汇总提高 0.020 dB，1080p GPU 总 P95 增加 12.7%。现有 AI 在同一批录像上也未超过纯光流。下一步建议在现有运动候选上试验轻量的区域融合模型。
+
 [第 42 轮重复纹理实测](BENCHMARK-v0.5-dev42.md)在 D3D11 纯光流最粗层复核另一种位移。推荐先试 `--flow-only --luma8`，T600 Laptop GPU 上 1080p 总 P95 为 1.465 ms。60 组新增条纹的旧位置平均误差下降 22%，其中 12 组变差。96 组游戏录像的逐帧 MSE 不变，林地列车有局部回退。请同时更新 DLL 和着色器。
 
 [第 41 轮运动细线实测](BENCHMARK-v0.5-dev41.md)改进 D3D11 纯光流对移动边缘的采样与合成。推荐先试 `--flow-only --luma8`。T600 Laptop GPU 上 1080p 总 P95 为 1.442 ms，96 组录像中 82 组优于第 40 轮同档。体素和赛车遗漏边缘减少，重复细线的旧位置仍可能留下残影。模型融合、训练和 CPU 参考版保持原样。
@@ -243,6 +245,16 @@ python -m frayxel scale-model frayxel/motion.json ../.test-tmp/calibrated.json -
 $work = "../.test-tmp"
 python -m frayxel.benchmark "$work/pairs" --baseline-shader frayxel/midpoint.hlsl --baseline frayxel/motion.json --candidate-shader "$work/candidate.hlsl" --csv "$work/ab.csv"
 ~~~
+
+### 评估纯光流融合的收益上限
+
+使用第 42 轮或更新的 Release DLL，每组输入包含 a.png、mid.png 和 b.png。在 D3D11 上以八候选全 8 位读取纯光流候选，并核对复算颜色和实际输出。真实中点只用于离线评估。
+
+~~~powershell
+python -m frayxel.flow_oracle ../.test-tmp/triplets ../.test-tmp/flow-bounds.csv --samples 24576 --seed 43
+~~~
+
+CSV 分整帧与运动边缘，分别列出仅改变方向权重、仅改变原图均值占比、同时改变三种颜色权重时能消除的平方误差比例。三者共享同一个基准，不能相加。无误差时百分比留空。计算方法和限制见[第 43 轮报告](BENCHMARK-v0.5-dev43.md)。
 
 ### 评估按块选择两种模式的收益上限
 
