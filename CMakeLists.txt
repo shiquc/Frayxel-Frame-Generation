@@ -18,9 +18,14 @@ add_executable(frayxel native/main.cpp)
 target_compile_features(frayxel PRIVATE cxx_std_17)
 target_compile_definitions(frayxel PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(frayxel PRIVATE frayxel_gpu windowsapp windowscodecs ole32)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS frayxel/midpoint.hlsl)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl" midpoint_source)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
+     CONTENT "#define FX_PERFORMANCE 1\n${midpoint_source}")
 add_custom_target(frayxel_assets ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl"
+        "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/starter.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/motion.json"
         "$<TARGET_FILE_DIR:frayxel_gpu>"
@@ -36,6 +41,8 @@ if(BUILD_TESTING)
     add_dependencies(frayxel_texture_test frayxel_assets)
     add_test(NAME texture_parity COMMAND frayxel_texture_test
         "$<TARGET_FILE_DIR:frayxel_gpu>/midpoint.hlsl")
+    add_test(NAME performance_texture_parity COMMAND frayxel_texture_test
+        "$<TARGET_FILE_DIR:frayxel_gpu>/midpoint-performance.hlsl")
 endif()
 if(MSVC)
     target_compile_options(frayxel_gpu PRIVATE /W4 /utf-8)

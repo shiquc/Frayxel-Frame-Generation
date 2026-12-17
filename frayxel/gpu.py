@@ -44,8 +44,14 @@ def load_library():
 class D3D11:
     """Reuse one instance per worker, on a single thread."""
 
-    def __init__(self, adapter=-1, *, shader=None):
+    def __init__(self, adapter=-1, *, shader=None, performance=False):
+        if performance and shader is not None:
+            raise ValueError("Choose either performance mode or a custom shader")
         self.lib = load_library()
+        if performance:
+            shader = Path(self.lib._name).with_name("midpoint-performance.hlsl")
+            if not shader.is_file():
+                raise FileNotFoundError("Rebuild frayxel_assets for performance mode")
         self.custom_shader = shader is not None
         shader = (Path(shader) if self.custom_shader else Path(__file__).with_name("midpoint.hlsl")).resolve()
         self.handle = self.lib.fxCreate(str(shader), adapter)

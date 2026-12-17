@@ -179,6 +179,8 @@ def main():
     score.add_argument("--model", type=Path)
     score.add_argument("--csv", type=Path)
     score.add_argument("--maps", type=Path, help="new directory for fusion vs flow RGB error maps")
+    for command in (infer, score):
+        command.add_argument("--performance", action="store_true", help="D3D11 four-trial fine search")
     for command in (fit, infer, score):
         command.add_argument("--backend", choices=("cpu", "d3d11"), default="cpu")
         command.add_argument("--adapter", type=int, help="DXGI adapter index for D3D11")
@@ -198,9 +200,12 @@ def main():
         if args.command in ("interpolate", "evaluate") and args.model is None:
             args.model = GPU_MODEL if args.backend == "d3d11" else DEFAULT_MODEL
         context = nullcontext()
+        performance = getattr(args, "performance", False)
+        if performance and args.backend != "d3d11":
+            parser.error("--performance requires --backend d3d11")
         if args.backend == "d3d11":
             from .gpu import D3D11
-            context = D3D11(args.adapter if args.adapter is not None else -1)
+            context = D3D11(args.adapter if args.adapter is not None else -1, performance=performance)
         with context as gpu:
             if gpu:
                 print(f"D3D11: {gpu.adapter}")

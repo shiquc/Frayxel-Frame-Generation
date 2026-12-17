@@ -132,6 +132,15 @@ float2 search(float2 p, float2 prior, bool reverse) {
     cost += strength * min(length(prior), 4) * saturate(cost * 8);
     float2 base = round(prior);
 #ifdef FX_FINE_GRID
+#ifdef FX_PERFORMANCE
+    // Keep subpixel motion from the pyramid. Along with zero and the two
+    // coarse cells below this gives four trials without an axial search.
+    float interpolated = patchCost(p, prior, reverse, spacing);
+    if (interpolated < cost) {
+        cost = interpolated;
+        best = prior;
+    }
+#else
     // Spend five trials on local refinement and two on distinct motion
     // layers. A smoothed prior can land between foreground and background.
     [loop] for (int i = 0; i < 5; ++i) {
@@ -145,6 +154,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
             best = d;
         }
     }
+#endif
     // Take the nearest coarse vector and the one diagonally across
     // the interpolation cell, without averaging the two velocities.
     float2 grid = (p + 0.5) / 8;
