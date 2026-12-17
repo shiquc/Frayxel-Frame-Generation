@@ -101,7 +101,7 @@ int wmain(int argc, wchar_t** argv) try {
     float weights[121]{};
     weights[0] = weights[108] = weights[120] = 1;
     for (UINT w : {253u, 32u, 256u, 513u}) {
-        UINT h = std::min(w, 141u);
+        UINT h = w == 513 ? 361u : std::min(w, 141u);
         const bool bgra = w == 253;
         Pair pair(host, w, h, bgra);
         if (!fxMidpointD3D11(host.direct.get(), pair.alias.Get(), pair.b.Get(), nullptr, pair.output.Get()) ||
@@ -109,10 +109,12 @@ int wmain(int argc, wchar_t** argv) try {
             !fxMidpointD3D11(host.memory.get(), pair.a.Get(), pair.b.Get(), nullptr, pair.output.Get()))
             throw std::runtime_error("Accepted an invalid binding");
         Pixels a(w*h*4), b(a.size()), expected(a.size());
-        // Exercise both formats and switch back without changing dimensions.
-        for (int frame = 0; frame < 6; ++frame) {
-            const int luma8 = frame >= 2 && frame < 4;
-            if (fxSetLuma8(host.direct.get(), luma8) || fxSetLuma8(host.memory.get(), luma8))
+        // The largest case crosses the mixed-precision boundary. Switch back
+        // without changing dimensions to exercise cached texture replacement.
+        constexpr int modes[] = {FX_LUMA_FLOAT16, FX_LUMA_UNORM8, FX_LUMA_MIXED, FX_LUMA_FLOAT16};
+        for (int frame = 0; frame < 8; ++frame) {
+            const int mode = modes[frame / 2];
+            if (fxSetLumaMode(host.direct.get(), mode) || fxSetLumaMode(host.memory.get(), mode))
                 throw std::runtime_error(fxLastError());
             for (size_t i = 0; i < a.size(); ++i) {
                 a[i] = uint8_t(i * 13 + i / 17 + frame);

@@ -495,12 +495,16 @@ void compose(uint2 id : SV_DispatchThreadID) {
     float2 residual = candidates(id, a, b, raw);
     float3 rgb = (a.rgb + b.rgb) * 0.5;
 #ifdef FX_FLOW_ONLY
-    // Favor the better supported warp, keeping at least 15% of each side.
-    float bias = 0.35 * clamp(4 * (residual.y - residual.x), -1, 1);
+    // Blend absolute and relative residual contrast. The floor limits the
+    // influence of quantization noise when both colors are a close match.
+    float diff = residual.y - residual.x;
+    float bias = 0.175 * (clamp(4 * diff, -1, 1) + diff / (residual.x + residual.y + 0.04));
     rgb += bias * (a.rgb - b.rgb);
-    // Fade toward the input mean only when neither direction gives a good
-    // color match or a good midpoint fit. A one-pixel miss saturates the latter.
-    float fallback = 0.30 * saturate(3 * min(residual.x, residual.y)) * saturate(min(a.f0.z, b.f0.z));
+    // Compatible endpoint predictions lie on opposite sides of the midpoint.
+    // Reduce trust when the two paths disagree or either misses the midpoint.
+    float2 separation = (a.opposite - id) + (b.opposite - id);
+    float miss = max(max(a.f0.z, b.f0.z), 0.25 * length(separation));
+    float fallback = 0.40 * saturate(4 * min(residual.x, residual.y)) * saturate(miss);
     rgb = lerp(rgb, raw, fallback);
 #else
     // When both warps equal the raw midpoint, every blend gives that colour.
@@ -536,8 +540,14 @@ void gather(uint index : SV_DispatchThreadID) {
 #else
     Candidate a, b;
     float3 raw;
-    candidates(uint2(pixel % size.x, pixel / size.x), a, b, raw);
+    uint2 p = uint2(pixel % size.x, pixel / size.x);
+    float2 residual = candidates(p, a, b, raw);
     Record r = {a.f0, a.f1, b.f0, b.f1, a.rgb, b.rgb, raw};
+#ifdef FX_PROBE_BLEND
+    // Test-only inputs for an independent CPU check of the flow-only blend.
+    r.a1 = float4(residual, a.opposite - p);
+    r.b1.zw = b.opposite - p;
+#endif
 #endif
     records[index] = r;
 }
