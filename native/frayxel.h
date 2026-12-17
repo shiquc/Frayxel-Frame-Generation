@@ -28,6 +28,9 @@ FX_API void fxDestroy(FxContext* context);
 // Applies to both context types. Changing the format invalidates cached textures.
 // Returns 0 on success. Unsupported devices retain the previous setting.
 FX_API int fxSetLuma8(FxContext* context, int enabled);
+// Mixed precision uses 8-bit storage for the finest four levels only.
+enum { FX_LUMA_FLOAT16 = 0, FX_LUMA_UNORM8 = 1, FX_LUMA_MIXED = 2 };
+FX_API int fxSetLumaMode(FxContext* context, int mode);
 
 // GPU-only context for a caller-owned D3D11 device. Call on the thread that
 // owns the immediate context. Dispatch is asynchronous and restores its state.

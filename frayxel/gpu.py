@@ -36,6 +36,9 @@ def load_library():
     if hasattr(lib, "fxSetLuma8"):
         lib.fxSetLuma8.argtypes = [ptr, ct.c_int]
         lib.fxSetLuma8.restype = ct.c_int
+    if hasattr(lib, "fxSetLumaMode"):
+        lib.fxSetLumaMode.argtypes = [ptr, ct.c_int]
+        lib.fxSetLumaMode.restype = ct.c_int
     pair = [ptr, ct.c_uint, ct.c_uint, ptr, ptr]
     lib.fxMidpoint.argtypes = pair + [ptr, ptr, ct.POINTER(Timing)]
     lib.fxMidpoint.restype = ct.c_int
@@ -47,13 +50,18 @@ def load_library():
 class D3D11:
     """Reuse one instance per worker, on a single thread."""
 
-    def __init__(self, adapter=-1, *, shader=None, performance=False, luma8=False):
+    def __init__(self, adapter=-1, *, shader=None, performance=False, luma8=False, luma_mixed=False):
+        if luma8 and luma_mixed:
+            raise ValueError("Choose either 8-bit or mixed luminance")
         if performance and shader is not None:
             raise ValueError("Choose either performance mode or a custom shader")
         self.lib = load_library()
         if luma8 and not hasattr(self.lib, "fxSetLuma8"):
             raise RuntimeError("Rebuild frayxel_gpu for --luma8")
+        if luma_mixed and not hasattr(self.lib, "fxSetLumaMode"):
+            raise RuntimeError("Rebuild frayxel_gpu for --luma-mixed")
         self.luma8 = luma8
+        self.luma_mixed = luma_mixed
         if performance:
             shader = Path(self.lib._name).with_name("midpoint-performance.hlsl")
             if not shader.is_file():
@@ -63,7 +71,8 @@ class D3D11:
         self.handle = self.lib.fxCreate(str(shader), adapter)
         if not self.handle:
             self._fail()
-        if luma8 and self.lib.fxSetLuma8(self.handle, 1):
+        if ((luma8 and self.lib.fxSetLuma8(self.handle, 1)) or
+                (luma_mixed and self.lib.fxSetLumaMode(self.handle, 2))):
             self.close()
             self._fail()
         self.adapter = self.lib.fxAdapter(self.handle)

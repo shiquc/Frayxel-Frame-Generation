@@ -16,18 +16,22 @@ class BenchmarkTests(unittest.TestCase):
         frame = np.zeros((1080, 1920, 4), dtype=np.uint8)
         args = ["benchmark", "pairs", "--baseline-shader", "old.hlsl",
                 "--baseline", str(GPU_MODEL), "--adapter", "1", "--csv", "out.csv"]
-        for shader, luma8 in product((None, Path("experiment.hlsl")), (False, True)):
+        for shader, baseline8, mode in product((None, Path("experiment.hlsl")), (False, True),
+                                               (None, "luma8", "luma-mixed")):
             extra = ["--candidate-shader", str(shader)] if shader else []
-            if luma8:
-                extra.append("--candidate-luma8")
+            if baseline8:
+                extra.append("--baseline-luma8")
+            if mode:
+                extra.append("--candidate-" + mode)
             with patch("sys.argv", args + extra), patch("frayxel.benchmark.load_pairs",
                     return_value=[("pair", frame, frame)]), patch("frayxel.benchmark.D3D11") as gpu:
                 # Stop before the first native timestamp query.
                 gpu.side_effect = [gpu.return_value, StopIteration]
                 with self.assertRaises(StopIteration):
                     main()
-                self.assertEqual(gpu.call_args_list, [call(1, shader=Path("old.hlsl")),
-                                                      call(1, shader=shader, luma8=luma8)])
+                self.assertEqual(gpu.call_args_list, [
+                    call(1, shader=Path("old.hlsl"), luma8=baseline8),
+                    call(1, shader=shader, luma8=mode == "luma8", luma_mixed=mode == "luma-mixed")])
 
     def test_counterbalanced_sweeps(self):
         for count in (1, 3, 4):

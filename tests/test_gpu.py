@@ -69,6 +69,50 @@ class GpuTests(unittest.TestCase):
             self.assertEqual(toggle(gpu.handle, 0), 0)
             np.testing.assert_array_equal(gpu.interpolate(a, b, flow_only=True), original)
 
+    def test_mixed_luminance_boundary_and_switch(self):
+        with self.assertRaisesRegex(ValueError, "either"):
+            D3D11(luma8=True, luma_mixed=True)
+        a, _, b = synthetic(40)
+        with D3D11(luma_mixed=True) as gpu:
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "inference-only"):
+                train(tmp, tmp, 1, 42, False, gpu)
+            mode = gpu.lib.fxSetLumaMode
+            for scale in (1, 3):
+                left, right = (np.tile(frame, (scale, scale, 1))[:-1, :-1] for frame in (a, b))
+                mixed = gpu.interpolate(left, right, flow_only=True)
+                np.testing.assert_allclose(gpu.interpolate(right, left, flow_only=True), mixed, atol=1)
+                np.testing.assert_array_equal(gpu.interpolate(left, left, flow_only=True), left)
+                self.assertNotEqual(mode(gpu.handle, 3), 0)
+                np.testing.assert_array_equal(gpu.interpolate(left, right, flow_only=True), mixed)
+                self.assertEqual(gpu.lib.fxSetLuma8(gpu.handle, 1), 0)
+                compact = gpu.interpolate(left, right, flow_only=True)
+                # Only the larger pyramid has a fifth level.
+                self.assertEqual(np.array_equal(compact, mixed), scale == 1)
+                self.assertEqual(mode(gpu.handle, 2), 0)
+                np.testing.assert_array_equal(gpu.interpolate(left, right, flow_only=True), mixed)
+
+    def test_flow_blend_matches_cpu(self):
+        source = GPU_MODEL.with_name("midpoint.hlsl").read_text(encoding="utf-8-sig")
+        a, _, b = synthetic(37)
+        indices = np.arange(a.shape[0] * a.shape[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            shader = Path(tmp) / "blend.hlsl"
+            shader.write_text("#define FX_PROBE_BLEND 1\n" + source, encoding="utf8")
+            with D3D11(shader=shader) as probe:
+                features, colors = probe.samples(a, b, indices)
+        left, right, raw = colors.transpose(1, 0, 2)
+        ea, eb = features[:, 0, 4:6].T
+        bias = .175 * (np.clip(4 * (eb - ea), -1, 1) + (eb - ea) / (ea + eb + .04))
+        warped = (left + right) * .5 + bias[:, None] * (left - right)
+        separation = np.linalg.norm(features[:, :, 6:8].sum(axis=1), axis=1)
+        error = features[:, :, 2].max(axis=1)
+        miss = np.maximum(error, separation * .25)
+        self.assertTrue(np.any((miss > error) & (error < 1) & (np.minimum(ea, eb) > 0)))
+        fallback = .4 * np.minimum(1, 4 * np.minimum(ea, eb)) * np.minimum(1, miss)
+        expected = warped + fallback[:, None] * (raw - warped)
+        actual = self.gpu.interpolate(a, b, flow_only=True)
+        np.testing.assert_allclose(actual.reshape(-1, 3), expected * 255, atol=1)
+
     def test_flow_blend_is_bounded_and_independent_of_model(self):
         a, _, b = synthetic(37)
         idx = np.arange(a.shape[0] * a.shape[1])
@@ -80,8 +124,8 @@ class GpuTests(unittest.TestCase):
         mean = (left + right) * 0.5
         span = 0.35 * np.abs(left - right)
         low, high = mean - span, mean + span
-        # A geometrically exact midpoint in either direction rules out fallback.
-        limit = 0.3 * np.minimum(1, features[:, :, 2].min(axis=1, keepdims=True))
+        # The input mean can contribute at most 40% when trajectories conflict.
+        limit = 0.4
         low = np.minimum(low, (1 - limit) * low + limit * raw)
         high = np.maximum(high, (1 - limit) * high + limit * raw)
         actual = flow.reshape(-1, 3).astype(np.float32)

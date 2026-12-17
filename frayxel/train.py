@@ -189,8 +189,8 @@ def train(root, out, epochs, seed, resume, gpu=None, squared_weight=None, flow_w
     expected_hash = None
     if gpu is not None and gpu.custom_shader:
         raise ValueError("Custom comparison shaders cannot produce training checkpoints")
-    if gpu is not None and getattr(gpu, "luma8", False):
-        raise ValueError("8-bit luminance is inference-only. Use default precision for training")
+    if gpu is not None and (getattr(gpu, "luma8", False) or getattr(gpu, "luma_mixed", False)):
+        raise ValueError("Reduced luminance precision is inference-only. Use default precision for training")
     backend = "d3d11-block-v5-ring24px" if gpu is not None else "dis"
     if resume:
         with np.load(state_path, allow_pickle=False) as saved:
