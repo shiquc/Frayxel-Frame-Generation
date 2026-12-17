@@ -2,6 +2,8 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
+[第 38 轮纯光流实测](BENCHMARK-v0.5-dev38.md)改进 D3D11 的 `--flow-only`。它按修正后的双向颜色误差分配权重，在两条轨迹都不可靠时有限度地混入原图均值。可以配合 `--performance`。需要同步更新 DLL 和着色器。默认 AI、训练采样和 CPU 参考版不变。
+
 [第 37 轮 CUDA 实验与复测方法](BENCHMARK-v0.5-dev37.md) · [第 36 轮局部细化](BENCHMARK-v0.5-dev36.md)。CUDA 原型仅供离线对照，常规构建和运行无需 CUDA。T600 上 CUDA 融合更快，含纹理交接的总耗时仍高于 D3D11 性能模式。
 
 [v0.5 第三十五轮实测](BENCHMARK-v0.5-dev35.md) · [第三十四轮实测](BENCHMARK-v0.5-dev34.md) · [第三十三轮实测](BENCHMARK-v0.5-dev33.md) · [第三十二轮实测](BENCHMARK-v0.5-dev32.md) · [第三十一轮实测](BENCHMARK-v0.5-dev31.md) · [第三十轮实测](BENCHMARK-v0.5-dev30.md) · [第二十九轮实测](BENCHMARK-v0.5-dev29.md) · [第二十八轮实测](BENCHMARK-v0.5-dev28.md) · [第二十七轮实测](BENCHMARK-v0.5-dev27.md) · [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
@@ -36,7 +38,7 @@ python -m frayxel interpolate A.png B.png outputs/fast.png --backend d3d11 --per
 
 Python 的 `evaluate` 同样支持该开关。直接调用时用 `D3D11(performance=True)`。C++ 的 `fxCreate` 和 `fxCreateD3D11` 可直接传入 `midpoint-performance.hlsl` 路径。训练仍使用默认着色器。
 
-C++ 调用接口见 [native/frayxel.h](native/frayxel.h)。每个工作线程创建一个上下文，顺序复用，结束时调用 `fxDestroy`。传入紧密排列的 RGBA8 内存和 121 个 float 权重，按 `w[8][12]`、`b[12]`、`out[12]`、`bias[1]` 排列。权重指针为空时输出两个运动补偿候选的均值。使用返回码检查失败，并在同一线程读取 `fxLastError()`。
+C++ 调用接口见 [native/frayxel.h](native/frayxel.h)。每个工作线程创建一个上下文，顺序复用，结束时调用 `fxDestroy`。传入紧密排列的 RGBA8 内存和 121 个 float 权重，按 `w[8][12]`、`b[12]`、`out[12]`、`bias[1]` 排列。权重指针为空时使用纯光流合成着色器。使用返回码检查失败，并在同一线程读取 `fxLastError()`。
 
 ## 接入 D3D11 纹理
 
@@ -94,7 +96,7 @@ python -m unittest discover -s tests -v
 
 GPU 训练模式通过 `fxSamples` 取回与推理共用的候选颜色和特征，每组三帧最多抽取 2048 个位置。Python / NumPy 在 CPU 上计算损失、反向传播并用 Adam 更新融合网络。光流算法固定。两个后端共用推理权重格式，续训必须沿用原检查点的光流后端。
 
-训练可选 `--squared-weight` 和 `--flow-weight`，两者默认均为 0，需为非负有限值。前者给 Charbonnier 损失加上 RGB 均方误差，后者只在融合比纯光流更差的像素上追加两者的均方误差差值。先对单个像素的三个颜色通道求均值，再取正值。续训时自动继承检查点的权重系数，旧检查点缺失的系数按 0 处理。更换系数请另建训练目录。
+训练可选 `--squared-weight` 和 `--flow-weight`，两者默认均为 0，需为非负有限值。前者给 Charbonnier 损失加上 RGB 均方误差，后者只在融合比两路运动补偿色的等权均值更差时追加两者的均方误差差值。这个训练参考保持不变，与第 38 轮起的 GPU 纯光流整帧输出有区别。先对单个像素的三个颜色通道求均值，再取正值。续训时自动继承检查点的权重系数，旧检查点缺失的系数按 0 处理。更换系数请另建训练目录。
 
 ~~~powershell
 python -m frayxel train data/demo/train --backend d3d11 --out runs/flow-loss --epochs 8 --seed 42 --squared-weight 3 --flow-weight 1
@@ -299,14 +301,14 @@ python -m frayxel.candidates data/demo/val --csv ../.test-tmp/candidates.csv --s
 | `both_miss_floor_pct` | 仅在双路失配位置，用三种现有颜色做最优凸组合仍无法消除的平方误差占该处融合平方误差的百分比 |
 | `pair_oracle_gain_pct` | 固定原图均值权重，借助真实中间帧逐像素选择两路光流权重时，最多可消除的融合平方误差百分比 |
 | `pair_equal_gain_pct` | 固定原图均值权重，将剩余权重平均分给两路有效光流后的融合平方误差降幅，负值表示回退 |
-| `flow_rmse` | 纯光流两路颜色均值的采样 RMSE，单位为 8 位色阶 |
+| `flow_rmse` | 两路运动补偿色等权均值的采样 RMSE，单位为 8 位色阶 |
 | `gain_lt8_pct` | 两个方向中较大的估计位移小于 8 像素时，对总平方误差降幅的贡献 |
 | `gain_8to32_pct` | 位移在 [8, 32) 像素时的贡献 |
 | `gain_ge32_pct` | 位移不小于 32 像素时的贡献 |
 
-两项 `pair_` 指标以默认网络公式在全部抽样位置的融合平方误差为分母，零误差时留空。任一路被屏蔽时保持原分配。等分两路仍保留原图均值权重，与纯光流的直接平均有所区别。最优值依赖真实中间帧，仅用于估算改善空间。工具通过 GPU 抽样后用 Python 复算融合，无法反映仅改动 HLSL 的 `compose` 输出逻辑。
+两项 `pair_` 指标以默认网络公式在全部抽样位置的融合平方误差为分母，零误差时留空。任一路被屏蔽时保持原分配。等分两路仍保留原图均值权重。最优值依赖真实中间帧，仅用于估算改善空间。工具通过 GPU 抽样后用 Python 复算融合，无法反映仅改动 HLSL 的 `compose` 输出逻辑。评测第 38 轮纯光流请用整帧评测或连续镜头对比。
 
-各区间用区间内纯光流平方误差减去融合平方误差，再除以所有采样位置的纯光流平方误差并乘 100。三列相加得到总体相对降幅，负值代表融合增加误差。使用候选携带的估计位移，包含被屏蔽位置，不能视为真实物体速度。样本使用量化输出前的浮点 RGB，与整帧 PNG 指标可能不同。
+各区间用区间内两路等权均值的平方误差减去融合平方误差，再除以所有采样位置的两路等权均值平方误差并乘 100。三列相加得到总体相对降幅，负值代表融合增加误差。使用候选携带的估计位移，包含被屏蔽位置，不能视为真实物体速度。样本使用量化输出前的浮点 RGB，与整帧 PNG 指标可能不同。
 
 百分比的分母为零时留空。比较不同模型时使用相同的三帧组、样本数、顺序和种子。着色器变化可能改变失配像素的集合。
 

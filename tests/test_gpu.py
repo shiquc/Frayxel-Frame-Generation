@@ -40,6 +40,30 @@ class GpuTests(unittest.TestCase):
                 np.testing.assert_allclose(result, fast.interpolate(right, left, flow_only=pure), atol=1)
                 np.testing.assert_array_equal(fast.interpolate(left, left, flow_only=pure), left)
 
+    def test_flow_blend_is_bounded_and_independent_of_model(self):
+        a, _, b = synthetic(37)
+        idx = np.arange(a.shape[0] * a.shape[1])
+        features, colors = self.gpu.samples(a, b, idx)
+        left, right, raw = (colors[:, i] * 255 for i in range(3))
+        flow = self.gpu.interpolate(a, b, flow_only=True)
+        # Each warp keeps at least 15% before the optional raw fallback.
+        # The four extreme blends bound every channel, including at the border.
+        mean = (left + right) * 0.5
+        span = 0.35 * np.abs(left - right)
+        low, high = mean - span, mean + span
+        # A geometrically exact midpoint in either direction rules out fallback.
+        limit = 0.3 * np.minimum(1, features[:, :, 2].min(axis=1, keepdims=True))
+        low = np.minimum(low, (1 - limit) * low + limit * raw)
+        high = np.maximum(high, (1 - limit) * high + limit * raw)
+        actual = flow.reshape(-1, 3).astype(np.float32)
+        self.assertTrue(np.all((actual >= low - 1) & (actual <= high + 1)))
+        self.assertTrue(np.any(np.abs(actual - mean) > 2))
+        model = load_model(GPU_MODEL)
+        model["bias"][:] = -100
+        self.gpu.interpolate(a, b, model)
+        np.testing.assert_array_equal(self.gpu.interpolate(a, b, flow_only=True), flow)
+        np.testing.assert_allclose(self.gpu.interpolate(b, a, flow_only=True), flow, atol=1)
+
     def test_reuse_probe_preserves_static_and_primary_motion(self):
         code = GPU_MODEL.with_name("midpoint.hlsl").read_text(encoding="utf-8-sig")
         a, _, b = synthetic(7)
