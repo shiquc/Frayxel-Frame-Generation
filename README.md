@@ -2,6 +2,8 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
+[第 39 轮亮度精度实测](BENCHMARK-v0.5-dev39.md)新增 D3D11 推理选项 `--luma8`。在 T600 Laptop GPU 上，1080p 八候选纯光流总 P95 从 2.010 降到 1.422 ms，四候选从 1.780 降到 1.292 ms。96 组游戏录像的汇总 PSNR 基本持平，暗场和部分运动边缘会退化。默认保留原精度。
+
 [第 38 轮纯光流实测](BENCHMARK-v0.5-dev38.md)改进 D3D11 的 `--flow-only`。它按修正后的双向颜色误差分配权重，在两条轨迹都不可靠时有限度地混入原图均值。可以配合 `--performance`。需要同步更新 DLL 和着色器。默认 AI、训练采样和 CPU 参考版不变。
 
 [第 37 轮 CUDA 实验与复测方法](BENCHMARK-v0.5-dev37.md) · [第 36 轮局部细化](BENCHMARK-v0.5-dev36.md)。CUDA 原型仅供离线对照，常规构建和运行无需 CUDA。T600 上 CUDA 融合更快，含纹理交接的总耗时仍高于 D3D11 性能模式。
@@ -37,6 +39,16 @@ python -m frayxel interpolate A.png B.png outputs/fast.png --backend d3d11 --per
 ~~~
 
 Python 的 `evaluate` 同样支持该开关。直接调用时用 `D3D11(performance=True)`。C++ 的 `fxCreate` 和 `fxCreateD3D11` 可直接传入 `midpoint-performance.hlsl` 路径。训练仍使用默认着色器。
+
+可选的 `--luma8` 将两帧的亮度金字塔从双通道半精度浮点改为双通道 8 位归一化值。原图、运动矢量和最终合成精度不变。先试八候选，耗时优先时再加 `--performance`。暗场、细线或快速转向出现闪烁时可去掉 `--luma8` 对照。
+
+~~~powershell
+.\build\Release\frayxel.exe A.png B.png outputs\flow8.png --flow-only --luma8
+.\build\Release\frayxel.exe A.png B.png outputs\fast8.png --flow-only --performance --luma8
+python -m frayxel interpolate A.png B.png outputs/flow8.png --backend d3d11 --flow-only --luma8
+~~~
+
+该选项支持纯光流和模型融合，Python 的 `evaluate` 也可使用。Python 接口为 `D3D11(luma8=True)`。更新 DLL 后，内存和纹理上下文均可调用 `fxSetLuma8(context, 1)` 启用，传入 0 恢复。切换精度会清空纹理缓存，建议在预热前设置。设备需支持 `R8G8_UNORM` 采样与 UAV 写入。设置失败时返回非零值并保留原配置。训练沿用原精度。
 
 C++ 调用接口见 [native/frayxel.h](native/frayxel.h)。每个工作线程创建一个上下文，顺序复用，结束时调用 `fxDestroy`。传入紧密排列的 RGBA8 内存和 121 个 float 权重，按 `w[8][12]`、`b[12]`、`out[12]`、`bias[1]` 排列。权重指针为空时使用纯光流合成着色器。使用返回码检查失败，并在同一线程读取 `fxLastError()`。
 

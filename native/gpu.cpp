@@ -54,8 +54,8 @@ struct Level {
 #ifdef FX_GATE_TEXTURE
     Texture alternative;
 #endif
-    Level(ID3D11Device* device, UINT w, UINT h)
-        : width(w), height(h), luma(device, w, h, DXGI_FORMAT_R16G16_FLOAT, readWrite),
+    Level(ID3D11Device* device, UINT w, UINT h, DXGI_FORMAT lumaFormat)
+        : width(w), height(h), luma(device, w, h, lumaFormat, readWrite),
           flow(device, (w+3)/4, (h+3)/4, DXGI_FORMAT_R16G16B16A16_FLOAT, readWrite)
 #ifdef FX_GATE_TEXTURE
           , alternative(device, (w+3)/4, (h+3)/4, DXGI_FORMAT_R16G16B16A16_FLOAT, readWrite)
@@ -76,10 +76,10 @@ struct Frames {
     std::unique_ptr<Transfers> transfers;
     std::vector<Level> levels;
 
-    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages) {
+    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages, DXGI_FORMAT lumaFormat) {
         if (cpuImages) transfers = std::make_unique<Transfers>(d, w, h);
         for (;;) {
-            levels.emplace_back(d, w, h);
+            levels.emplace_back(d, w, h, lumaFormat);
             if (levels.size() == 6 || std::min(w,h) < 40) break;
             w = (w+1)/2;
             h = (h+1)/2;
@@ -181,6 +181,7 @@ struct FxContext {
     ComPtr<ID3D11Query> disjoint;
     std::array<ComPtr<ID3D11Query>, 3> stamps;
     std::unique_ptr<Frames> frames;
+    DXGI_FORMAT lumaFormat = DXGI_FORMAT_R16G16_FLOAT;
 
     FxContext(const wchar_t* file, int index) {
         auto adapter = selectAdapter(index, name);
@@ -260,7 +261,7 @@ struct FxContext {
         if (std::min(w,h) < 32 || std::max(w,h) > 16384)
             throw std::invalid_argument("Invalid image dimensions");
         if (!frames || frames->levels[0].width != w || frames->levels[0].height != h)
-            frames = std::make_unique<Frames>(device.Get(), w, h, !immediate);
+            frames = std::make_unique<Frames>(device.Get(), w, h, !immediate, lumaFormat);
     }
 
     void prepare(UINT w, UINT h, const uint8_t* a, const uint8_t* b, bool timed) {
@@ -354,6 +355,29 @@ FxContext* fxCreateD3D11(const wchar_t* shader, ID3D11Device* device) {
     } catch (const std::exception& error) {
         lastError = error.what();
         return nullptr;
+    }
+}
+
+int fxSetLuma8(FxContext* context, int enabled) {
+    try {
+        if (!context || (enabled != 0 && enabled != 1))
+            throw std::invalid_argument("Expected a context and luma8 flag of 0 or 1");
+        const auto format = enabled ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R16G16_FLOAT;
+        if (format == context->lumaFormat) return 0;
+        if (enabled) {
+            UINT support = 0;
+            check(context->device->CheckFormatSupport(format, &support), "Check R8G8_UNORM");
+            constexpr UINT required = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE |
+                                      D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
+            if ((support & required) != required)
+                throw std::runtime_error("R8G8_UNORM sampling or UAV writes unsupported. Disable --luma8");
+        }
+        context->frames.reset();
+        context->lumaFormat = format;
+        return 0;
+    } catch (const std::exception& error) {
+        lastError = error.what();
+        return -1;
     }
 }
 

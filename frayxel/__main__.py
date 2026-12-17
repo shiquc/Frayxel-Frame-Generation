@@ -181,6 +181,7 @@ def main():
     score.add_argument("--maps", type=Path, help="new directory for fusion vs flow RGB error maps")
     for command in (infer, score):
         command.add_argument("--performance", action="store_true", help="D3D11 four-trial fine search")
+        command.add_argument("--luma8", action="store_true", help="D3D11 8-bit luminance pyramid")
     for command in (fit, infer, score):
         command.add_argument("--backend", choices=("cpu", "d3d11"), default="cpu")
         command.add_argument("--adapter", type=int, help="DXGI adapter index for D3D11")
@@ -201,11 +202,14 @@ def main():
             args.model = GPU_MODEL if args.backend == "d3d11" else DEFAULT_MODEL
         context = nullcontext()
         performance = getattr(args, "performance", False)
+        luma8 = getattr(args, "luma8", False)
+        if luma8 and args.backend != "d3d11":
+            parser.error("--luma8 requires --backend d3d11")
         if performance and args.backend != "d3d11":
             parser.error("--performance requires --backend d3d11")
         if args.backend == "d3d11":
             from .gpu import D3D11
-            context = D3D11(args.adapter if args.adapter is not None else -1, performance=performance)
+            context = D3D11(args.adapter if args.adapter is not None else -1, performance=performance, luma8=luma8)
         with context as gpu:
             if gpu:
                 print(f"D3D11: {gpu.adapter}")

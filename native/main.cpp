@@ -107,11 +107,12 @@ int process(wchar_t** args, int argc) {
     if (!length || length >= exe.size()) throw std::runtime_error("Cannot locate executable");
     exe.resize(length);
     auto folder = fs::path(exe).parent_path();
-    bool performance = false, flowOnly = false;
+    bool performance = false, flowOnly = false, luma8 = false;
     fs::path modelPath;
     for (int i = 4; i < argc; ++i) {
         const std::wstring arg(args[i]);
         if (arg == L"--performance" && !performance) performance = true;
+        else if (arg == L"--luma8" && !luma8) luma8 = true;
         else if (arg == L"--flow-only" && !flowOnly && modelPath.empty()) flowOnly = true;
         else if (arg.rfind(L"--", 0) != 0 && !flowOnly && modelPath.empty()) modelPath = arg;
         else throw std::invalid_argument("Invalid or duplicate interpolation option");
@@ -126,6 +127,7 @@ int process(wchar_t** args, int argc) {
     auto shader = folder / (performance ? "midpoint-performance.hlsl" : "midpoint.hlsl");
     std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(fxCreate(shader.c_str(), -1), fxDestroy);
     if (!gpu) throw std::runtime_error(fxLastError());
+    if (luma8 && fxSetLuma8(gpu.get(), 1)) throw std::runtime_error(fxLastError());
     Image result{left.width, left.height, std::vector<uint8_t>(left.rgba.size())};
     FxTiming time{};
     if (fxMidpoint(gpu.get(), result.width, result.height, left.rgba.data(), right.rgba.data(),
@@ -150,8 +152,8 @@ int process(wchar_t** args, int argc) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 4 || argc > 6) {
-        std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only] [--performance]\n";
+    if (argc < 4 || argc > 7) {
+        std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only] [--performance] [--luma8]\n";
         return 2;
     }
     try {

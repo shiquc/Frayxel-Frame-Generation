@@ -40,6 +40,35 @@ class GpuTests(unittest.TestCase):
                 np.testing.assert_allclose(result, fast.interpolate(right, left, flow_only=pure), atol=1)
                 np.testing.assert_array_equal(fast.interpolate(left, left, flow_only=pure), left)
 
+    def test_luma8_interpolation(self):
+        a, _, b = synthetic(39)
+        a, b = (np.tile(frame, (2, 2, 1))[:-1, :-1] for frame in (a, b))
+        a[141, 240:260] = b[141, 240:260] = 255
+        for fast in (False, True):
+            with D3D11(performance=fast, luma8=True) as gpu:
+                for pure in (False, True):
+                    mid = gpu.interpolate(a, b, flow_only=pure)
+                    np.testing.assert_array_equal(mid[141, 240:260], a[141, 240:260])
+                    np.testing.assert_allclose(mid, gpu.interpolate(b, a, flow_only=pure), atol=1)
+                    np.testing.assert_array_equal(gpu.interpolate(a, a, flow_only=pure), a)
+                if not fast:
+                    with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "inference-only"):
+                        train(tmp, tmp, 1, 42, False, gpu)
+
+    def test_luma8_native_switch(self):
+        a, _, b = synthetic(39)
+        with D3D11() as gpu:
+            toggle = gpu.lib.fxSetLuma8
+            self.assertNotEqual(toggle(None, 1), 0)
+            original = gpu.interpolate(a, b, flow_only=True)
+            self.assertEqual(toggle(gpu.handle, 1), 0)
+            compact = gpu.interpolate(a, b, flow_only=True)
+            self.assertTrue(np.any(compact != original))
+            self.assertNotEqual(toggle(gpu.handle, 2), 0)
+            np.testing.assert_array_equal(gpu.interpolate(a, b, flow_only=True), compact)
+            self.assertEqual(toggle(gpu.handle, 0), 0)
+            np.testing.assert_array_equal(gpu.interpolate(a, b, flow_only=True), original)
+
     def test_flow_blend_is_bounded_and_independent_of_model(self):
         a, _, b = synthetic(37)
         idx = np.arange(a.shape[0] * a.shape[1])

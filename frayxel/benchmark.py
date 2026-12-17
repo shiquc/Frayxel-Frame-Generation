@@ -47,7 +47,7 @@ def percentiles(samples):
 
 
 def benchmark(pairs, baseline_shader, baseline_model, candidate_model, adapter, output,
-              *, candidate_shader=None):
+              *, candidate_shader=None, candidate_luma8=False):
     if not pairs:
         raise ValueError("No input pairs")
     for _, a, b in pairs:
@@ -63,7 +63,8 @@ def benchmark(pairs, baseline_shader, baseline_model, candidate_model, adapter, 
     writer = csv.writer(rows)
     writer.writerow(["round", "mode", "sample", "version", "flow_ms", "fusion_ms", "total_ms"])
     passed = True
-    with D3D11(adapter, shader=baseline_shader) as old, D3D11(adapter, shader=candidate_shader) as new:
+    with D3D11(adapter, shader=baseline_shader) as old, D3D11(
+            adapter, shader=candidate_shader, luma8=candidate_luma8) as new:
         if old.adapter != new.adapter:
             raise RuntimeError("Adapter mismatch")
         print(f"{old.adapter}, {len(pairs)} pairs, flow / fusion / total in ms")
@@ -110,6 +111,7 @@ def main():
     parser.add_argument("--candidate-shader", type=Path, help="Candidate HLSL (default: bundled midpoint.hlsl)")
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidate", type=Path, default=GPU_MODEL)
+    parser.add_argument("--candidate-luma8", action="store_true", help="Use 8-bit luminance on the candidate only")
     parser.add_argument("--limit", type=int, default=48)
     parser.add_argument("--adapter", type=int, default=-1)
     parser.add_argument("--csv", type=Path, required=True)
@@ -118,7 +120,8 @@ def main():
         if args.csv.suffix.lower() != ".csv":
             raise ValueError("Use a .csv output path")
         ok = benchmark(load_pairs(args.root, args.limit), args.baseline_shader, args.baseline,
-                       args.candidate, args.adapter, args.csv, candidate_shader=args.candidate_shader)
+                       args.candidate, args.adapter, args.csv, candidate_shader=args.candidate_shader,
+                       candidate_luma8=args.candidate_luma8)
     except (OSError, ValueError, RuntimeError, KeyError) as error:
         parser.error(str(error))
     if not ok:
