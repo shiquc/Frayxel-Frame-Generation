@@ -108,6 +108,21 @@ int wmain(int argc, wchar_t** argv) try {
             !fxMidpointD3D11(host.direct.get(), other.a.Get(), pair.b.Get(), nullptr, pair.output.Get()) ||
             !fxMidpointD3D11(host.memory.get(), pair.a.Get(), pair.b.Get(), nullptr, pair.output.Get()))
             throw std::runtime_error("Accepted an invalid binding");
+        Pair second(host, w, h), third(host, w, h);
+        ID3D11UnorderedAccessView* outputs[]{pair.output.Get(), second.output.Get(), third.output.Get()};
+        auto batch = [&](UINT multiplier, UINT count) {
+            return fxInterpolateD3D11(host.direct.get(), pair.a.Get(), pair.b.Get(), multiplier,
+                                      outputs, count);
+        };
+        if (!batch(5, 3) || !batch(4, 2) || !batch(1, 0))
+            throw std::runtime_error("Accepted invalid batch size");
+        for (auto* invalid : {pair.output.Get(), other.output.Get(), static_cast<ID3D11UnorderedAccessView*>(nullptr)}) {
+            outputs[2] = invalid;
+            if (!batch(4, 3)) throw std::runtime_error("Accepted invalid last output");
+        }
+        outputs[2] = third.output.Get();
+        if (!fxInterpolateD3D11(host.direct.get(), third.alias.Get(), pair.b.Get(), 4, outputs, 3))
+            throw std::runtime_error("Accepted input alias in last output");
         Pixels a(w*h*4), b(a.size()), expected(a.size());
         // The largest case crosses the mixed-precision boundary. Switch back
         // without changing dimensions to exercise cached texture replacement.
@@ -123,6 +138,14 @@ int wmain(int argc, wchar_t** argv) try {
             const float* model = frame % 2 ? nullptr : weights;
             if (fxMidpoint(host.memory.get(), w, h, a.data(), b.data(), model, expected.data(), nullptr))
                 throw std::runtime_error(fxLastError());
+            const UINT multiplier = 2 + (frame % 3);
+            Pixels packed(a.size() * (multiplier - 1));
+            auto interpolate = [&](size_t bytes) {
+                return fxInterpolate(host.memory.get(), w, h, a.data(), b.data(), multiplier,
+                                     packed.data(), bytes, nullptr);
+            };
+            if (!interpolate(packed.size() - 1)) throw std::runtime_error("Accepted short batch");
+            if (interpolate(packed.size())) throw std::runtime_error(fxLastError());
             if (bgra)
                 for (size_t i = 0; i < b.size(); i += 4) std::swap(b[i], b[i+2]);
             pair.upload(a, b);
@@ -131,6 +154,15 @@ int wmain(int argc, wchar_t** argv) try {
             host.ctx->CSGetShaderResources(0, 1, &restored);
             if (restored.Get() != other.a.Get()) throw std::runtime_error("Host SRV changed");
             pair.compare(expected);
+            if (batch(multiplier, multiplier - 1)) throw std::runtime_error(fxLastError());
+            Pair* targets[]{&pair, &second, &third};
+            for (UINT i = 0; i < multiplier - 1; ++i) {
+                auto start = packed.begin() + i * a.size();
+                targets[i]->compare(Pixels(start, start + a.size()));
+            }
+            restored.Reset();
+            host.ctx->CSGetShaderResources(0, 1, &restored);
+            if (restored.Get() != other.a.Get()) throw std::runtime_error("Batch changed host SRV");
         }
     }
     return 0;

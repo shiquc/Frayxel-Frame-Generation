@@ -42,6 +42,9 @@ def load_library():
     pair = [ptr, ct.c_uint, ct.c_uint, ptr, ptr]
     lib.fxMidpoint.argtypes = pair + [ptr, ptr, ct.POINTER(Timing)]
     lib.fxMidpoint.restype = ct.c_int
+    if hasattr(lib, "fxInterpolate"):
+        lib.fxInterpolate.argtypes = pair + [ct.c_uint, ptr, ct.c_size_t, ct.POINTER(Timing)]
+        lib.fxInterpolate.restype = ct.c_int
     lib.fxSamples.argtypes = pair + [ptr, ct.c_uint, ptr]
     lib.fxSamples.restype = ct.c_int
     return lib
@@ -114,6 +117,21 @@ class D3D11:
                                result.ctypes.data, ct.byref(self.timing)):
             self._fail()
         return cv2.cvtColor(result, cv2.COLOR_RGBA2RGB)
+
+    def interpolate_batch(self, a, b, multiplier):
+        """Pure flow, one estimate. Return (multiplier-1, H, W, 3) RGB in time order."""
+        if not isinstance(multiplier, (int, np.integer)) or multiplier not in (2, 3, 4):
+            raise ValueError("Expected an integer multiplier of 2, 3 or 4")
+        if not hasattr(self.lib, "fxInterpolate"):
+            raise RuntimeError("Rebuild frayxel_gpu and the shaders for v0.6 batch interpolation")
+        multiplier = int(multiplier)
+        left, right = self._inputs(a, b)
+        h, w = left.shape[:2]
+        result = np.empty((multiplier - 1, h, w, 4), dtype=np.uint8)
+        if self.lib.fxInterpolate(self.handle, w, h, left.ctypes.data, right.ctypes.data,
+                                  multiplier, result.ctypes.data, result.nbytes, ct.byref(self.timing)):
+            self._fail()
+        return result[..., :3].copy()
 
     def samples(self, a, b, indices):
         left, right = self._inputs(a, b)

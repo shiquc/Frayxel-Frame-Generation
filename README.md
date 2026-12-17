@@ -1,6 +1,47 @@
 # Frayxel Frame Generation
 
-**v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
+**v0.6.0-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+
+给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
+
+## v0.6 快速开始
+
+使用 Win64 开发包时，在解压目录运行。源码构建方法见下方的 Windows 原生运行。
+
+~~~powershell
+.\frayxel.exe A.png B.png outputs\mid.png --multiplier 2 --luma8
+.\frayxel.exe A.png B.png outputs\triple.png --multiplier 3 --luma8
+.\frayxel.exe A.png B.png outputs\quad.png --multiplier 4 --luma8
+~~~
+
+|倍率|插值时刻|以上命令的输出|
+|---|---|---|
+|2×|1/2|`mid.png`|
+|3×|1/3、2/3|`triple-1.png`、`triple-2.png`|
+|4×|1/4、1/2、3/4|`quad-1.png`、`quad-2.png`、`quad-3.png`|
+
+显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率保持原 2× 行为，默认使用融合模型。更新时一并替换 EXE、DLL 和两份 HLSL。首次运行 3× / 4× 会编译非中点着色器，请在预热结束前保留原着色器路径。
+
+~~~python
+from frayxel.gpu import D3D11
+
+with D3D11(luma8=True) as gpu:
+    frames = gpu.interpolate_batch(a, b, 4)  # uint8 RGB, (3, H, W, 3)
+    print(gpu.timing.flow_ms, gpu.timing.fusion_ms)
+~~~
+
+在 D3D11 宿主中，为每个中间帧准备一张独立的 RGBA8 UNORM 输出纹理。使用下方的 `fxCreateD3D11` 建立上下文后，可按以下方式提交整批。返回成功表示已提交命令，按 A、三个输出、B 的顺序使用画面。
+
+~~~cpp
+ID3D11UnorderedAccessView* outputs[] = {quarter, middle, threeQuarters};
+if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
+    throw std::runtime_error(fxLastError());
+~~~
+
+内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+<details>
+<summary>v0.5 研究记录与历史版本</summary>
 
 [第 49 轮预训练教师和蒸馏](BENCHMARK-v0.5-dev49.md)比较 教师模型、三个 4,200 参数学生及双路混合。96 组录像中，光流与教师输出的学习混合提高 0.343 dB，等权混合提高 0.352 dB。纯蒸馏只提高 0.012 dB，遗漏边缘增加。两种混合都需要完整教师输出，保留[离线实验](experiments/teacher49/README.md)，运行版继续推荐第 42 轮 `--flow-only --luma8`。
 
@@ -32,9 +73,9 @@
 
 当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。[第十三轮](BENCHMARK-v0.5-dev13.md)增加相对纯光流的融合损失和评测指标，保持默认权重不变。[第十四轮](BENCHMARK-v0.5-dev14.md)支持用连续镜头训练融合网络的时序一致性。[第十五轮](BENCHMARK-v0.5-dev15.md)增加双路失配诊断，遮挡颜色修正实验因时序回退未启用。[第十六轮](BENCHMARK-v0.5-dev16.md)扩大快速运动区域的精细层采样范围。[第十七轮](BENCHMARK-v0.5-dev17.md)调整快速运动的横纵采样位置并评测运动边缘。[第十八轮](BENCHMARK-v0.5-dev18.md)按位移区间诊断融合收益并测试评分校准。[第十九轮](BENCHMARK-v0.5-dev19.md)支持加载推理模型开始微调，保留原默认权重。[第二十轮](BENCHMARK-v0.5-dev20.md)降低精细层扩大采样范围的位移门槛，并固定基准失配位置做对照。[第二十一轮](BENCHMARK-v0.5-dev21.md)跟踪新增与消除的双路失配。[第二十二轮](BENCHMARK-v0.5-dev22.md)按基准运动轨迹偏差统计误差变化。[第二十三轮](BENCHMARK-v0.5-dev23.md)增加运动边缘时序误差统计。[第二十四轮](BENCHMARK-v0.5-dev24.md)增加固定原图均值权重下的双向融合诊断。[第二十五轮](BENCHMARK-v0.5-dev25.md)增加双向融合监督，使用新赛车镜头独立复核游戏微调权重。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
-给定连续的两张 SDR 画面 A、B，生成时间点 t = 0.5 的中间画面。按 A → 中间帧 → B 播放。运行时只读取图像。项目包含光流估计、可训练的像素融合网络、起始权重、合成数据生成器和评测工具。
+</details>
 
-独立 EXE、Python 和 DLL 的内存接口适合离线验证。D3D11 程序还可以直接把两张显存纹理传给 DLL，将结果写入第三张纹理，无需把画面传回 CPU。当前只生成中间帧，显示顺序、限帧和 Present 由宿主控制。
+独立 EXE、Python 和 DLL 的内存接口适合离线验证。D3D11 程序还可以直接把两张显存纹理传给 DLL，将结果写入输出纹理，无需把画面传回 CPU。
 
 ## Windows 原生运行
 
@@ -529,4 +570,4 @@ HLSL 的 `repairPair` 比较两条轨迹各自两端的颜色差，以及原先�
 
 ## 开发顺序
 
-详见 [版本规划与验收标准](ROADMAP.md)。目前推进真实游戏训练和时序验证，后续依次推进 3× / 4× 插帧、实时呈现和 OptiScaler 接入。
+详见 [版本规划与验收标准](ROADMAP.md)。目前验证 3× / 4× 各时间点的画质和稳定性，后续推进实时呈现和 OptiScaler 接入。

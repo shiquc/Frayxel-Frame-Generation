@@ -25,6 +25,39 @@ class GpuTests(unittest.TestCase):
         cls.gpu = D3D11()
         cls.addClassCleanup(cls.gpu.close)
 
+    def test_batch(self):
+        a, _, b = synthetic(39)
+        a, b = (np.tile(frame, (2, 2, 1))[:-1, :-1] for frame in (a, b))
+        a[141, 240:260] = b[141, 240:260] = 255
+        for invalid in (1, 5, -1, True, 3.0, "4"):
+            with self.assertRaises(ValueError):
+                self.gpu.interpolate_batch(a, b, invalid)
+        with D3D11(luma8=True) as gpu:
+            reference = gpu.interpolate(a, b, flow_only=True)
+            for n in (2, 3, 4):
+                result = gpu.interpolate_batch(a, b, n)
+                self.assertEqual(result.shape, (n-1, *a.shape))
+                self.assertTrue(np.all(result[:, 141, 240:260] == 255))
+                if n != 3:
+                    np.testing.assert_array_equal(result[n//2-1], reference)
+                np.testing.assert_allclose(result, gpu.interpolate_batch(b, a, n)[::-1], atol=1)
+                for frame in gpu.interpolate_batch(a, a, n):
+                    np.testing.assert_array_equal(frame, a)
+        with self.assertRaises(RuntimeError):
+            gpu.interpolate_batch(a, b, 3)
+
+    def test_batch_timestamps(self):
+        # A horizontal pan by 12 pixels gives exact integer positions at
+        # every supported timestamp. Ignore the newly exposed border.
+        rng = np.random.default_rng(611)
+        a = rng.integers(0, 256, (192, 320, 3), dtype=np.uint8)
+        b = np.roll(a, 12, axis=1)
+        for n in (3, 4):
+            for i, frame in enumerate(self.gpu.interpolate_batch(a, b, n), 1):
+                target = np.roll(a, 12 * i // n, axis=1)
+                error = np.abs(frame.astype(float) - target)[32:-32, 32:-32]
+                self.assertLess(error.mean(), 8)
+
     def test_performance_search_and_hud(self):
         with self.assertRaises(ValueError):
             D3D11(performance=True, shader="ignored.hlsl")
