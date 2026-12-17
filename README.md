@@ -2,6 +2,8 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
+[第 49 轮预训练教师和蒸馏](BENCHMARK-v0.5-dev49.md)比较 教师模型、三个 4,200 参数学生及双路混合。96 组录像中，光流与教师输出的学习混合提高 0.343 dB，等权混合提高 0.352 dB。纯蒸馏只提高 0.012 dB，遗漏边缘增加。两种混合都需要完整教师输出，保留[离线实验](experiments/teacher49/README.md)，运行版继续推荐第 42 轮 `--flow-only --luma8`。
+
 [第 48 轮稀疏全局匹配](BENCHMARK-v0.5-dev48.md)在 10% 区块内尝试两种运动。96 组录像汇总比第 42 轮提高 0.051 dB，2D 连续画面提高 0.216 dB，林地下降 0.717 dB。保留[离线实验](experiments/sparse48/README.md)，建议继续使用第 42 轮 `--flow-only --luma8`。
 
 [第 47 轮双向运动网络](BENCHMARK-v0.5-dev47.md)用两帧直接预测中点采样位置和可见性。96 组录像汇总为 28.05 dB，低于第 42 轮的 29.26 dB，五类连续镜头的运动边缘时序误差都增加。保留[独立 CPU 实验](experiments/midpoint47/README.md)，暂停这版网络的 GPU 移植。推荐继续用第 42 轮 `--flow-only --luma8`。
