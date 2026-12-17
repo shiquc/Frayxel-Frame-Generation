@@ -24,7 +24,7 @@ int wmain(int argc, wchar_t** argv) try {
         auto source = fxshader::readSource(argv[i]);
         emit(out, prefix + "Source", source.data(), source.size());
         for (int j = 0; j < fxshader::Count; ++j) {
-            auto code = fxshader::compile(source, static_cast<fxshader::Pass>(j));
+            auto code = fxshader::compile(source, static_cast<fxshader::Pass>(j), true);
             emit(out, prefix + std::to_string(j), code->GetBufferPointer(), code->GetBufferSize());
         }
         out << "static constexpr Bundle " << prefix << " = {{" << prefix << "Source, sizeof("

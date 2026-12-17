@@ -10,11 +10,11 @@
 namespace fxshader {
 using Microsoft::WRL::ComPtr;
 
-// Build-time DXBC and custom HLSL use the same entry points, defines and flags.
-enum Pass { Luma, Shrink, Estimate, Coarse, Fine, Compose, Flow, Gather, Timed, Count };
+// Common shader entry points. The packer specializes two passes below.
+enum Pass { Luma, Shrink, Estimate, Coarse, Fine, Compose, Flow, Gather, Timed, Sparse, Count };
 struct Variant {
     const char* entry;
-    D3D_SHADER_MACRO defines[3];
+    D3D_SHADER_MACRO defines[4];
 };
 inline constexpr Variant variants[] = {
     {"luminance", {}},
@@ -26,6 +26,7 @@ inline constexpr Variant variants[] = {
     {"compose", {{"FX_FLOW_ONLY", "1"}}},
     {"gather", {}},
     {"composeAt", {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}}},
+    {"estimate", {{"FX_SPARSE_GRID", "1"}}},
 };
 static_assert(sizeof(variants) / sizeof(variants[0]) == Count);
 
@@ -39,8 +40,14 @@ inline std::string readSource(const std::filesystem::path& path) {
     return source;
 }
 
-inline ComPtr<ID3DBlob> compile(const std::string& source, Pass pass) {
-    const auto& v = variants[pass];
+inline ComPtr<ID3DBlob> compile(const std::string& source, Pass pass, bool embedded = false) {
+    // Embedded shaders can change group sizes and bind a second output.
+    // Keep the 8x8 single-output contract for custom HLSL.
+    constexpr Variant paired{"estimate", {{"FX_FLOW_COARSE", "1"}, {"FX_PAIRED_COARSE", "1"}}};
+    constexpr Variant timedPair{"composeAt", {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"},
+                                                 {"FX_TIMED_PAIR", "1"}}};
+    const auto& v = !embedded ? variants[pass] : pass == Coarse ? paired :
+                    pass == Timed ? timedPair : variants[pass];
     ComPtr<ID3DBlob> code, diagnostics;
     HRESULT hr = D3DCompile(source.data(), source.size(), nullptr, v.defines, nullptr, v.entry,
                             "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);

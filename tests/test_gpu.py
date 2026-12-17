@@ -56,6 +56,17 @@ class GpuTests(unittest.TestCase):
                 path.write_bytes(b"#error source changed after creation")
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, 4),
                                               self.gpu.interpolate_batch(a, b, 4))
+                # Compare embedded paired/sparse searches with the generic
+                # shader at the 400/401 half-resolution cutoff and odd edges.
+                rng = np.random.default_rng(603)
+                for width in (800, 801, 1603):
+                    left = rng.integers(0, 256, (257, width, 3), dtype=np.uint8)
+                    right = np.roll(left, (3, -17), axis=(0, 1))
+                    right[40:155, 117:297] = left[40:155, 117:297]
+                    with self.subTest(width=width):
+                        for n in (3, 4):
+                            np.testing.assert_array_equal(gpu.interpolate_batch(left, right, n),
+                                                          self.gpu.interpolate_batch(left, right, n))
 
     def test_batch(self):
         a, _, b = synthetic(39)

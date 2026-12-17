@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.2-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+**v0.6.3-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -39,6 +39,8 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 ~~~
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+[v0.6.3 GPU 实测](BENCHMARK-v0.6.3.md)覆盖双向搜索和对称时刻合成。内置 3× 在一次合成调度中输出两帧，4× 另用原有中点路径。T600 上 1080p 整批 GPU 中位耗时分别降低 9.38% 和 7.49%。自定义 HLSL 沿用原有调度方式。
 
 [v0.6.2 实测](BENCHMARK-v0.6.2.md)记录启动耗时、批量回读和 Python 转换开销。C/C++ 可向两个创建函数传入 `FX_SHADER_STANDARD` 或 `FX_SHADER_PERFORMANCE`，通过 `fxUsesEmbeddedShaders(fx)` 检查是否使用内置着色器。
 
