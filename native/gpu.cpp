@@ -177,7 +177,7 @@ struct FxContext {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11DeviceContext> immediate;
-    ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, refine, compose, composeFlow, gather;
+    ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Query> disjoint;
@@ -224,6 +224,10 @@ struct FxContext {
         compile("luminance", luminance);
         compile("shrink", shrink);
         compile("estimate", estimate);
+        // Keep the extra motion hypothesis out of the trained feature path
+        // and the much larger intermediate passes.
+        const D3D_SHADER_MACRO coarsePass[] = {{"FX_FLOW_COARSE", "1"}, {nullptr, nullptr}};
+        compile("estimate", coarseFlow, coarsePass);
         const D3D_SHADER_MACRO finalPass[] = {{"FX_FINE_GRID", "1"}, {nullptr, nullptr}};
         compile("estimate", refine, finalPass);
         compile("compose", compose);
@@ -266,7 +270,7 @@ struct FxContext {
             frames = std::make_unique<Frames>(device.Get(), w, h, !immediate, lumaMode);
     }
 
-    void prepare(UINT w, UINT h, const uint8_t* a, const uint8_t* b, bool timed) {
+    void prepare(UINT w, UINT h, const uint8_t* a, const uint8_t* b, bool timed, bool flowOnly) {
         if (immediate || !a || !b) throw std::invalid_argument("CPU images require fxCreate and valid inputs");
         resize(w, h);
         auto& io = *frames->transfers;
@@ -276,11 +280,11 @@ struct FxContext {
             ctx->Begin(disjoint.Get());
             ctx->End(stamps[0].Get());
         }
-        estimateFlow(io.a.srv.Get(), io.b.srv.Get());
+        estimateFlow(io.a.srv.Get(), io.b.srv.Get(), flowOnly);
         if (timed) ctx->End(stamps[1].Get());
     }
 
-    void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b) {
+    void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, bool flowOnly) {
         ctx->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
         ctx->CSSetSamplers(0, 1, sampler.GetAddressOf());
         ID3D11ShaderResourceView* images[]{a, b};
@@ -304,7 +308,9 @@ struct FxContext {
             ctx->CSSetShaderResources(5, 1, &previousAlt);
             ctx->CSSetUnorderedAccessViews(4, 1, it->alternative.uav.GetAddressOf(), nullptr);
 #endif
-            run(fine ? refine.Get() : estimate.Get(), settings, (it->width+31)/32, (it->height+31)/32,
+            auto* shader = fine ? refine.Get() : estimate.Get();
+            if (!coarse && flowOnly) shader = coarseFlow.Get();
+            run(shader, settings, (it->width+31)/32, (it->height+31)/32,
                 it->luma.srv.Get(), coarse, 1, it->flow.uav.Get());
 #ifdef FX_GATE_TEXTURE
             ID3D11UnorderedAccessView* empty = nullptr;
@@ -417,7 +423,7 @@ int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Shade
         }
         const auto settings = fusionSettings(size.Width, size.Height, weights);
         gpu.resize(size.Width, size.Height);
-        gpu.estimateFlow(a, b);
+        gpu.estimateFlow(a, b, weights == nullptr);
         gpu.fuse(settings, output);
         ComPtr<ID3D11CommandList> commands;
         check(gpu.ctx->FinishCommandList(FALSE, &commands), "Record midpoint commands");
@@ -440,7 +446,7 @@ int fxMidpoint(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8
         if (!context || !result) throw std::invalid_argument("Missing context or output");
         const auto settings = fusionSettings(w, h, weights);
         auto& gpu = *context;
-        gpu.prepare(w, h, a, b, timing != nullptr);
+        gpu.prepare(w, h, a, b, timing != nullptr, weights == nullptr);
         auto& io = *gpu.frames->transfers;
         gpu.fuse(settings, io.output.uav.Get());
         if (timing) {
@@ -477,7 +483,7 @@ int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_
         ComPtr<ID3D11UnorderedAccessView> uav;
         check(device->CreateShaderResourceView(input.Get(), nullptr, &srv), "Index buffer SRV");
         check(device->CreateUnorderedAccessView(output.Get(), nullptr, &uav), "Sample buffer UAV");
-        gpu.prepare(w, h, a, b, false);
+        gpu.prepare(w, h, a, b, false, false);
         Settings settings{w, h, 0, count, {}};
 #ifdef FX_GATE_TEXTURE
         auto extra = gpu.frames->levels.front().alternative.srv.Get();

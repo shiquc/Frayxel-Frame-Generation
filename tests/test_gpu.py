@@ -271,28 +271,50 @@ class GpuTests(unittest.TestCase):
                 np.testing.assert_allclose(self.gpu.interpolate(b, a, flow_only=pure),
                                            mid, atol=1)
 
-    def test_translated_thin_lines_and_old_positions(self):
-        # Score the true line and its two displaced copies independently.
+    @staticmethod
+    def _translated_lines(width, shift, color):
         # The texture travels with the line, making the translation observable.
         y, x = np.indices((361, 641))
         roi = (y > 30) & (y < 331) & (x > 64) & (x < 577)
+        frames, strokes = [], []
+        for t in (-1, 0, 1):
+            u, v = x - t * shift, y + t * (shift // 3)
+            image = np.stack((110 + 50 * np.sin(u / 13),
+                              105 + 45 * np.cos((u + v) / 17),
+                              65 + (u // 11 + v // 17) % 4 * 30), axis=2).astype(np.uint8)
+            line = (u + v // 9) % 47 < width
+            image[line] = color
+            strokes.append(line & roi)
+            frames.append(image)
+        return frames, strokes
+
+    def test_coarse_alternative_is_flow_only(self):
+        (a, _, b), _ = self._translated_lines(2, 19, 20)
+        source = GPU_MODEL.with_name("midpoint.hlsl").read_text(encoding="utf-8-sig")
+        indices = np.arange(0, a.shape[0] * a.shape[1], 17)
+        with tempfile.TemporaryDirectory() as tmp:
+            shader = Path(tmp) / "single.hlsl"
+            shader.write_text("#undef FX_FLOW_COARSE\n" + source, encoding="utf8")
+            with D3D11(luma8=True) as gpu, D3D11(luma8=True, shader=shader) as single:
+                self.assertFalse(np.array_equal(gpu.interpolate(a, b, flow_only=True),
+                                                single.interpolate(a, b, flow_only=True)))
+                # In a 0..7 scene even the maximum 25-tap raw SAD is below
+                # one. Switching to an unrelated motion here amplifies noise.
+                dark = (a >> 5, b >> 5)
+                np.testing.assert_array_equal(gpu.interpolate(*dark, flow_only=True),
+                                              single.interpolate(*dark, flow_only=True))
+                np.testing.assert_array_equal(gpu.interpolate(a, b), single.interpolate(a, b))
+                for actual, expected in zip(gpu.samples(a, b, indices), single.samples(a, b, indices)):
+                    np.testing.assert_array_equal(actual, expected)
+
+    def test_translated_thin_lines_and_old_positions(self):
+        # Score the true line and its two displaced copies independently.
         with D3D11(luma8=True) as gpu:
-            # With 38 px of motion the 47 px pattern aliases. The previous
-            # shader reached 28% of blend MAE on the line and 70% at its old
-            # positions. Keep tighter limits for the two unambiguous cases.
-            cases = [(1, 7, 225, .15, .10), (2, 19, 20, .32, .75), (3, 32, 225, .05, .05)]
+            # A 38 px displacement aliases on the 47 px pattern. Require
+            # recovery at the midpoint and suppression of both old copies.
+            cases = [(1, 7, 225, .15, .10), (2, 19, 20, .15, .15), (3, 32, 225, .05, .05)]
             for width, shift, color, line_limit, ghost_limit in cases:
-                frames, strokes = [], []
-                for t in (-1, 0, 1):
-                    u, v = x - t * shift, y + t * (shift // 3)
-                    image = np.stack((110 + 50 * np.sin(u / 13),
-                                      105 + 45 * np.cos((u + v) / 17),
-                                      65 + (u // 11 + v // 17) % 4 * 30), axis=2).astype(np.uint8)
-                    line = (u + v // 9) % 47 < width
-                    image[line] = color
-                    strokes.append(line & roi)
-                    frames.append(image)
-                a, target, b = frames
+                (a, target, b), strokes = self._translated_lines(width, shift, color)
                 result = gpu.interpolate(a, b, flow_only=True)
                 error = np.abs(result.astype(np.float32) - target)
                 blend = np.abs((a.astype(np.float32) + b) * .5 - target)
