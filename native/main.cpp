@@ -107,16 +107,24 @@ int process(wchar_t** args, int argc) {
     if (!length || length >= exe.size()) throw std::runtime_error("Cannot locate executable");
     exe.resize(length);
     auto folder = fs::path(exe).parent_path();
-    const bool flowOnly = argc == 5 && std::wstring(args[4]) == L"--flow-only";
+    bool performance = false, flowOnly = false;
+    fs::path modelPath;
+    for (int i = 4; i < argc; ++i) {
+        const std::wstring arg(args[i]);
+        if (arg == L"--performance" && !performance) performance = true;
+        else if (arg == L"--flow-only" && !flowOnly && modelPath.empty()) flowOnly = true;
+        else if (arg.rfind(L"--", 0) != 0 && !flowOnly && modelPath.empty()) modelPath = arg;
+        else throw std::invalid_argument("Invalid or duplicate interpolation option");
+    }
     std::array<float, 121> model{};
-    if (!flowOnly) model = readModel(argc == 5 ? fs::path(args[4]) : folder / "motion.json");
+    if (!flowOnly) model = readModel(modelPath.empty() ? folder / "motion.json" : modelPath);
     auto factory = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
     auto left = readImage(factory.get(), a);
     auto right = readImage(factory.get(), b);
     if (left.width != right.width || left.height != right.height)
         throw std::invalid_argument("Input sizes differ");
-    std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(
-        fxCreate((folder / "midpoint.hlsl").c_str(), -1), fxDestroy);
+    auto shader = folder / (performance ? "midpoint-performance.hlsl" : "midpoint.hlsl");
+    std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(fxCreate(shader.c_str(), -1), fxDestroy);
     if (!gpu) throw std::runtime_error(fxLastError());
     Image result{left.width, left.height, std::vector<uint8_t>(left.rgba.size())};
     FxTiming time{};
@@ -142,8 +150,8 @@ int process(wchar_t** args, int argc) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 4 && argc != 5) {
-        std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only]\n";
+    if (argc < 4 || argc > 6) {
+        std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only] [--performance]\n";
         return 2;
     }
     try {

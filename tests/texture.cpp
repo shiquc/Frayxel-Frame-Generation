@@ -100,7 +100,7 @@ int wmain(int argc, wchar_t** argv) try {
     host.ctx->CSSetShaderResources(0, 1, other.a.GetAddressOf());
     float weights[121]{};
     weights[0] = weights[108] = weights[120] = 1;
-    for (UINT w : {253u, 32u, 256u}) {
+    for (UINT w : {253u, 32u, 256u, 513u}) {
         UINT h = std::min(w, 141u);
         const bool bgra = w == 253;
         Pair pair(host, w, h, bgra);

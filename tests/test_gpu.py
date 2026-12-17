@@ -25,6 +25,21 @@ class GpuTests(unittest.TestCase):
         cls.gpu = D3D11()
         cls.addClassCleanup(cls.gpu.close)
 
+    def test_performance_search_and_hud(self):
+        with self.assertRaises(ValueError):
+            D3D11(performance=True, shader="ignored.hlsl")
+        a, _, b = synthetic(7)
+        with D3D11(performance=True) as fast:
+            np.testing.assert_array_equal(fast.interpolate(a, b), self.gpu.interpolate(a, b))
+            left, right = (np.tile(frame, (2, 2, 1)) for frame in (a, b))
+            left[140, 240:260] = right[140, 240:260] = 255
+            for pure in (False, True):
+                result = fast.interpolate(left, right, flow_only=pure)
+                self.assertTrue(np.all(result[140, 240:260] == 255))
+                self.assertTrue(np.any(result != self.gpu.interpolate(left, right, flow_only=pure)))
+                np.testing.assert_allclose(result, fast.interpolate(right, left, flow_only=pure), atol=1)
+                np.testing.assert_array_equal(fast.interpolate(left, left, flow_only=pure), left)
+
     def test_reuse_probe_preserves_static_and_primary_motion(self):
         code = GPU_MODEL.with_name("midpoint.hlsl").read_text(encoding="utf-8-sig")
         a, _, b = synthetic(7)

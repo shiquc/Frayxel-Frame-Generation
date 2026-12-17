@@ -2,7 +2,7 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
-[v0.5 第三十四轮实测](BENCHMARK-v0.5-dev34.md) · [第三十三轮实测](BENCHMARK-v0.5-dev33.md) · [第三十二轮实测](BENCHMARK-v0.5-dev32.md) · [第三十一轮实测](BENCHMARK-v0.5-dev31.md) · [第三十轮实测](BENCHMARK-v0.5-dev30.md) · [第二十九轮实测](BENCHMARK-v0.5-dev29.md) · [第二十八轮实测](BENCHMARK-v0.5-dev28.md) · [第二十七轮实测](BENCHMARK-v0.5-dev27.md) · [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
+[v0.5 第三十五轮实测](BENCHMARK-v0.5-dev35.md) · [第三十四轮实测](BENCHMARK-v0.5-dev34.md) · [第三十三轮实测](BENCHMARK-v0.5-dev33.md) · [第三十二轮实测](BENCHMARK-v0.5-dev32.md) · [第三十一轮实测](BENCHMARK-v0.5-dev31.md) · [第三十轮实测](BENCHMARK-v0.5-dev30.md) · [第二十九轮实测](BENCHMARK-v0.5-dev29.md) · [第二十八轮实测](BENCHMARK-v0.5-dev28.md) · [第二十七轮实测](BENCHMARK-v0.5-dev27.md) · [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
 
 当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。[第十三轮](BENCHMARK-v0.5-dev13.md)增加相对纯光流的融合损失和评测指标，保持默认权重不变。[第十四轮](BENCHMARK-v0.5-dev14.md)支持用连续镜头训练融合网络的时序一致性。[第十五轮](BENCHMARK-v0.5-dev15.md)增加双路失配诊断，遮挡颜色修正实验因时序回退未启用。[第十六轮](BENCHMARK-v0.5-dev16.md)扩大快速运动区域的精细层采样范围。[第十七轮](BENCHMARK-v0.5-dev17.md)调整快速运动的横纵采样位置并评测运动边缘。[第十八轮](BENCHMARK-v0.5-dev18.md)按位移区间诊断融合收益并测试评分校准。[第十九轮](BENCHMARK-v0.5-dev19.md)支持加载推理模型开始微调，保留原默认权重。[第二十轮](BENCHMARK-v0.5-dev20.md)降低精细层扩大采样范围的位移门槛，并固定基准失配位置做对照。[第二十一轮](BENCHMARK-v0.5-dev21.md)跟踪新增与消除的双路失配。[第二十二轮](BENCHMARK-v0.5-dev22.md)按基准运动轨迹偏差统计误差变化。[第二十三轮](BENCHMARK-v0.5-dev23.md)增加运动边缘时序误差统计。[第二十四轮](BENCHMARK-v0.5-dev24.md)增加固定原图均值权重下的双向融合诊断。[第二十五轮](BENCHMARK-v0.5-dev25.md)增加双向融合监督，使用新赛车镜头独立复核游戏微调权重。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
 
@@ -23,6 +23,16 @@ cmake --build build --config Release
 ~~~
 
 前三条命令可直接使用已有的 8 位 SDR 图片。第四条使用纯光流，跳过融合网络并保留固定白色笔画保护。最后一条使用自训模型。独立运行时将 `frayxel.exe`、`frayxel_gpu.dll`、`midpoint.hlsl` 和 `motion.json` 放在同一目录，目标电脑需要 x64 Visual C++ 运行库。程序启动时编译着色器，默认选择独立显存最多的硬件适配器。升级时重新构建并同步全部文件，旧 DLL 不会编译新版的精细搜索变体。
+
+可选的 `--performance` 将精细层每方向的候选从 8 个减至 4 个，保留全分辨率融合。T600 上 1080p AI 总 P95 降低约 9%，赛车回归集 PSNR 下降约 0.052 dB，详见[性能与画质对照](BENCHMARK-v0.5-dev35.md)。默认仍使用完整搜索。使用性能模式时还需把构建生成的 `midpoint-performance.hlsl` 放在 DLL 旁。该选项可与纯光流或指定模型搭配。
+
+~~~powershell
+.\build\Release\frayxel.exe A.png B.png outputs\fast.png --performance
+.\build\Release\frayxel.exe A.png B.png outputs\fast-flow.png --flow-only --performance
+python -m frayxel interpolate A.png B.png outputs/fast.png --backend d3d11 --performance
+~~~
+
+Python 的 `evaluate` 同样支持该开关。直接调用时用 `D3D11(performance=True)`。C++ 的 `fxCreate` 和 `fxCreateD3D11` 可直接传入 `midpoint-performance.hlsl` 路径。训练仍使用默认着色器。
 
 C++ 调用接口见 [native/frayxel.h](native/frayxel.h)。每个工作线程创建一个上下文，顺序复用，结束时调用 `fxDestroy`。传入紧密排列的 RGBA8 内存和 121 个 float 权重，按 `w[8][12]`、`b[12]`、`out[12]`、`bias[1]` 排列。权重指针为空时输出两个运动补偿候选的均值。使用返回码检查失败，并在同一线程读取 `fxLastError()`。
 
