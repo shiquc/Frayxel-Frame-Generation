@@ -8,6 +8,7 @@ import json
 import math
 import re
 import tempfile
+import time
 from pathlib import Path
 
 import cv2
@@ -50,6 +51,22 @@ def _reference_shots(paths):
             key = (game.lower(), shot.lower(), split, tuple(hashes))
             records[key] = {k: item[k] for k in ("game", "shot", "split", "first", "last", "rgb_sha256")}
     return list(records.values())
+
+
+def _publish_staging(staging, output):
+    # A Windows reader can briefly hold the newly written tree open. Keep
+    # publication atomic and propagate persistent errors without copying data.
+    delays = (0.025, 0.05, 0.1, 0.2, 0.4)
+    for attempt in range(len(delays) + 1):
+        if output.exists():
+            raise FileExistsError(f"Output directory already exists: {output}")
+        try:
+            staging.rename(output)
+            return
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])
 
 
 def prepare(manifest, output, *, reference_locks=()):
@@ -120,7 +137,7 @@ def prepare(manifest, output, *, reference_locks=()):
         if references:
             lock["reference_shots"] = references
         (staging / "frayxel-sequences.lock.json").write_text(json.dumps(lock, indent=2), encoding="utf-8")
-        staging.rename(output)
+        _publish_staging(staging, output)
 
 
 def contours(image):
