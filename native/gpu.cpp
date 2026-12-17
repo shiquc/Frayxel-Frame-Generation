@@ -187,7 +187,7 @@ struct FxContext {
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11DeviceContext> immediate;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
-    ComPtr<ID3D11ComputeShader> composeAt;
+    ComPtr<ID3D11ComputeShader> composeAt, sparse;
     const fxshader::Bundle* bundle = nullptr;
     std::string customSource;
     ComPtr<ID3D11SamplerState> sampler;
@@ -266,7 +266,10 @@ struct FxContext {
         loadShader(fxshader::Compose, compose);
         loadShader(fxshader::Flow, composeFlow);
         loadShader(fxshader::Gather, gather);
-        if (bundle) loadShader(fxshader::Timed, composeAt);
+        if (bundle) {
+            loadShader(fxshader::Timed, composeAt);
+            loadShader(fxshader::Sparse, sparse);
+        }
         constants = buffer(device.Get(), sizeof(Settings), D3D11_BIND_CONSTANT_BUFFER);
         D3D11_SAMPLER_DESC desc{};
         desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -335,14 +338,19 @@ struct FxContext {
         for (auto it = frames->levels.rbegin(); it != frames->levels.rend(); ++it) {
             Settings settings{it->width, it->height, coarse ? 0u : 1u, 0, {}};
             // Only the full-resolution pass uses the local 9-tap refinement.
-            bool fine = &*it == &frames->levels.front() && coarse && std::max(it->width, it->height) > 400;
+            bool large = std::max(it->width, it->height) > 400;
+            bool fine = &*it == &frames->levels.front() && coarse && large;
 #ifdef FX_GATE_TEXTURE
             ctx->CSSetShaderResources(5, 1, &previousAlt);
             ctx->CSSetUnorderedAccessViews(4, 1, it->alternative.uav.GetAddressOf(), nullptr);
 #endif
             auto* shader = fine ? refine.Get() : estimate.Get();
-            if (!coarse && flowOnly) shader = coarseFlow.Get();
-            run(shader, settings, (it->width+31)/32, (it->height+31)/32,
+            if (bundle && coarse && large && !fine) shader = sparse.Get();
+            const bool firstFlow = !coarse && flowOnly;
+            if (firstFlow) shader = coarseFlow.Get();
+            // The embedded paired search uses 4x4 threads. Each thread covers 4x4 pixels.
+            const UINT tile = firstFlow && bundle ? 16 : 32;
+            run(shader, settings, (it->width+tile-1)/tile, (it->height+tile-1)/tile,
                 it->luma.srv.Get(), coarse, 1, it->flow.uav.Get());
 #ifdef FX_GATE_TEXTURE
             ID3D11UnorderedAccessView* empty = nullptr;
@@ -356,16 +364,31 @@ struct FxContext {
     }
 
     void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs) {
-        for (UINT i = 1; i < multiplier; ++i) {
+        // For 3x and 4x the first and last outputs are symmetric in time.
+        const bool paired = bundle && multiplier > 2;
+        const UINT passes = multiplier - 1 - (paired ? 1 : 0);
+        for (UINT i = 1; i <= passes; ++i) {
             auto* shader = settings.passValue ? composeFlow.Get() : compose.Get();
             if (2 * i != multiplier) {
                 shader = composeAt.Get();
                 settings.weights[121] = float(i) / multiplier;
                 settings.weights[122] = float(multiplier - i) / multiplier;
             }
-            run(shader, settings,
-                (settings.width+7)/8, (settings.height+7)/8, nullptr,
-                frames->levels.front().flow.srv.Get(), 2, outputs[i-1]);
+            const bool mirror = paired && i == 1;
+            const UINT gx = mirror ? 16 : 8, gy = mirror ? 4 : 8;
+            if (mirror) {
+                // Only pure flow supports multiple outputs. The model slots
+                // are unused, so store the mirrored phase in the same buffer.
+                settings.weights[0] = settings.weights[122];
+                settings.weights[1] = settings.weights[121];
+                ctx->CSSetUnorderedAccessViews(4, 1, &outputs[multiplier-2], nullptr);
+            }
+            run(shader, settings, (settings.width+gx-1)/gx, (settings.height+gy-1)/gy,
+                nullptr, frames->levels.front().flow.srv.Get(), 2, outputs[i-1]);
+            if (mirror) {
+                ID3D11UnorderedAccessView* empty = nullptr;
+                ctx->CSSetUnorderedAccessViews(4, 1, &empty, nullptr);
+            }
         }
         unbindImages();
     }

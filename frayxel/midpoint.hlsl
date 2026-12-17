@@ -9,6 +9,9 @@ cbuffer Settings : register(b0) {
 // This variant is dispatched only for the first grid. Let the compiler
 // remove the intermediate searches and all reads of the previous grid.
 #define coarsest 1
+#elif defined(FX_SPARSE_GRID)
+// Only non-final pyramid levels with a prior and long edge > 400.
+#define coarsest 0
 #endif
 Texture2D<float4> imageA : register(t0);
 Texture2D<float4> imageB : register(t1);
@@ -55,15 +58,19 @@ float4 consistentPrior(float2 p) {
     return lerp(v, median, saturate(min(support, abs(v))));
 }
 
-float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
+float2 patchCosts(float2 center, float2 delta, float spacing) {
 #ifdef FX_FINE_GRID
     // Use the same nine taps for local and coarse motion candidates.
     const int extent = 1;
 #else
     const int extent = 2;
+#ifdef FX_SPARSE_GRID
+    const bool sparse = true;
+#else
     bool sparse = max(size.x, size.y) > 400;
 #endif
-    float cost = 0;
+#endif
+    float2 cost = 0;
     [unroll] for (int y = -extent; y <= extent; y++) {
         [unroll] for (int x = -extent; x <= extent; x++) {
 #ifndef FX_FINE_GRID
@@ -78,14 +85,23 @@ float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
             float2 p = center + float2(x,y) * stepSize + 0.5;
             float2 a = luma.SampleLevel(linearClamp, p / size, 0);
             float2 b = luma.SampleLevel(linearClamp, (p + delta) / size, 0);
-            cost += abs(reverse ? a.y - b.x : a.x - b.y);
+            cost += abs(a - b.yx);
         }
     }
 #ifndef FX_FINE_GRID
     // Keep the penalty relative to a 25-tap cost on intermediate levels.
-    if (sparse) cost *= 25.0 / 13.0;
+    // Preserve the generic shader's conditional scaling even when tap
+    // selection is specialized. Folding it into the penalty changes ties.
+    if (max(size.x, size.y) > 400) cost *= 25.0 / 13.0;
 #endif
     return cost;
+}
+
+// A single-direction search needs only one component. The direction is a
+// compile-time constant, so the unused component drops out of the shader.
+float patchCost(float2 center, float2 delta, bool reverse, float spacing) {
+    float2 cost = patchCosts(center, delta, spacing);
+    return reverse ? cost.y : cost.x;
 }
 
 // Keep the anchor fixed so the neighbourhood does not depend on loop order.
@@ -104,6 +120,56 @@ void refineHalf(float2 p, bool reverse, float spacing, float strength,
         }
     }
 }
+
+#if defined(FX_FLOW_COARSE) || defined(FX_PROBE_BLEND)
+void refineCoarse(float2 p, bool reverse, float spacing, float strength,
+                  float2 inner, float innerCost, float staticCost,
+                  inout float2 best, inout float cost) {
+    // Recheck moving alternatives at least one grid cell away. Only
+    // favour shorter motion if the refined patch also matches closely.
+    // Small raw changes (especially in shadows) do not support a switch.
+    if (staticCost >= 1 && any(inner != 0) && length(best - inner) >= 4) {
+        refineHalf(p, reverse, spacing, strength, inner, innerCost);
+        if (innerCost < 0.5 && innerCost < cost + 0.08 * (length(best) - length(inner))) {
+            best = inner;
+            cost = innerCost;
+        }
+    }
+    // Refine a poor integer match before the next level doubles its error.
+    if (cost > 1) refineHalf(p, reverse, spacing, strength, best, cost);
+}
+#endif
+
+#ifdef FX_PAIRED_COARSE
+// Both directions start at zero and visit the same 9x9 offsets in the same
+// order. Read each pair of patches once, but keep independent winners and
+// half-pixel refinements. Strict comparisons preserve ties, including zero.
+float4 pairedCoarse(float2 p) {
+    float spacing = max(size.x, size.y) > 100 ? 1.85 : 1.5;
+    const float strength = 0.003;
+    float2 staticCost = patchCosts(p, 0, spacing);
+    [branch] if (staticCost.x == 0) return 0;
+    float2 cost = staticCost, innerCost = staticCost;
+    float4 best = 0, inner = 0;
+    [loop] for (int y = -4; y <= 4; ++y) {
+        [loop] for (int x = -4; x <= 4; ++x) {
+            float2 d = float2(x, y);
+            float2 trial = patchCosts(p, d, spacing) + strength * length(d);
+            if (max(abs(x), abs(y)) <= 2) {
+                if (trial.x < innerCost.x) inner.xy = d;
+                if (trial.y < innerCost.y) inner.zw = d;
+                innerCost = min(innerCost, trial);
+            }
+            if (trial.x < cost.x) best.xy = d;
+            if (trial.y < cost.y) best.zw = d;
+            cost = min(cost, trial);
+        }
+    }
+    refineCoarse(p, false, spacing, strength, inner.xy, innerCost.x, staticCost.x, best.xy, cost.x);
+    refineCoarse(p, true, spacing, strength, inner.zw, innerCost.y, staticCost.y, best.zw, cost.y);
+    return best;
+}
+#endif
 
 #ifdef FX_PROBE_REUSE
 // Keep one distinct alternative while visiting the existing search trials.
@@ -192,7 +258,11 @@ float2 search(float2 p, float2 prior, bool reverse) {
         }
     }
 #else
+#ifdef FX_SPARSE_GRID
+    const int radius = 1;
+#else
     int radius = coarsest ? 4 : (max(size.x, size.y) > 400 ? 1 : 2);
+#endif
 #if defined(FX_FLOW_COARSE) || defined(FX_PROBE_BLEND)
     // The central 5x5 is already part of the 9x9 search. Keep its winner
     // in case a distant repeat looks better at integer coordinates.
@@ -218,20 +288,14 @@ float2 search(float2 p, float2 prior, bool reverse) {
         }
     }
 #if defined(FX_FLOW_COARSE) || defined(FX_PROBE_BLEND)
-    // Recheck moving alternatives at least one grid cell away. Only
-    // favour shorter motion if the refined patch also matches closely.
-    // Small raw changes (especially in shadows) do not support a switch.
-    if (coarsest && staticCost >= 1 && any(inner != 0) && length(best - inner) >= 4) {
-        refineHalf(p, reverse, spacing, strength, inner, innerCost);
-        if (innerCost < 0.5 && innerCost < cost + 0.08 * (length(best) - length(inner))) {
-            best = inner;
-            cost = innerCost;
-        }
+    if (coarsest) {
+        refineCoarse(p, reverse, spacing, strength, inner, innerCost, staticCost, best, cost);
     }
-#endif
-    // Refine a poor integer match before the next level doubles its error.
+#else
     if (coarsest && cost > 1) refineHalf(p, reverse, spacing, strength, best, cost);
+#endif
 
+#ifndef FX_SPARSE_GRID
     // A slow prior can belong to the background. On one coarse level,
     // try 16 distant offsets around zero if local matching still fails.
     uint longEdge = max(size.x, size.y);
@@ -273,6 +337,7 @@ float2 search(float2 p, float2 prior, bool reverse) {
             }
         }
     }
+#endif
 
     // At a silhouette the interpolated prior can lie between two objects'
     // velocities. Try motion from four surrounding regions independently.
@@ -347,13 +412,19 @@ RWTexture2D<float4> nextAlternatives : register(u4);
 void gateEstimate(uint2 id, float2 p, float4 prior);
 #endif
 
+#ifdef FX_PAIRED_COARSE
+[numthreads(4,4,1)]
+#else
 [numthreads(8,8,1)]
+#endif
 void estimate(uint2 id : SV_DispatchThreadID) {
     if (any(id >= (size + 3) / 4)) return;
     float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
     float4 prior = 0;
     if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
-#ifdef FX_PROBE_GATES
+#ifdef FX_PAIRED_COARSE
+    nextVectors[id] = pairedCoarse(p);
+#elif defined(FX_PROBE_GATES)
     gateEstimate(id, p, prior);
 #elif defined(FX_PROBE_DUAL)
 #ifdef FX_PROBE_REUSE
@@ -408,7 +479,10 @@ struct Candidate {
 
 // Only the pure-flow off-center variant uses the padding after weight 120.
 // x = distance from A, y = distance from B, both in units of the frame gap.
-#ifdef FX_TIMED
+#ifdef FX_TIMED_PAIR
+// Per-thread state, set before each inlined evaluation of the paired shader.
+static float2 PHASE;
+#elif defined(FX_TIMED)
 #define PHASE weights[30].yz
 #else
 #define PHASE float2(0.5, 0.5)
@@ -559,9 +633,13 @@ float2 scores(Candidate a, Candidate b) {
 // Distinct entry point prevents silently using a midpoint-only shader.
 #define compose composeAt
 #endif
+#ifdef FX_TIMED_PAIR
+float4 composeColor(uint2 id) {
+#else
 [numthreads(8,8,1)]
 void compose(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;
+#endif
     Candidate a, b;
     float3 raw;
     float2 residual = candidates(id, a, b, raw);
@@ -603,8 +681,28 @@ void compose(uint2 id : SV_DispatchThreadID) {
         rgb = a.rgb * alpha.x + b.rgb * alpha.y + raw * alpha.z;
     }
 #endif
+#ifdef FX_TIMED_PAIR
+    return float4(rgb, 1);
+#else
     outputImage[id] = float4(rgb, 1);
+#endif
 }
+
+#ifdef FX_TIMED_PAIR
+// Evaluate t and 1-t together so the compiler can reuse both source pixels
+// and the initial flow sample. Keep the dedicated midpoint path for 4x.
+RWTexture2D<float4> mirroredImage : register(u4);
+[numthreads(16,4,1)]
+void composeAt(uint2 id : SV_DispatchThreadID) {
+    if (any(id >= size)) return;
+    PHASE = weights[30].yz;
+    outputImage[id] = composeColor(id);
+    // Supply the other phase as an independent constant, as in two
+    // dispatches. Swizzling the first here changes rounding on the T600.
+    PHASE = weights[0].xy;
+    mirroredImage[id] = composeColor(id);
+}
+#endif
 
 struct Record {
     float4 a0, a1, b0, b1;
