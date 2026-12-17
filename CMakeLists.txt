@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Frayxel VERSION 0.6.0 LANGUAGES CXX)
+project(Frayxel VERSION 0.6.2 LANGUAGES CXX)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "The D3D11 backend requires 64-bit Windows.")
 endif()
@@ -22,6 +22,24 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS frayxel/midpoint.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl" midpoint_source)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
      CONTENT "#define FX_PERFORMANCE 1\n${midpoint_source}")
+
+add_executable(frayxel_pack_shaders native/pack_shaders.cpp native/shader_variants.h)
+target_compile_features(frayxel_pack_shaders PRIVATE cxx_std_17)
+target_compile_definitions(frayxel_pack_shaders PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(frayxel_pack_shaders PRIVATE d3dcompiler)
+set(shader_bundle "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/embedded_shaders.h")
+add_custom_command(OUTPUT "${shader_bundle}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>"
+    COMMAND frayxel_pack_shaders
+        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl"
+        "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl" "${shader_bundle}"
+    DEPENDS frayxel_pack_shaders native/shader_variants.h frayxel/midpoint.hlsl
+        "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
+    VERBATIM)
+target_sources(frayxel_gpu PRIVATE "${shader_bundle}")
+target_include_directories(frayxel_gpu PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+target_compile_definitions(frayxel_gpu PRIVATE FX_EMBED_SHADERS)
+
 add_custom_target(frayxel_assets ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl"
@@ -39,6 +57,8 @@ if(BUILD_TESTING)
     target_compile_definitions(frayxel_texture_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(frayxel_texture_test PRIVATE frayxel_gpu d3d11 dxgi)
     add_dependencies(frayxel_texture_test frayxel_assets)
+    add_test(NAME embedded_texture_parity COMMAND frayxel_texture_test ":frayxel-standard")
+    add_test(NAME embedded_performance_parity COMMAND frayxel_texture_test ":frayxel-performance")
     add_test(NAME texture_parity COMMAND frayxel_texture_test
         "$<TARGET_FILE_DIR:frayxel_gpu>/midpoint.hlsl")
     add_test(NAME performance_texture_parity COMMAND frayxel_texture_test

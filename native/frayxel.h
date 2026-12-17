@@ -20,6 +20,11 @@ typedef struct FxTiming {
     double fusion_ms;
 } FxTiming;
 
+// fxCreate and fxCreateD3D11 accept a path or one of these embedded selectors.
+// A supplied file must exist. Only exact source matches use the built-in DXBC.
+#define FX_SHADER_STANDARD L":frayxel-standard"
+#define FX_SHADER_PERFORMANCE L":frayxel-performance"
+FX_API int fxUsesEmbeddedShaders(FxContext* context);
 FX_API FxContext* fxCreate(const wchar_t* shader, int adapter);
 FX_API const wchar_t* fxAdapter(FxContext* context);
 FX_API const char* fxLastError(void);
