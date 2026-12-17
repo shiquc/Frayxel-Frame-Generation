@@ -2,7 +2,9 @@
 
 **v0.5 开发中 · 纯画面 2× 插帧 · Windows C++ / D3D11 / HLSL 与 Python CPU 参考版**
 
-[第 43 轮路线评估](BENCHMARK-v0.5-dev43.md)保留第 42 轮运行版。额外复核运动轨迹让 96 组录像汇总提高 0.020 dB，1080p GPU 总 P95 增加 12.7%。现有 AI 在同一批录像上也未超过纯光流。下一步建议在现有运动候选上试验轻量的区域融合模型。
+[第 44 轮轻量 AI 实测](BENCHMARK-v0.5-dev44.md)保留第 42 轮的 `--flow-only --luma8` 作为推荐配置。57 参数模型调节原图均值占比，96 组录像汇总 PSNR 提高 0.030 dB，遗漏边缘从 9.53% 增至 10.04%，T600 上 1080p 总 P95 从 1.469 增至 1.651 ms。实验着色器单独导出，常规构建和默认权重不变。
+
+[第 43 轮路线评估](BENCHMARK-v0.5-dev43.md)保留第 42 轮运行版。额外复核运动轨迹让 96 组录像汇总提高 0.020 dB，1080p GPU 总 P95 增加 12.7%。现有 AI 在同一批录像上也未超过纯光流。
 
 [第 42 轮重复纹理实测](BENCHMARK-v0.5-dev42.md)在 D3D11 纯光流最粗层复核另一种位移。推荐先试 `--flow-only --luma8`，T600 Laptop GPU 上 1080p 总 P95 为 1.465 ms。60 组新增条纹的旧位置平均误差下降 22%，其中 12 组变差。96 组游戏录像的逐帧 MSE 不变，林地列车有局部回退。请同时更新 DLL 和着色器。
 
@@ -255,6 +257,19 @@ python -m frayxel.flow_oracle ../.test-tmp/triplets ../.test-tmp/flow-bounds.csv
 ~~~
 
 CSV 分整帧与运动边缘，分别列出仅改变方向权重、仅改变原图均值占比、同时改变三种颜色权重时能消除的平方误差比例。三者共享同一个基准，不能相加。无误差时百分比留空。计算方法和限制见[第 43 轮报告](BENCHMARK-v0.5-dev43.md)。
+
+### 复测第 44 轮轻量 AI
+
+准备有训练许可的 `games`、`maze`、`maze120`、`synthetic` 四个分区，每个样本目录下放 a.png、mid.png 和 b.png。用独立的新目录接收权重和着色器。下例的计时输入为 48 对 1080p 图片，每对各有 a.png 和 b.png。
+
+~~~powershell
+$env:FRAYXEL_DLL = (Resolve-Path build/Release/frayxel_gpu.dll).Path
+$work = "../.test-tmp"
+python -m frayxel.fallback "$work/mix" "$work/ai44"
+python -m frayxel.benchmark "$work/pairs" --baseline-shader frayxel/midpoint.hlsl --candidate-shader "$work/ai44/fallback.hlsl" --baseline frayxel/motion.json --baseline-luma8 --candidate-luma8 --csv "$work/ai44/perf.csv"
+~~~
+
+网络参数已写入实验着色器的 `FX_FLOW_ONLY` 分支。看计时表的 `flow` 行，`ai` 行仍走原有模型。超过内置性能预算时工具会在写完 CSV 后以状态码 1 退出。连续画质复测见[第 44 轮报告](BENCHMARK-v0.5-dev44.md#复测)。
 
 ### 评估按块选择两种模式的收益上限
 
