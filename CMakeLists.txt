@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Frayxel VERSION 0.6.3 LANGUAGES CXX)
+project(Frayxel VERSION 0.6.4 LANGUAGES CXX)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "The D3D11 backend requires 64-bit Windows.")
 endif()
@@ -52,6 +52,11 @@ add_custom_target(frayxel_assets ALL
 add_dependencies(frayxel frayxel_assets)
 include(CTest)
 if(BUILD_TESTING)
+    # Run each layout in a fresh process to separate driver allocation pools.
+    add_executable(frayxel_memory_test EXCLUDE_FROM_ALL tests/memory.cpp)
+    target_compile_features(frayxel_memory_test PRIVATE cxx_std_17)
+    target_compile_definitions(frayxel_memory_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(frayxel_memory_test PRIVATE frayxel_gpu dxgi)
     add_executable(frayxel_texture_test tests/texture.cpp)
     target_compile_features(frayxel_texture_test PRIVATE cxx_std_17)
     target_compile_definitions(frayxel_texture_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)

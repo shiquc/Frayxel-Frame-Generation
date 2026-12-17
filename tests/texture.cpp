@@ -102,7 +102,7 @@ int wmain(int argc, wchar_t** argv) try {
     host.ctx->CSSetShaderResources(0, 1, other.a.GetAddressOf());
     float weights[121]{};
     weights[0] = weights[108] = weights[120] = 1;
-    for (UINT w : {253u, 32u, 256u, 513u}) {
+    for (UINT w : {253u, 32u, 254u, 255u, 256u, 513u}) {
         UINT h = w == 513 ? 361u : std::min(w, 141u);
         const bool bgra = w == 253;
         Pair pair(host, w, h, bgra);
@@ -148,6 +148,19 @@ int wmain(int argc, wchar_t** argv) try {
             };
             if (!interpolate(packed.size() - 1)) throw std::runtime_error("Accepted short batch");
             if (interpolate(packed.size())) throw std::runtime_error(fxLastError());
+            const size_t bytes = size_t(w) * h * 3 * (multiplier - 1);
+            Pixels rgb(bytes + 2, 0xa5);
+            auto interpolateRgb = [&](size_t capacity) {
+                return fxInterpolateRGB(host.memory.get(), w, h, a.data(), b.data(), multiplier,
+                                        rgb.data() + 1, capacity, nullptr);
+            };
+            if (!interpolateRgb(bytes - 1)) throw std::runtime_error("Accepted short RGB batch");
+            if (interpolateRgb(bytes)) throw std::runtime_error(fxLastError());
+            if (rgb.front() != 0xa5 || rgb.back() != 0xa5)
+                throw std::runtime_error("Wrote past RGB output");
+            for (size_t i = 0; i < bytes / 3; ++i)
+                if (std::memcmp(rgb.data() + 1 + 3*i, packed.data() + 4*i, 3))
+                    throw std::runtime_error("RGB and RGBA outputs differ");
             if (bgra)
                 for (size_t i = 0; i < b.size(); i += 4) std::swap(b[i], b[i+2]);
             pair.upload(a, b);

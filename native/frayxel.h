@@ -30,7 +30,8 @@ FX_API const wchar_t* fxAdapter(FxContext* context);
 FX_API const char* fxLastError(void);
 FX_API void fxDestroy(FxContext* context);
 // Opt in to R8G8_UNORM for the two luminance channels (default R16G16_FLOAT).
-// Applies to both context types. Changing the format invalidates cached textures.
+// Applies to both context types. At the next use, only levels whose
+// luminance format changes are replaced if the resolution stays the same.
 // Returns 0 on success. Unsupported devices retain the previous setting.
 FX_API int fxSetLuma8(FxContext* context, int enabled);
 // Mixed precision uses 8-bit storage for the finest four levels only.
@@ -63,6 +64,13 @@ FX_API int fxMidpoint(FxContext* context, unsigned width, unsigned height,
 FX_API int fxInterpolate(FxContext* context, unsigned width, unsigned height,
                          const uint8_t* a, const uint8_t* b, unsigned multiplier,
                          uint8_t* results, size_t capacityBytes, FxTiming* timing);
+// Same inputs and timing as fxInterpolate (A and B are packed RGBA8).
+// Output: multiplier-1 consecutive, tightly packed RGB8 frames, no alpha.
+// Embedded shaders pack RGB before readback. Custom HLSL retains RGBA output
+// on the GPU and drops alpha when copying into the caller's buffer.
+FX_API int fxInterpolateRGB(FxContext* context, unsigned width, unsigned height,
+                            const uint8_t* a, const uint8_t* b, unsigned multiplier,
+                            uint8_t* results, size_t capacityBytes, FxTiming* timing);
 // Supply multiplier-1 distinct UAVs following the fxMidpointD3D11 contract.
 // No readback. All views are validated before submission.
 FX_API int fxInterpolateD3D11(FxContext* context, struct ID3D11ShaderResourceView* a,

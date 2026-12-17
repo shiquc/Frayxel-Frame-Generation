@@ -77,6 +77,15 @@ struct Transfers {
     };
     Texture a, b;
     std::vector<Output> outputs;
+    UINT outputWidth = 0;
+    void ensureOutputs(ID3D11Device* d, UINT w, UINT h, UINT count) {
+        // Cache a single layout. Switching RGB/RGBA keeps all inputs and grids.
+        if (w != outputWidth) {
+            outputs.clear();
+            outputWidth = w;
+        }
+        while (outputs.size() < count) outputs.emplace_back(d, w, h);
+    }
     Transfers(ID3D11Device* d, UINT w, UINT h)
         : a(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE),
           b(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE) {}
@@ -85,17 +94,37 @@ struct Transfers {
 struct Frames {
     std::unique_ptr<Transfers> transfers;
     std::vector<Level> levels;
+    int mode;
 
-    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages, int lumaMode) {
+    static DXGI_FORMAT lumaFormat(int mode, size_t index) {
+        const bool compact = mode == FX_LUMA_UNORM8 || (mode == FX_LUMA_MIXED && index < 4);
+        return compact ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R16G16_FLOAT;
+    }
+
+    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages, int lumaMode) : mode(lumaMode) {
         if (cpuImages) transfers = std::make_unique<Transfers>(d, w, h);
         for (;;) {
-            const bool compact = lumaMode == FX_LUMA_UNORM8 ||
-                                 (lumaMode == FX_LUMA_MIXED && levels.size() < 4);
-            levels.emplace_back(d, w, h, compact ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R16G16_FLOAT);
+            levels.emplace_back(d, w, h, lumaFormat(mode, levels.size()));
             if (levels.size() == 6 || std::min(w,h) < 40) break;
             w = (w+1)/2;
             h = (h+1)/2;
         }
+    }
+
+    void updateLuma(ID3D11Device* d, int next) {
+        // Make all replacements before swapping, so a failed allocation
+        // leaves the complete previous pyramid available for a retry.
+        std::vector<Texture> replacements;
+        for (size_t i = 0; i < levels.size(); ++i) {
+            const auto format = lumaFormat(next, i);
+            if (format != lumaFormat(mode, i))
+                replacements.emplace_back(d, levels[i].width, levels[i].height, format, readWrite);
+        }
+        size_t j = 0;
+        for (size_t i = 0; i < levels.size(); ++i)
+            if (lumaFormat(mode, i) != lumaFormat(next, i))
+                levels[i].luma = std::move(replacements[j++]);
+        mode = next;
     }
 };
 
@@ -187,7 +216,7 @@ struct FxContext {
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11DeviceContext> immediate;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
-    ComPtr<ID3D11ComputeShader> composeAt, sparse;
+    ComPtr<ID3D11ComputeShader> composeAt, sparse, packRgb, packRgbPair;
     const fxshader::Bundle* bundle = nullptr;
     std::string customSource;
     ComPtr<ID3D11SamplerState> sampler;
@@ -303,6 +332,8 @@ struct FxContext {
             throw std::invalid_argument("Invalid image dimensions");
         if (!frames || frames->levels[0].width != w || frames->levels[0].height != h)
             frames = std::make_unique<Frames>(device.Get(), w, h, !immediate, lumaMode);
+        else if (frames->mode != lumaMode)
+            frames->updateLuma(device.Get(), lumaMode);
     }
 
     void prepare(UINT w, UINT h, const uint8_t* a, const uint8_t* b, bool timed, bool flowOnly) {
@@ -363,7 +394,8 @@ struct FxContext {
         }
     }
 
-    void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs) {
+    void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
+              bool packed = false) {
         // For 3x and 4x the first and last outputs are symmetric in time.
         const bool paired = bundle && multiplier > 2;
         const UINT passes = multiplier - 1 - (paired ? 1 : 0);
@@ -375,6 +407,7 @@ struct FxContext {
                 settings.weights[122] = float(multiplier - i) / multiplier;
             }
             const bool mirror = paired && i == 1;
+            if (packed) shader = mirror ? packRgbPair.Get() : packRgb.Get();
             const UINT gx = mirror ? 16 : 8, gy = mirror ? 4 : 8;
             if (mirror) {
                 // Only pure flow supports multiple outputs. The model slots
@@ -450,7 +483,6 @@ int fxSetLumaMode(FxContext* context, int mode) {
             if ((support & required) != required)
                 throw std::runtime_error("R8G8_UNORM sampling or UAV writes unsupported. Use default precision");
         }
-        context->frames.reset();
         context->lumaMode = mode;
         return 0;
     } catch (const std::exception& error) {
@@ -534,13 +566,14 @@ void fxDestroy(FxContext* context) { delete context; }
 
 static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
                             const float* weights, UINT multiplier, uint8_t* result, size_t capacity,
-                            FxTiming* timing) {
+                            FxTiming* timing, bool rgb = false) {
     try {
         if (!context || context->immediate || !a || !b || !result)
             throw std::invalid_argument("Expected fxCreate and valid image buffers");
         if (multiplier < 2 || multiplier > 4 || std::min(w,h) < 32 || std::max(w,h) > 16384)
             throw std::invalid_argument("Expected 2x to 4x and dimensions from 32 to 16384");
-        const size_t stride = size_t(w) * h * 4;
+        const size_t rowBytes = size_t(w) * (rgb ? 3 : 4);
+        const size_t stride = rowBytes * h;
         if (capacity < stride * (multiplier - 1))
             throw std::invalid_argument("Output buffer is too small for this multiplier");
         auto& gpu = *context;
@@ -548,13 +581,17 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
         gpu.ensureBatch(multiplier);
         gpu.resize(w, h);
         auto& io = *gpu.frames->transfers;
-        while (io.outputs.size() < multiplier - 1)
-            io.outputs.emplace_back(gpu.device.Get(), w, h);
+        const bool packed = rgb && gpu.bundle;
+        if (packed) {
+            if (multiplier != 3 && !gpu.packRgb) gpu.loadShader(fxshader::Rgb, gpu.packRgb);
+            if (multiplier != 2 && !gpu.packRgbPair) gpu.loadShader(fxshader::RgbPair, gpu.packRgbPair);
+        }
+        io.ensureOutputs(gpu.device.Get(), packed ? (3*w+3)/4 : w, h, multiplier-1);
         ID3D11UnorderedAccessView* outputs[3]{};
         for (UINT i = 0; i < multiplier - 1; ++i)
             outputs[i] = io.outputs[i].image.uav.Get();
         gpu.prepare(w, h, a, b, timing != nullptr, weights == nullptr);
-        gpu.fuse(settings, multiplier, outputs);
+        gpu.fuse(settings, multiplier, outputs, packed);
         if (timing) {
             gpu.ctx->End(gpu.stamps[2].Get());
             gpu.ctx->End(gpu.disjoint.Get());
@@ -568,7 +605,12 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
             Readback data(gpu.ctx.Get(), io.outputs[i].staging.resource.Get());
             for (UINT y = 0; y < h; ++y) {
                 const auto* row = static_cast<uint8_t*>(data.mapped.pData) + size_t(y) * data.mapped.RowPitch;
-                std::memcpy(result + i * stride + size_t(y) * w * 4, row, w * 4);
+                auto* dst = result + i * stride + size_t(y) * rowBytes;
+                if (rgb && !packed) {
+                    for (UINT x = 0; x < w; ++x) std::memcpy(dst + x * 3, row + x * 4, 3);
+                } else {
+                    std::memcpy(dst, row, rowBytes);
+                }
             }
         }
         if (timing) gpu.readTiming(*timing);
@@ -587,6 +629,11 @@ int fxMidpoint(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8
 int fxInterpolate(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
                   UINT multiplier, uint8_t* results, size_t capacity, FxTiming* timing) {
     return interpolateBatch(context, w, h, a, b, nullptr, multiplier, results, capacity, timing);
+}
+
+int fxInterpolateRGB(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
+                     UINT multiplier, uint8_t* results, size_t capacity, FxTiming* timing) {
+    return interpolateBatch(context, w, h, a, b, nullptr, multiplier, results, capacity, timing, true);
 }
 
 int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,

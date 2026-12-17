@@ -633,7 +633,7 @@ float2 scores(Candidate a, Candidate b) {
 // Distinct entry point prevents silently using a midpoint-only shader.
 #define compose composeAt
 #endif
-#ifdef FX_TIMED_PAIR
+#if defined(FX_TIMED_PAIR) || defined(FX_PACK_RGB)
 float4 composeColor(uint2 id) {
 #else
 [numthreads(8,8,1)]
@@ -681,7 +681,7 @@ void compose(uint2 id : SV_DispatchThreadID) {
         rgb = a.rgb * alpha.x + b.rgb * alpha.y + raw * alpha.z;
     }
 #endif
-#ifdef FX_TIMED_PAIR
+#if defined(FX_TIMED_PAIR) || defined(FX_PACK_RGB)
     return float4(rgb, 1);
 #else
     outputImage[id] = float4(rgb, 1);
@@ -701,6 +701,48 @@ void composeAt(uint2 id : SV_DispatchThreadID) {
     // dispatches. Swizzling the first here changes rounding on the T600.
     PHASE = weights[0].xy;
     mirroredImage[id] = composeColor(id);
+}
+#endif
+
+#ifdef FX_PACK_RGB
+// Four RGB pixels occupy three RGBA8 texels. Keep the original UNORM
+// conversion at the UAV store, including the rounding of every channel.
+groupshared float3 firstRgb[64];
+#ifdef FX_TIMED_PAIR
+groupshared float3 lastRgb[64];
+#endif
+
+float4 packedChannels(float3 a, float3 b, uint lane) {
+    if (lane == 0) return float4(a, b.r);
+    if (lane == 1) return float4(a.gb, b.rg);
+    return float4(a.b, b);
+}
+
+#ifdef FX_TIMED_PAIR
+[numthreads(16,4,1)]
+#else
+[numthreads(8,8,1)]
+#endif
+void packRgb(uint2 id : SV_DispatchThreadID, uint index : SV_GroupIndex) {
+    // Even padding lanes must reach the barrier. Clamp only the input
+    // coordinate and discard any row padding during CPU readback.
+    uint2 p = min(id, size - 1);
+#ifdef FX_TIMED_PAIR
+    PHASE = weights[30].yz;
+#endif
+    firstRgb[index] = composeColor(p).rgb;
+#ifdef FX_TIMED_PAIR
+    PHASE = weights[0].xy;
+    lastRgb[index] = composeColor(p).rgb;
+#endif
+    GroupMemoryBarrierWithGroupSync();
+    uint lane = id.x & 3;
+    if (lane == 3 || any(id >= size)) return;
+    uint2 dst = uint2(id.x - (id.x >> 2), id.y);
+    outputImage[dst] = packedChannels(firstRgb[index], firstRgb[index + 1], lane);
+#ifdef FX_TIMED_PAIR
+    mirroredImage[dst] = packedChannels(lastRgb[index], lastRgb[index + 1], lane);
+#endif
 }
 #endif
 
