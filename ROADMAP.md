@@ -8,35 +8,35 @@
 
 DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成小窗口接入快测。提交 FPS 统计交换链接收的帧，真实游戏的呈现节奏、画质和端到端延迟仍待验证。GameFrame 继续使用 D3D11，保留现有 V1 ABI。
 
-## 下一步从原生 D3D12 实时接口开始
+## 下一步在 OptiScaler 验证原生呈现
 
-下表为后续计划。当前 [Windows x64 包](packages/Frayxel-SDK-0.7.0-dev2-win64.zip) 只含 D3D11 实时 SDK。D3D12 和 Vulkan 已有原生双帧命令录制、三槽换绑、栅栏检查、尺寸切换和临时显存预算。两者的现有上下文在换绑时保留倍率，连续输入与动态倍率仍需在实时层实现。
+[v0.7.0-dev5 开发包](packages/Frayxel-SDK-0.7.0-dev5-win64.zip) 已合入 dev3 至 dev5 的实现，保留 D3D11 V1 ABI 和双帧入口。三个后端可独立安装。见[三后端接入指南](docs/integration.md)和[实机验证记录](BENCHMARK-v0.7.0-dev5.md)。
 
-| 计划版本 | 开发内容 | 验收重点 |
+| 版本 | 开发内容 | 验收情况或目标 |
 | --- | --- | --- |
-| v0.7.0-dev3 | 在 [D3D12 接口](native/frayxel_d3d12.h) 和 [实现](native/d3d12.cpp) 上封装实时流。拟新增 `frayxel_rt_d3d12.h`，在宿主命令列表录制历史快照、光流、合成和时间戳。 | 逐帧改写同一输入，比较双帧基线。验证首帧直通、零输出、重置、尺寸变化、切倍率，以及栅栏未完成时旧资源仍有效。 |
-| v0.7.0-dev4 | 基于 [Vulkan 接口](native/frayxel_vk.h) 和 [实现](native/vk.cpp) 提供同等能力。拟新增 `frayxel_rt_vk.h`，使用宿主设备、图像和命令缓冲。 | 验证图像布局、访问屏障、队列所有权和栅栏复用。检查时间戳能力和精度，计时不可用时仍能生成。 |
-| v0.7.0-dev5 | 对齐三后端配置、能力查询、状态码、版本入口、非阻塞分段计时和接入文档。扩展 [CMake 安装配置](cmake/RealtimeSDK.cmake)，按组件分发 `frayxel_gpu.dll`、`frayxel_d3d12.dll`、`frayxel_vk.dll`。 | 在新目录分别构建各后端示例，核对原帧顺序和输出掩码。验证单后端部署、缺 DLL 回退及旧接口兼容。 |
+| v0.7.0-dev3 · 已实现 | [原生 D3D12 实时流](native/frayxel_rt_d3d12.h)，在宿主命令列表录制光流、合成、时间戳和历史快照。 | 两块显卡通过逐帧输入复用、重置、倍率与尺寸变化、零输出、取消和延迟栅栏测试。 |
+| v0.7.0-dev4 · 已实现 | [原生 Vulkan 实时流](native/frayxel_rt_vk.h)，使用宿主设备、图像和命令缓冲。 | 两块显卡通过相同回归及计时检查。当前使用单计算队列，跨队列所有权由宿主处理。 |
+| v0.7.0-dev5 · 已实现 | 对齐配置、能力查询、状态码、V1 入口、非阻塞分段计时和 [CMake 组件](cmake/RealtimeSDK.cmake)。 | 独立安装后验证三后端的动态加载、直接链接、缺 DLL 回退、原帧顺序和生成时刻。 |
 | v0.7.0-dev6 | 在 OptiScaler 项目按游戏 API 选择 FXFG 原生后端。保留现有模型与原帧回退，分别验证 DX11、DX12 和 Vulkan。 | 使用相同场景对比关闭生成及 LSFG 3.1。记录输入、生成、提交与实际呈现 FPS，GPU P50/P95、原帧等待、丢帧和显存峰值。 |
 
 ### 三后端共用的接入约定
 
 - 用户只选择**标准版**或**性能版**。标准版默认采用 8 候选和全分辨率光流，性能版组合 4 候选与半分辨率光流，输出尺寸不变。两档均采用纯光流，沿用宿主通用倍率、缓冲和自适应设置。参考 [D3D11 档位映射](docs/integration.md#合成档位)。
-- 先核对 [调度图](native/dispatch_graph.h) 和 [着色器构建](experiments/native_sdr/CMakeLists.txt)，补齐原生后端的性能版和半分辨率变体。用同一对输入共享一次光流，保持选槽的原始时间位置。动态切换 2×、4×、零输出、3× 时，零输出仍更新历史。
+- [调度图](native/dispatch_graph.h) 和 [着色器构建](experiments/native_sdr/CMakeLists.txt) 已支持原生后端的性能版和半分辨率变体。用同一对输入共享一次光流，保持选槽的原始时间位置。动态切换 2×、4×、零输出、3× 时，零输出仍更新历史。
 - D3D12 和 Vulkan 直接使用宿主的原生资源。宿主负责提交、呈现与外部同步。明确区分录制、实际提交和取消，丢弃命令时不得把未执行的历史复制当成有效输入。避免逐帧等待 GPU，避免覆盖仍在使用的历史与输出。重建时计入未释放资源的显存开销。
 - 参考 [D3D11 实时测试](tests/realtime.cpp) 和 [原生验证程序](experiments/native_sdr/README.md)，先做短时回归。覆盖 SDR 格式、奇数尺寸、输入复用、错误回退、原帧保留和场景重置。未测试的设备和场景单列。
 
 ### 换电脑复现开发基线
 
-使用 Windows x64、VS 2022 C++ 桌面工具、Windows SDK 和 CMake 3.20 以上。先按 [README](README.md) 验证 D3D11。原生后端还需在 PATH 中提供 `dxc`，Vulkan 构建另需 Vulkan SDK 和支持 SPIR-V 的 DXC。以下命令构建现有三个后端及短测。仅开发 D3D12 时可将首行开关替换为 `-DFRAYXEL_D3D12=ON`，仅开发 Vulkan 时改为 `-DFRAYXEL_VULKAN=ON`。
+使用 Windows x64、VS 2022 或 2026 C++ 桌面工具、Windows SDK 和 CMake 3.20 以上。先按 [README](README.md) 验证 D3D11。原生后端还需在 PATH 中提供 `dxc`，Vulkan 构建另需 Vulkan SDK 和支持 SPIR-V 的 DXC。以下命令构建现有三个后端及短测。仅开发 D3D12 时可将首行开关替换为 `-DFRAYXEL_D3D12=ON`，仅开发 Vulkan 时改为 `-DFRAYXEL_VULKAN=ON`。
 
 ~~~powershell
-cmake -S . -B build/native -G "Visual Studio 17 2022" -A x64 -DFRAYXEL_NATIVE_SDR=ON
+cmake -S . -B build/native -A x64 -DFRAYXEL_NATIVE_SDR=ON
 cmake --build build/native --config Release --parallel
 ctest --test-dir build/native -C Release --output-on-failure
 ~~~
 
-原生 DLL 和测试工具位于 `build/native/Release`。当前 `cmake --install` 仅打包 D3D11。跨电脑核对显卡和驱动，测试程序默认使用适配器 0。
+原生 DLL 和测试工具位于 `build/native/Release`。`cmake --install` 打包已构建的后端，单组件可用 `--component` 指定。跨电脑核对显卡和驱动，测试程序默认使用适配器 0。
 
 ## v0.6 初期记录
 

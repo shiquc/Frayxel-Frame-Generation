@@ -1,6 +1,7 @@
 #include "scratch.h"
 #include "dispatch_graph.h"
-#include "frayxel_d3d12.h"
+#include "frayxel_rt_d3d12.h"
+#include "realtime_native.h"
 #include "dxil.h"
 #include <memory>
 #include <map>
@@ -13,6 +14,8 @@ using Microsoft::WRL::ComPtr;
 using Resource = ComPtr<ID3D12Resource>;
 
 static void check(HRESULT hr) {
+    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+        throw rt::DeviceLost("D3D12 device lost");
     if (FAILED(hr)) throw std::runtime_error("D3D12 failure " + std::to_string(hr));
 }
 
@@ -114,12 +117,23 @@ struct Dispatch {
 
     // Inputs in NON_PIXEL_SHADER_RESOURCE. Other images start as UAV.
     // Intermediate writes become shader reads. Final outputs stay in UAV.
-    void record(ID3D12GraphicsCommandList *cmd, const Graph &p, const std::vector<Resource> &images) {
+    void record(ID3D12GraphicsCommandList *cmd, const Graph &p, const std::vector<Resource> &images,
+                U rate = 0, U mask = 0, ID3D12QueryHeap *timer = nullptr) {
+        bool flow = true;
+        if (timer) cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 0);
         cmd->SetComputeRootSignature(root);
         cmd->SetDescriptorHeaps(1, heap.GetAddressOf());
         auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
         for (size_t i = 0; i < p.passes.size(); ++i) {
             const auto &pass = p.passes[i];
+            if (!pass.selected(rate, mask)) {
+                gpu.ptr += stride * 8;
+                continue;
+            }
+            if (timer && flow && pass.slot == 2) {
+                cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 1);
+                flow = false;
+            }
             cmd->SetPipelineState(shaders[i]);
             cmd->SetComputeRootConstantBufferView(0, constants->GetGPUVirtualAddress() + i * sizeof(Settings));
             cmd->SetComputeRootDescriptorTable(1, gpu);
@@ -129,6 +143,7 @@ struct Dispatch {
                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             gpu.ptr += stride * 8;
         }
+        if (timer) cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 2);
         // Restore every scratch image for the next recording, including
         // repeated submissions of the same command list.
         for (U i = p.n + 1; i < images.size(); ++i)
@@ -146,13 +161,14 @@ struct Slot12 {
     std::vector<Resource> images;
     Dispatch work;
     bool used = false;
-    Slot12(ID3D12Device *d, U w, U h, Format f, U n, const float *weights, Pipelines &shared)
-        : graph(w, h, f, n, weights), images(graph.images.size()), work(d, graph, shared) {}
+    Slot12(ID3D12Device *d, U w, U h, Format f, U n, const float *weights, Pipelines &shared, Variants variants)
+        : graph(w, h, f, n, weights, variants), images(graph.images.size()), work(d, graph, shared) {}
 };
 
 struct FxD3D12 {
     ComPtr<ID3D12Device> device;
     Pipelines pipelines;
+    Variants variants;
     U n;
     uint64_t limit = 0;
     std::vector<float> weights;
@@ -205,12 +221,14 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
     images[0] = a;
     images[1] = b;
     for (U i = 2; i <= n; ++i) {
+        if (fx->variants.realtime && !outputs[i-2]) continue;
         if (!outputs[i - 2]) throw std::invalid_argument("Missing D3D12 output");
         for (U j = 0; j < i; ++j)
             if (images[j].Get() == outputs[i - 2]) throw std::invalid_argument("Aliased D3D12 texture");
         images[i] = outputs[i - 2];
     }
     for (U i = 0; i <= n; ++i) {
+        if (!images[i]) continue;
         Image im{U(desc.Width), desc.Height, i < 2 ? input : outputFormat(input)};
         auto format = dxgiFormats[im.format];
         validateDevice(d, images[i].Get());
@@ -226,7 +244,7 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
     std::unique_ptr<Slot12> next;
     if (resize) {
         next = std::make_unique<Slot12>(d, U(desc.Width), desc.Height, input, n,
-                                        fx->weights.empty() ? nullptr : fx->weights.data(), fx->pipelines);
+                                        fx->weights.empty() ? nullptr : fx->weights.data(), fx->pipelines, fx->variants);
         // Check once per format on a new layout, not per texture on every frame.
         std::array<bool, Luma + 1> checked{};
         for (const auto &im : next->graph.images) {
@@ -326,3 +344,5 @@ int fxRecordSlotD3D12(FxD3D12 *fx, U slot, ID3D12GraphicsCommandList *cmd) try {
 }
 void fxDestroyD3D12(FxD3D12 *fx) { delete fx; }
 const char *fxErrorD3D12() { return error12.c_str(); }
+
+#include "realtime_d3d12.inl"

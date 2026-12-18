@@ -1,0 +1,324 @@
+#include "../samples/realtime_native/host.h"
+#include <array>
+#include <algorithm>
+
+using Pixels = std::vector<U>;
+using Batch = std::array<Pixels, 3>;
+static void require(bool ok, const char *message) {
+    if (!ok) throw std::runtime_error(message);
+}
+static void ok(int rc, Api &api) {
+    if (rc != FXRT_OK) throw std::runtime_error(std::string(api.lastError()) + " status=" + std::to_string(rc));
+}
+
+struct Test : Host {
+    Api api{sizeof(api)};
+    Stream *stream = nullptr;
+    bool timed = false;
+    ~Test() {
+        if (stream) api.destroy(stream);
+    }
+    void start(bool fast = false, uint64_t limit = 0) {
+        if (stream) api.destroy(stream);
+        stream = nullptr;
+        FxRtConfig c{sizeof(c)};
+        c.options = FXRT_TIMING;
+        if (fast) {
+            c.shaderVariant = FXRT_PERFORMANCE;
+            c.options |= FXRT_HALF_FLOW;
+        }
+        ok(create(api, c, &stream, limit), api);
+    }
+    void init(U adapter) {
+        open(adapter);
+        Api shortTable{sizeof(api) - 1};
+        require(direct(FXRT_ABI_V1, &shortTable) == FXRT_INVALID && direct(0, &api) == FXRT_ABI_MISMATCH,
+                "Bad ABI accepted");
+        ok(direct(FXRT_ABI_V1, &api), api);
+        FxRtCaps info{sizeof(info)};
+        ok(caps(api, &info), api);
+        require(info.maxFlowMultiplier == 4 && (info.flags & FXRT_CAP_SELECT) && !info.maxModelMultiplier,
+                "caps");
+        timed = (info.flags & FXRT_CAP_TIMING) != 0;
+        start();
+        U flags;
+        for (auto f : {rgba, rgb10, bgra}) {
+            ok(api.queryFormat(stream, f, &flags), api);
+            require(flags == U(f == bgra ? FX_SDR_INPUT : FX_SDR_INPUT | FX_SDR_OUTPUT), "format");
+        }
+        ok(api.queryFormat(stream, 0, &flags), api);
+        require(!flags, "unknown format");
+        resize(253, 141, rgba);
+    }
+
+    // Read back every selected pixel, with no wait in the library.
+    Batch finish(U mask, int slot = -1) {
+        Batch result;
+#ifdef SAMPLE_VULKAN
+        VkBuffer readback{};
+        VkDeviceMemory mem{};
+        U bytes = w * h * bpp;
+        if (mask) {
+            buffer(readback, mem, bytes * 3, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            for (U j = 0; j < 3; ++j)
+                if (mask & (1u << j)) {
+                    VkBufferImageCopy copy{};
+                    copy.bufferOffset = j * bytes;
+                    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                    copy.imageExtent = {w, h, 1};
+                    barrier(j + 2, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, compute,
+                            transfer, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+                    vkCmdCopyImageToBuffer(cmd, image[j + 2], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1,
+                                           &copy);
+                }
+            VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+            vkCmdPipelineBarrier(cmd, transfer, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
+        }
+#else
+        auto readback = buffer(d.Get(), 3 * pitch * h, true);
+        for (U j = 0; j < 3; ++j)
+            if (mask & (1u << j)) {
+                auto *out = image[j + 2].Get();
+                D3D12_TEXTURE_COPY_LOCATION dst{readback.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+                dst.PlacedFootprint = {j * pitch * h, {out->GetDesc().Format, w, h, 1, pitch}};
+                D3D12_TEXTURE_COPY_LOCATION src{out};
+                transition(cmd.Get(), out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                           D3D12_RESOURCE_STATE_COPY_SOURCE);
+                cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                transition(cmd.Get(), out, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                           D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            }
+#endif
+        submit(slot < 0 ? 0 : slot);
+        int status = slot < 0 ? 0 : commit(api, stream, slot);
+        wait();
+        ok(status, api);
+        if (slot >= 0) {
+            auto again = input(100, 2, 1);
+            again.slot = slot;
+            FxRtResult r{sizeof(r)};
+            require(api.record(stream, &again, &r) == FXRT_NOT_READY &&
+                        api.cancel(stream, slot) == FXRT_INVALID,
+                    "Committed slot reused or cancelled");
+            ok(api.retire(stream, slot), api);
+        }
+        if (!mask) return result;
+        void *ptr;
+#ifdef SAMPLE_VULKAN
+        check(vkMapMemory(d, mem, 0, VK_WHOLE_SIZE, 0, &ptr));
+        U pitch = w * bpp;
+#else
+        check(readback->Map(0, nullptr, &ptr));
+#endif
+        for (U j = 0; j < 3; ++j)
+            if (mask & (1u << j)) {
+                result[j].resize(w * h * bpp / 4);
+                for (U y = 0; y < h; ++y)
+                    std::memcpy(result[j].data() + y * w * bpp / 4,
+                                static_cast<uint8_t *>(ptr) + (j * h + y) * pitch, w * bpp);
+            }
+#ifdef SAMPLE_VULKAN
+        vkUnmapMemory(d, mem);
+        vkDestroyBuffer(d, readback, nullptr);
+        vkFreeMemory(d, mem, nullptr);
+#else
+        readback->Unmap(0, nullptr);
+#endif
+        return result;
+    }
+
+    Batch baseline(U a, U b, U rate) {
+        begin();
+        fill(a, 1);
+        fill(b);
+        auto in = input(b, rate, (1u << (rate - 1)) - 1);
+#ifdef SAMPLE_VULKAN
+        std::unique_ptr<FxVulkan, decltype(&fxDestroyVulkan)> pair(
+            fxCreateVulkan(gpu, d, w, h, format, image[1], image[0], rate, in.outputs, rate - 1, nullptr),
+            fxDestroyVulkan);
+        require(pair && !fxRecordVulkan(pair.get(), cmd), fxErrorVulkan());
+#else
+        std::unique_ptr<FxD3D12, decltype(&fxDestroyD3D12)> pair(
+            fxCreateD3D12(d.Get(), image[1].Get(), image[0].Get(), rate, in.outputs, rate - 1, nullptr),
+            fxDestroyD3D12);
+        require(pair && !fxRecordD3D12(pair.get(), cmd.Get()), fxErrorD3D12());
+#endif
+        return finish(in.outputMask);
+    }
+    Batch frame(U previous, U id, U rate, U mask, U flags = 0, bool cancel = false) {
+        begin();
+        fill(id);
+        auto in = input(id, rate, mask);
+        in.slot = id % 3;
+        in.flags = flags;
+        FxRtResult r{sizeof(r)};
+        int rc = api.record(stream, &in, &r);
+        if (rc < 0) ok(rc, api);
+        require(rc == (!previous ? FXRT_WARMUP
+                       : mask    ? FXRT_OK
+                                 : FXRT_HISTORY_ONLY) &&
+                    r.previousId == previous && r.currentId == id && r.validMask == (previous ? mask : 0),
+                "frame status/IDs/mask");
+        require(api.reset(stream) == FXRT_NOT_READY, "reset of staged slot");
+        if (cancel) {
+            discard();
+            ok(api.cancel(stream, in.slot), api);
+            return {};
+        }
+        auto batch = finish(r.validMask, in.slot);
+        FxRtTiming t{sizeof(t)};
+        int timing = api.pollTiming(stream, &t);
+        if (!timed)
+            require(timing == FXRT_UNSUPPORTED, "unexpected timing");
+        else if (!r.validMask)
+            require(timing == FXRT_NOT_READY, "spurious timing");
+        else
+            require(timing == 0 && t.currentId == id && t.previousId == previous && t.validMask == mask &&
+                        t.flowMs >= 0 && t.fusionMs >= 0 && t.flowMs + t.fusionMs > 0,
+                    "invalid timestamps");
+        return batch;
+    }
+    static void compare(const Batch &actual, const Batch &expected, U mask) {
+        for (U j = 0; j < 3; ++j)
+            if (mask & (1u << j)) {
+                if (actual[j].empty() || actual[j] != expected[j]) {
+                    auto index = std::mismatch(actual[j].begin(), actual[j].end(), expected[j].begin()).first -
+                                 actual[j].begin();
+                    std::cerr << "mask=" << mask << " slot=" << j << " size=" << actual[j].size()
+                              << " pixel=" << index << " got=" << std::hex << actual[j].at(index)
+                              << " expected=" << expected[j].at(index) << std::dec << '\n';
+                    throw std::runtime_error("Pixel mismatch");
+                }
+                require(*std::min_element(actual[j].begin(), actual[j].end()) !=
+                            *std::max_element(actual[j].begin(), actual[j].end()),
+                        "Empty output");
+            }
+    }
+    void delayedFence() {
+        // Submit the history copy now, but place its completion marker later.
+        // The other slots may progress before that marker is signalled.
+        start();
+        begin();
+        fill(1);
+        auto in = input(1, 2, 0);
+        FxRtResult r{sizeof(r)};
+        require(api.record(stream, &in, &r) == FXRT_WARMUP, "initial warmup");
+        submit(1);
+#ifdef SAMPLE_VULKAN
+        ok(api.submitted(stream, 0, fence[0]), api);
+#else
+        ComPtr<ID3D12Fence> delayed;
+        check(d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&delayed)));
+        ok(api.submitted(stream, 0, delayed.Get(), 1), api);
+#endif
+        wait();
+        require(api.retire(stream, 0) == FXRT_NOT_READY, "unsignaled fence accepted");
+        auto before = api.imageBytes(stream);
+        // Preserve the old input while replacing all host images.
+#ifdef SAMPLE_VULKAN
+        VkImage old = image[0];
+        image[0] = {};
+        VkDeviceMemory oldMem = memory[0];
+        memory[0] = {};
+#else
+        auto old = image[0];
+#endif
+        resize(255, 139, rgba);
+        frame(0, 2, 2, 0);
+        auto overlap = api.imageBytes(stream);
+        require(overlap > before && api.retire(stream, 0) == FXRT_NOT_READY, "old history released early");
+#ifdef SAMPLE_VULKAN
+        check(vkQueueSubmit(queue, 0, nullptr, fence[0]));
+        check(vkWaitForFences(d, 1, &fence[0], VK_TRUE, 30000000000ull));
+#else
+        check(queue->Signal(delayed.Get(), 1));
+        check(delayed->SetEventOnCompletion(1, nullptr));
+#endif
+        ok(api.retire(stream, 0), api);
+        require(api.imageBytes(stream) == overlap - before, "stale history retained");
+#ifdef SAMPLE_VULKAN
+        vkDestroyImage(d, old, nullptr);
+        vkFreeMemory(d, oldMem, nullptr);
+#endif
+    }
+    void run() {
+        delayedFence();
+        start(false, 1);
+        begin();
+        auto in = input(1, 2, 1);
+        FxRtResult r{sizeof(r)};
+        require(api.record(stream, &in, &r) == FXRT_FAILED && !api.imageBytes(stream), "budget");
+        discard();
+        start();
+        frame(0, 1, 2, 1);
+        auto bytes = api.imageBytes(stream);
+        require(bytes > 0, "history missing");
+        begin();
+        in = input(2, 4, 7);
+        in.outputs[2] = in.outputs[0];
+        require(api.record(stream, &in, &r) == FXRT_INVALID, "alias");
+        in = input(2, 2, 3);
+        require(api.record(stream, &in, &r) == FXRT_INVALID, "mask");
+        discard();
+        frame(1, 2, 4, 5, 0, true);
+        auto a = frame(1, 3, 2, 1);
+        compare(a, baseline(1, 3, 2), 1);
+        auto b = frame(3, 4, 4, 7);
+        compare(b, baseline(3, 4, 4), 7);
+        frame(4, 5, 2, 0);
+        auto c = frame(5, 6, 3, 2);
+        compare(c, baseline(5, 6, 3), 2);
+        auto e = frame(6, 7, 4, 3);
+        compare(e, baseline(6, 7, 4), 3);
+        frame(0, 8, 2, 1, FXRT_RESET_BEFORE);
+        frame(0, 7, 2, 1);
+        ok(api.reset(stream), api);
+        frame(0, 9, 2, 0);
+        resize(319, 179, rgb10);
+        frame(0, 10, 4, 7);
+        auto rgb = frame(10, 11, 4, 5);
+        compare(rgb, baseline(10, 11, 4), 5);
+        resize(319, 179, bgra);
+        frame(0, 12, 3, 3);
+        auto bg = frame(12, 13, 3, 3);
+        compare(bg, baseline(12, 13, 3), 3);
+        for (auto f : {unorm16, float16}) {
+            U flags = 0;
+            ok(api.queryFormat(stream, f, &flags), api);
+            if (flags != (FX_SDR_INPUT | FX_SDR_OUTPUT)) {
+                std::cout << "Skipping unsupported format " << f << '\n';
+                continue;
+            }
+            resize(181, 99, f);
+            frame(0, 14, 2, 1);
+            auto high = frame(14, 15, 2, 1);
+            compare(high, baseline(14, 15, 2), 1);
+        }
+        resize(813, 183, rgba);
+        for (bool fast : {false, true}) {
+            start(fast);
+            for (U rate : {3u, 4u}) {
+                frame(0, 1, rate, 0, FXRT_RESET_BEFORE);
+                auto all = frame(1, 2, rate, (1u << (rate - 1)) - 1);
+                for (U j = 0; j < rate - 1; ++j) {
+                    frame(0, 1, rate, 0, FXRT_RESET_BEFORE);
+                    auto single = frame(1, 2, rate, 1u << j);
+                    compare(single, all, 1u << j);
+                }
+            }
+        }
+        std::cout << "Realtime parity passed; timing=" << timed << " image bytes=" << api.imageBytes(stream)
+                  << '\n';
+    }
+};
+int main(int argc, char **argv) try {
+    Test t;
+    t.init(argc > 1 ? std::stoul(argv[1]) : 0);
+    t.run();
+    return 0;
+} catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}
