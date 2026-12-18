@@ -29,6 +29,9 @@ FX_API FxContext* fxCreate(const wchar_t* shader, int adapter);
 FX_API const wchar_t* fxAdapter(FxContext* context);
 FX_API const char* fxLastError(void);
 FX_API void fxDestroy(FxContext* context);
+// Optional integer translation of isolated sprites on flat backgrounds.
+// Disabled by default. Requires embedded shaders, affects pure flow only.
+FX_API int fxSetPixelArt(FxContext* context, int enabled);
 // Opt in to R8G8_UNORM for the two luminance channels (default R16G16_FLOAT).
 // Applies to both context types. At the next use, only levels whose
 // luminance format changes are replaced if the resolution stays the same.

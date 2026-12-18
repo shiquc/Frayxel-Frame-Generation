@@ -53,6 +53,8 @@ class GpuTests(unittest.TestCase):
             path.write_bytes(src.read_bytes() + b"\n// custom source")
             with D3D11(shader=path) as gpu:
                 self.assertFalse(gpu.embedded_shaders)
+                if hasattr(gpu.lib, "fxSetPixelArt"):
+                    self.assertNotEqual(gpu.lib.fxSetPixelArt(gpu.handle, 1), 0)
                 path.write_bytes(b"#error source changed after creation")
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, 4),
                                               self.gpu.interpolate_batch(a, b, 4))
@@ -88,6 +90,45 @@ class GpuTests(unittest.TestCase):
                 gpu.interpolate(a, b)  # switch to RGBA model output and back
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, n), expected)
                 self.assertTrue(result.flags.owndata and result.flags.c_contiguous)
+
+    def test_pixel_art_translation_and_rejection(self):
+        if not hasattr(self.gpu.lib, "fxSetPixelArt"):
+            self.skipTest("Requires v0.6.5")
+        # A two-colour hollow sprite moves across both axes of a tile corner.
+        def frame(x, y):
+            image = np.full((263, 385, 3), (31, 73, 202), np.uint8)
+            image[y:y+21, x:x+18] = (242, 179, 51)
+            image[y+4:y+15, x+6:x+12] = (31, 73, 202)
+            image[y+1:y+8, x+2:x+5] = (191, 46, 87)
+            return image
+
+        a, b = frame(101, 99), frame(137, 123)
+        for fast in (False, True):
+            with D3D11(pixel_art=True, performance=fast, luma8=True) as gpu:
+                toggle = gpu.lib.fxSetPixelArt
+                self.assertNotEqual(toggle(None, 1), 0)
+                self.assertNotEqual(toggle(gpu.handle, 2), 0)
+                for n in (2, 3, 4):
+                    batch = gpu.interpolate_batch(a, b, n)
+                    for i, im in enumerate(batch, 1):
+                        target = frame(101 + 36*i//n, 99 + 24*i//n)
+                        np.testing.assert_array_equal(im[99:144, 101:155], target[99:144, 101:155])
+                    np.testing.assert_allclose(batch, gpu.interpolate_batch(b, a, n)[::-1], atol=1)
+                    if n != 3:
+                        np.testing.assert_array_equal(batch[n//2-1], gpu.interpolate(a, b, flow_only=True))
+                changed = b.copy()
+                changed[127, 140] = (7, 83, 123)
+                occluded = b.copy()
+                occluded[131:136, 137:155] = (31, 73, 202)
+                clipped = frame(0, 99)
+                cases = [(a, changed), (a, occluded), (clipped, frame(36, 123))]
+                rejected = [gpu.interpolate_batch(x, y, 4) for x, y in cases]
+                model = gpu.interpolate(a, b)
+                self.assertEqual(toggle(gpu.handle, 0), 0)
+                for result, (x, y) in zip(rejected, cases):
+                    np.testing.assert_array_equal(result, gpu.interpolate_batch(x, y, 4))
+                np.testing.assert_array_equal(model, gpu.interpolate(a, b))
+                self.assertFalse(np.array_equal(batch, gpu.interpolate_batch(a, b, 4)))
 
     def test_batch(self):
         a, _, b = synthetic(39)

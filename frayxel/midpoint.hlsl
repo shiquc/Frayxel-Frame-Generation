@@ -779,3 +779,140 @@ void gather(uint index : SV_DispatchThreadID) {
 #endif
     records[index] = r;
 }
+
+#ifdef FX_PIXEL_ART
+// Optional post-pass for a single, rigid piece of artwork over a flat
+// background. A group owns a disjoint 128x128 output tile. Only its search
+// extends beyond the tile. Rejected tiles keep the normal flow output.
+RWTexture2D<float4> secondFrame : register(u4);
+RWTexture2D<float4> thirdFrame : register(u5);
+groupshared int2 hintLo, hintHi, changeLo, changeHi;
+groupshared int2 loA, hiA, loB, hiB;
+groupshared uint invalid;
+
+#define EXTEND_BOX(lo, hi, p) { InterlockedMin(lo.x, p.x); InterlockedMin(lo.y, p.y); \
+                                InterlockedMax(hi.x, p.x); InterlockedMax(hi.y, p.y); }
+
+float3 spritePixel(int2 p, int2 offset, int2 first, int2 last, float3 bg) {
+    if (any(p < changeLo) || any(p > changeHi)) return imageA[p].rgb;
+    int2 src = p - offset;
+    if (any(src < first) || any(src > last)) return bg;
+    return imageA[src].rgb;
+}
+
+void putSprite(uint i, uint2 dst, float4 color) {
+    if (i == 1) outputImage[dst] = color;
+    else if (i == 2) secondFrame[dst] = color;
+    else thirdFrame[dst] = color;
+}
+
+[numthreads(16,16,1)]
+void sprite(uint2 tile : SV_GroupID, uint2 local : SV_GroupThreadID, uint lane : SV_GroupIndex) {
+    if (!lane) {
+        hintLo = changeLo = loA = loB = int2(size);
+        hintHi = changeHi = hiA = hiB = -1;
+        invalid = 0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    // coarsest is the downsampling factor of the selected luminance level.
+    int2 origin = int2(tile) * 128;
+    int2 minHint = int2(size), maxHint = -1;
+    [unroll] for (int y = -128; y <= 128; y += 128) {
+        [unroll] for (int x = -128; x <= 128; x += 128) {
+            int2 p = origin + int2(local) * 8 + int2(x,y);
+            if (all(p >= 0) && all(p < int2(size))) {
+                float2 l = luma[p / int(coarsest)];
+                if (l.x != l.y) {
+                    minHint = min(minHint, p);
+                    maxHint = max(maxHint, p);
+                }
+            }
+        }
+    }
+    if (any(maxHint - minHint > 96)) InterlockedOr(invalid, 1);
+    else if (maxHint.x >= 0) {
+        EXTEND_BOX(hintLo, hintHi, minHint)
+        EXTEND_BOX(hintLo, hintHi, maxHint)
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (invalid || hintHi.x < 0 || any(hintHi - hintLo > 96)) return;
+
+    // Find the exact changed rectangle, including antialiasing or small
+    // details missed by the coarse pass. Reject clipped objects.
+    int2 start = max(0, hintLo - 12);
+    int2 stop = min(int2(size), hintHi + 20);
+    for (int j = start.y + local.y; j < stop.y; j += 16) {
+        for (int i = start.x + local.x; i < stop.x; i += 16) {
+            int2 p = int2(i,j);
+            if (any(imageA[p].rgb != imageB[p].rgb)) EXTEND_BOX(changeLo, changeHi, p)
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    int2 first = changeLo, last = changeHi;
+    if (any(first > last) || any(first <= start) || any(last >= stop-1) ||
+        any(last - first >= 96)) return;
+
+    int2 center = (first + last) / 2;
+    float3 top = imageA[int2(center.x, first.y-1)].rgb;
+    float3 bottom = imageA[int2(center.x, last.y+1)].rgb;
+    float3 left = imageA[int2(first.x-1, center.y)].rgb;
+    float3 right = imageA[int2(last.x+1, center.y)].rgb;
+    float3 bg = all(top == left) || all(top == right) ? top : bottom;
+    if ((int)all(bg == top) + (int)all(bg == bottom) +
+        (int)all(bg == left) + (int)all(bg == right) < 3) return;
+
+    for (int y0 = first.y + local.y; y0 <= last.y; y0 += 16) {
+        for (int x0 = first.x + local.x; x0 <= last.x; x0 += 16) {
+            int2 p = int2(x0,y0);
+            if (any(imageA[p].rgb != bg)) EXTEND_BOX(loA, hiA, p)
+            if (any(imageB[p].rgb != bg)) EXTEND_BOX(loB, hiB, p)
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    int2 delta = loB - loA;
+    if (any(loA > hiA) || any(loB > hiB) || all(delta == 0) ||
+        any(hiB - hiA != delta) || any(hiA - loA < 1)) return;
+
+    // Every texel must agree, including holes and multicolour interiors.
+    for (int y1 = loA.y + local.y; y1 <= hiA.y; y1 += 16) {
+        for (int x1 = loA.x + local.x; x1 <= hiA.x; x1 += 16) {
+            int2 p = int2(x1,y1);
+            if (any(imageA[p].rgb != imageB[p + delta].rgb)) InterlockedOr(invalid, 1);
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (invalid) return;
+
+    bool packed = (passValue & 8) != 0;
+    int n = int(passValue & 7);
+    // Restore an unchanged one-grid-cell rim around the sprite. Round the
+    // same region to four pixels for both RGB and RGBA output layouts.
+    int2 begin = max(first - 4, origin);
+    int2 end = min(last + 4, origin + 127);
+    begin.x &= ~3;
+    end.x |= 3;
+    end = min(end, int2(size)-1);
+    if (any(begin > end) || any(begin < start) || any(end >= stop)) return;
+    for (int k = 1; k < n; ++k) {
+        int2 shift = int2(round(float2((n-k)*loA + k*loB) / n)) - loA;
+        for (int yy = begin.y + local.y; yy <= end.y; yy += 16) {
+            for (int xx = begin.x + local.x * (packed ? 4 : 1); xx <= end.x; xx += packed ? 64 : 16) {
+                int2 p = int2(xx,yy);
+                if (packed) {
+                    float3 c[4];
+                    [unroll] for (int t=0;t<4;++t) {
+                        int2 q = p + int2(t,0);
+                        c[t] = spritePixel(min(q,int2(size)-1),shift,loA,hiA,bg);
+                    }
+                    uint2 dst = uint2((xx/4)*3,yy);
+                    putSprite(k,dst,float4(c[0],c[1].r));
+                    if (xx+1 < int(size.x)) putSprite(k,dst+uint2(1,0),float4(c[1].gb,c[2].rg));
+                    if (xx+2 < int(size.x)) putSprite(k,dst+uint2(2,0),float4(c[2].b,c[3]));
+                } else putSprite(k,p,float4(spritePixel(p,shift,loA,hiA,bg),1));
+            }
+        }
+    }
+}
+#undef EXTEND_BOX
+#endif

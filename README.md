@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.4-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+**v0.6.5-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -20,7 +20,7 @@
 |3×|1/3、2/3|`triple-1.png`、`triple-2.png`|
 |4×|1/4、1/2、3/4|`quad-1.png`、`quad-2.png`、`quad-3.png`|
 
-显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率保持原 2× 行为，默认使用融合模型。升级时请同步替换 EXE 和 DLL。标准及性能模式的全部倍率都已预编译，开发包无需外置 HLSL。建议解压到新目录，避免旧版同名 HLSL 覆盖内置版本。
+显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率时默认使用 2× 融合模型，`--flow-only` 或 `--pixel-art` 会改用纯光流。升级时请同步替换 EXE 和 DLL。标准及性能模式的全部倍率都已预编译，开发包无需外置 HLSL。建议解压到新目录，避免旧版同名 HLSL 覆盖内置版本。
 
 ~~~python
 from frayxel.gpu import D3D11
@@ -39,6 +39,8 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 ~~~
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+[v0.6.5 像素画实测](BENCHMARK-v0.6.5.md)针对纯色背景上独立移动的小图案。用 `--multiplier 4 --luma8 --pixel-art` 试用，支持 2×、3× 和 4×。Python 用 `D3D11(luma8=True, pixel_art=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetPixelArt(fx, 1)` 开启，传 `0` 关闭。仅支持内置着色器的纯光流路径。默认关闭，3D 游戏建议保持关闭。角色落地、突然转向或中途被遮挡时仍可能错位。
 
 [v0.6.4 RGB 回读实测](BENCHMARK-v0.6.4.md)覆盖内存接口和精度切换。只需要 RGB 时可调用 `fxInterpolateRGB`，输入仍为两张 RGBA8，输出缓冲区为连续的 `(倍率 - 1) × 宽 × 高 × 3` 字节。内置着色器在 GPU 上打包，自定义 HLSL 由 CPU 去掉透明通道。Python 纯光流单帧和批量接口使用内置着色器时自动选择新路径。原有 RGBA 与纹理接口保持兼容。
 
