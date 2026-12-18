@@ -1,6 +1,6 @@
 # v0.5 第四十八轮 · 稀疏全局匹配与两种运动假设
 
-2026-12-17，Windows x64，NVIDIA T600 Laptop GPU。**继续推荐[第 42 轮](BENCHMARK-v0.5-dev42.md)的 `--flow-only --luma8`。** 本轮是[独立离线原型](experiments/sparse48/README.md)。96 组录像中双运动版有 67 组改善，汇总提高 0.051 dB。足球和受控前景横移有局部明显改善。林地和体素的连续画面退步，录像遗漏边缘增加。没有修改运行版、默认权重或常规依赖。
+2026-12-17，Windows x64，NVIDIA T600 Laptop GPU。**继续推荐[第 42 轮](BENCHMARK-v0.5-dev42.md)的 `--flow-only --luma8`。** 本轮是[独立离线原型](../../experiments/sparse48/README.md)。96 组录像中双运动版有 67 组改善，汇总提高 0.051 dB。足球和受控前景横移有局部明显改善。林地和体素的连续画面退步，录像遗漏边缘增加。没有修改运行版、默认权重或常规依赖。
 
 ## 验证的是什么
 

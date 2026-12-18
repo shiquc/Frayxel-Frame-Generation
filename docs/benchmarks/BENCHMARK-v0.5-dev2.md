@@ -65,11 +65,11 @@
 
 ## 复测
 
-在仓库根目录完成 [Release 构建与 Python 环境准备](README.md)，将自己的 1080p 输入按每对一个子目录放到 `$work/pairs` 中，文件名为 `a.png` 和 `b.png`。命令默认从排序后的路径中均匀选最多 48 对，指定 `--limit` 可修改。两个版本都需兼容当前 DLL。
+在仓库根目录完成 [Release 构建与 Python 环境准备](../../README.md)，将自己的 1080p 输入按每对一个子目录放到 `$work/pairs` 中，文件名为 `a.png` 和 `b.png`。命令默认从排序后的路径中均匀选最多 48 对，指定 `--limit` 可修改。两个版本都需兼容当前 DLL。
 
 ~~~powershell
 $work = Join-Path (Resolve-Path ..) ".test-tmp/my-v05"
-git archive -o "$work/base.zip" v0.4.0 frayxel/midpoint.hlsl frayxel/motion.json
+git archive -o "$work/base.zip" d0aa6f8497735b512ee6008eec52abcaadb21260 frayxel/midpoint.hlsl frayxel/motion.json
 Expand-Archive "$work/base.zip" -DestinationPath "$work/base"
 python -m frayxel.benchmark "$work/pairs" --baseline-shader "$work/base/frayxel/midpoint.hlsl" --baseline "$work/base/frayxel/motion.json" --csv "$work/ab.csv"
 ~~~

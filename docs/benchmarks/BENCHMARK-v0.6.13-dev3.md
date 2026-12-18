@@ -36,8 +36,8 @@ T600 上沿用 dev2 的 profile 方法，每后端 192 次同槽尺寸和格式�
 
 ## 宿主预算
 
-- [D3D12](native/frayxel_d3d12.h) 与 [Vulkan](native/frayxel_vk.h) 可用各自的 `fxCreateBudgeted` 入口在创建时传入上限，或在已有上下文调用 `fxSetScratchLimitD3D12`、`fxSetScratchLimitVulkan`。单位为字节，0 表示不限。旧入口默认不限。
+- [D3D12](../../native/frayxel_d3d12.h) 与 [Vulkan](../../native/frayxel_vk.h) 可用各自的 `fxCreateBudgeted` 入口在创建时传入上限，或在已有上下文调用 `fxSetScratchLimitD3D12`、`fxSetScratchLimitVulkan`。单位为字节，0 表示不限。旧入口默认不限。
 - 用 `fxScratchBytesD3D12` 或 `fxScratchBytesVulkan` 查询当前值。只统计内部临时图像及对齐占用，排除宿主输入输出、常量缓冲、描述符、驱动缓存。预算检查还会计入更换时尚未释放的旧槽。
 - 上限小于当前使用量时设置失败。换绑超限返回 −1，原槽继续可用。可等 GPU 完成后释放空闲槽再重试。对已知常用尺寸可提前分配，见[三槽说明](BENCHMARK-v0.6.13-dev2.md)。
 
-两张卡使用 64 MiB 临时图像预算跑过短测。四组持续测试按要求提前停止，最后一次采样在 171 至 174 秒附近，未做小时级稳定性结论。9 项 CTest 和 142 项 Python 测试通过。见[复测命令](experiments/native_sdr/README.md)。
+两张卡使用 64 MiB 临时图像预算跑过短测。四组持续测试按要求提前停止，最后一次采样在 171 至 174 秒附近，未做小时级稳定性结论。9 项 CTest 和 142 项 Python 测试通过。见[复测命令](../../experiments/native_sdr/README.md)。

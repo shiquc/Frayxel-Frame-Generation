@@ -12,7 +12,7 @@
 
 ## 宿主调用
 
-[D3D12 头文件](native/frayxel_d3d12.h)与 [Vulkan 头文件](native/frayxel_vk.h)都保留原创建和录制入口。`fxRecordD3D12` 和 `fxRecordVulkan` 等价于录制槽 0。可用槽范围为 0 到 2，未绑定或已释放的槽不能录制。以下片段假设同一上下文由单一宿主线程按序使用同一计算队列。
+[D3D12 头文件](../../native/frayxel_d3d12.h)与 [Vulkan 头文件](../../native/frayxel_vk.h)都保留原创建和录制入口。`fxRecordD3D12` 和 `fxRecordVulkan` 等价于录制槽 0。可用槽范围为 0 到 2，未绑定或已释放的槽不能录制。以下片段假设同一上下文由单一宿主线程按序使用同一计算队列。
 
 ```cpp
 // D3D12. doneValue 是这个槽最近一次提交后由队列 Signal 的值。
@@ -77,7 +77,7 @@ int recordVk(FxVulkan* fx, unsigned slot, unsigned w, unsigned h, VkFormat fmt,
 
 旧版 D3D12、Vulkan 测试程序直接加载新 DLL，在两张卡上均通过 1,024 级渐变自检。D3D12 调试层在两块卡的动态短测中未报告警告或错误。未启用 Vulkan 验证层。原生 CTest 9 项及 Python 测试 142 项通过。分别只启用 D3D12 或 Vulkan 的构建在 T600 上通过短测。另用 C 程序同时包含两个头文件，链接两套导入库，核对新增函数可调用并拒绝空上下文。
 
-复测命令见[原生验证程序说明](experiments/native_sdr/README.md)。源码目录中可执行下列命令复核整帧，替换构建目录、适配器编号与等大游戏图片。
+复测命令见[原生验证程序说明](../../experiments/native_sdr/README.md)。源码目录中可执行下列命令复核整帧，替换构建目录、适配器编号与等大游戏图片。
 
 ```powershell
 ctest --test-dir build -C Release --output-on-failure

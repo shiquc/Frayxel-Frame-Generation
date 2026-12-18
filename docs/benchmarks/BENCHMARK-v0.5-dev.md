@@ -75,7 +75,7 @@ PSNR 按合并 RGB 平方误差计算，单位 dB。表中候选使用新搜索�
 $work = Join-Path (Resolve-Path ..) ".test-tmp/my-v05"
 python -m frayxel.sequences prepare "$work/shots.json" "$work/split"
 python -m frayxel train "$work/split/train" --out "$work/run" --backend d3d11 --epochs 16 --seed 42 --squared-weight 3
-git archive -o "$work/base.zip" v0.4.0 frayxel/midpoint.hlsl frayxel/motion.json
+git archive -o "$work/base.zip" d0aa6f8497735b512ee6008eec52abcaadb21260 frayxel/midpoint.hlsl frayxel/motion.json
 Expand-Archive "$work/base.zip" -DestinationPath "$work/base"
 python -m frayxel.sequences compare "$work/split/val" --baseline-shader "$work/base/frayxel/midpoint.hlsl" --baseline "$work/base/frayxel/motion.json" --candidate "$work/run/model.json" --csv "$work/val.csv"
 ~~~

@@ -10,7 +10,7 @@ Frayxel Frame Generation（FXFG，帧跃）的 [Windows x64 开发包](packages/
 
 宿主界面只提供两个[合成档位](docs/integration.md#合成档位)。**标准版**默认使用全分辨率光流，优先保证画面质量。**性能版**减少搜索候选并启用半分辨率光流，降低 GPU 开销。两个档位均支持 2× 至 4× 和自适应生成，无需模型文件。
 
-[D3D11](native/frayxel_rt_d3d11.h) 沿用逐帧提交接口。[D3D12](native/frayxel_rt_d3d12.h) 和 [Vulkan](native/frayxel_rt_vk.h) 在宿主原生命令中录制，宿主确认提交或取消，并按完成栅栏回收资源。三者共用 [V1 数据结构](native/frayxel_rt.h)，支持历史快照、按需选槽和异步 GPU 分段计时。详见[接入指南](docs/integration.md)及[验证记录](BENCHMARK-v0.7.0-dev5.md)。
+[D3D11](native/frayxel_rt_d3d11.h) 沿用逐帧提交接口。[D3D12](native/frayxel_rt_d3d12.h) 和 [Vulkan](native/frayxel_rt_vk.h) 在宿主原生命令中录制，宿主确认提交或取消，并按完成栅栏回收资源。三者共用 [V1 数据结构](native/frayxel_rt.h)，支持历史快照、按需选槽和异步 GPU 分段计时。详见[接入指南](docs/integration.md)、[本版验证记录](docs/benchmarks/BENCHMARK-v0.7.0-dev5.md)及[全部评测报告](docs/benchmarks/)。
 
 默认只构建 D3D11。完整 SDK 需支持 SPIR-V 的 DXC 及 Vulkan SDK。安装单个组件时在最后一条命令追加 `--component D3D11`、`--component D3D12` 或 `--component Vulkan`。
 
@@ -49,11 +49,11 @@ with D3D11(luma8=True) as gpu:
 
 在 D3D11 宿主中，为每个中间帧准备一张独立的输出纹理。使用下方的 `fxCreateD3D11` 建立上下文后，可按以下方式提交整批。返回成功表示已提交命令，按 A、三个输出、B 的顺序使用画面。
 
-[v0.6.13-dev3 游戏快测与显存预算](BENCHMARK-v0.6.13-dev3.md)在 D3D12 和 Vulkan 中集中分配每个槽的临时图像显存。旧入口继续可用。需要限制临时图像用量时可改用 `fxCreateBudgetedD3D12` 或 `fxCreateBudgetedVulkan`，最后一个参数为字节数，0 表示不限额。
+[v0.6.13-dev3 游戏快测与显存预算](docs/benchmarks/BENCHMARK-v0.6.13-dev3.md)在 D3D12 和 Vulkan 中集中分配每个槽的临时图像显存。旧入口继续可用。需要限制临时图像用量时可改用 `fxCreateBudgetedD3D12` 或 `fxCreateBudgetedVulkan`，最后一个参数为字节数，0 表示不限额。
 
-[v0.6.13-dev2 动态纹理与稳定性实测](BENCHMARK-v0.6.13-dev2.md)增加 D3D12 和 Vulkan 的三槽绑定。宿主可以逐批更换输入、输出及 SDR 分辨率，原有录制函数继续使用槽 0。换绑前传入该槽上次提交的完成栅栏，返回 1 表示仍在忙，可改用其他空闲槽。更换交换链前先释放所有引用旧图的槽。开发包内运行 `sdr_d3d12.exe 0 --stress 0` 或 `sdr_vk.exe 0 --stress 0` 可快速自检，最后的 0 改为 600 可运行十分钟。
+[v0.6.13-dev2 动态纹理与稳定性实测](docs/benchmarks/BENCHMARK-v0.6.13-dev2.md)增加 D3D12 和 Vulkan 的三槽绑定。宿主可以逐批更换输入、输出及 SDR 分辨率，原有录制函数继续使用槽 0。换绑前传入该槽上次提交的完成栅栏，返回 1 表示仍在忙，可改用其他空闲槽。更换交换链前先释放所有引用旧图的槽。开发包内运行 `sdr_d3d12.exe 0 --stress 0` 或 `sdr_vk.exe 0 --stress 0` 可快速自检，最后的 0 改为 600 可运行十分钟。
 
-[v0.6.10 至 v0.6.13 接口与实测](BENCHMARK-v0.6.13.md)覆盖 10 位 SDR 和三个原生后端。图片命令行和 Python 继续使用 D3D11。宿主可按需链接独立的 [D3D12](native/frayxel_d3d12.h) 或 [Vulkan](native/frayxel_vk.h) 开发库。默认构建只启用 D3D11。源码构建可用 `-DFRAYXEL_D3D12=ON` 或 `-DFRAYXEL_VULKAN=ON` 单独启用附加后端，或用 `-DFRAYXEL_NATIVE_SDR=ON` 同时启用。D3D12 需要 DXC，Vulkan 需要支持 SPIR-V 的 DXC 和 Vulkan SDK。
+[v0.6.10 至 v0.6.13 接口与实测](docs/benchmarks/BENCHMARK-v0.6.13.md)覆盖 10 位 SDR 和三个原生后端。图片命令行和 Python 继续使用 D3D11。宿主可按需链接独立的 [D3D12](native/frayxel_d3d12.h) 或 [Vulkan](native/frayxel_vk.h) 开发库。默认构建只启用 D3D11。源码构建可用 `-DFRAYXEL_D3D12=ON` 或 `-DFRAYXEL_VULKAN=ON` 单独启用附加后端，或用 `-DFRAYXEL_NATIVE_SDR=ON` 同时启用。D3D12 需要 DXC，Vulkan 需要支持 SPIR-V 的 DXC 和 Vulkan SDK。
 
 D3D11 宿主可在分配纹理前调用 `fxQueryFormatD3D11`。例如，RGB10A2 输入输出均需要时，检查 `DXGI_FORMAT_R10G10B10A2_UNORM` 返回的标志是否同时包含 `FX_SDR_INPUT` 和 `FX_SDR_OUTPUT`。库不会自动降到 8 位。
 
@@ -63,9 +63,9 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
     throw std::runtime_error(fxLastError());
 ~~~
 
-内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](docs/benchmarks/BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
 
-[v0.6.9 纹理按需生成](BENCHMARK-v0.6.9.md)允许宿主在提交前跳过赶不上显示的时刻。比如 4× 只需要 3/4 帧时，仅需为该时刻提供一张输出纹理。
+[v0.6.9 纹理按需生成](docs/benchmarks/BENCHMARK-v0.6.9.md)允许宿主在提交前跳过赶不上显示的时刻。比如 4× 只需要 3/4 帧时，仅需为该时刻提供一张输出纹理。
 
 ~~~cpp
 ID3D11UnorderedAccessView* selected[] = {nullptr, nullptr, threeQuarters};
@@ -75,7 +75,7 @@ if (fxInterpolateSelectedD3D11(fx, a, b, 4, selected, 3))
 
 始终传入倍率减一项，保留原来的时间顺序。至少一项非空。所有时刻都来不及时，宿主直接跳过调用。原有 `fxInterpolateD3D11` 仍要求传齐输出。库不判断显示期限，也不会取消已提交的工作。
 
-[v0.6.8 内存传输实测](BENCHMARK-v0.6.8.md)覆盖连续插帧、CPU 回读和显存占用。若输入依次为 A、B、C、D，首批传 A 和 B，后续只上传新到的一张。每批仍独立估计两帧之间的运动。
+[v0.6.8 内存传输实测](docs/benchmarks/BENCHMARK-v0.6.8.md)覆盖连续插帧、CPU 回读和显存占用。若输入依次为 A、B、C、D，首批传 A 和 B，后续只上传新到的一张。每批仍独立估计两帧之间的运动。
 
 ~~~python
 with D3D11(luma8=True, half_flow=True) as gpu:
@@ -86,56 +86,56 @@ with D3D11(luma8=True, half_flow=True) as gpu:
 
 C 接口先用 `fxInterpolate` 或 `fxInterpolateRGB`，再调用 `fxInterpolateNext` 或 `fxInterpolateNextRGB`。输入始终是 RGBA8，新接口只需传入新帧。输出格式由本次调用决定。一个上下文只保留最近一张末帧，允许更改倍率。跳转、换源、尺寸变化、模型调用、特征采样或传输失败后，请重新提交一对原帧。纹理直连仍由宿主管理两张输入。
 
-[v0.6.7 高分辨率实测](BENCHMARK-v0.6.7.md)提供可选的半分辨率光流。1440p 或 4K 下需要降低 GPU 耗时时，可用 `--multiplier 4 --luma8 --half-flow`。运动估计的宽高各减半，合成仍直接读取全分辨率输入。再加 `--performance` 可省去半像素校正。细线、小物体和运动边缘可能出现更多误差，默认关闭。
+[v0.6.7 高分辨率实测](docs/benchmarks/BENCHMARK-v0.6.7.md)提供可选的半分辨率光流。1440p 或 4K 下需要降低 GPU 耗时时，可用 `--multiplier 4 --luma8 --half-flow`。运动估计的宽高各减半，合成仍直接读取全分辨率输入。再加 `--performance` 可省去半像素校正。细线、小物体和运动边缘可能出现更多误差，默认关闭。
 
 Python 使用 `D3D11(luma8=True, half_flow=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetHalfFlow(fx, 1)` 开启，传 `0` 关闭。支持两种内置着色器的 2×、3×、4× 纯光流，模型路径不受影响。短边不足 40 像素时自动使用原光流。
 
-[v0.6.6 快速横移实测](BENCHMARK-v0.6.6.md)针对两个输入帧之间存在大幅水平位移的场景。用 `--multiplier 4 --luma8 --wide-motion` 试用。Python 用 `D3D11(luma8=True, wide_motion=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetWideMotion(fx, 1)` 开启，传 `0` 关闭。支持内置标准和性能着色器的 2×、3× 和 4× 纯光流。重复纹理、透视变化可能造成误匹配，普通游戏建议保持默认关闭。
+[v0.6.6 快速横移实测](docs/benchmarks/BENCHMARK-v0.6.6.md)针对两个输入帧之间存在大幅水平位移的场景。用 `--multiplier 4 --luma8 --wide-motion` 试用。Python 用 `D3D11(luma8=True, wide_motion=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetWideMotion(fx, 1)` 开启，传 `0` 关闭。支持内置标准和性能着色器的 2×、3× 和 4× 纯光流。重复纹理、透视变化可能造成误匹配，普通游戏建议保持默认关闭。
 
-[v0.6.5 像素画实测](BENCHMARK-v0.6.5.md)针对纯色背景上独立移动的小图案。用 `--multiplier 4 --luma8 --pixel-art` 试用，支持 2×、3× 和 4×。Python 用 `D3D11(luma8=True, pixel_art=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetPixelArt(fx, 1)` 开启，传 `0` 关闭。仅支持内置着色器的纯光流路径。默认关闭，3D 游戏建议保持关闭。角色落地、突然转向或中途被遮挡时仍可能错位。
+[v0.6.5 像素画实测](docs/benchmarks/BENCHMARK-v0.6.5.md)针对纯色背景上独立移动的小图案。用 `--multiplier 4 --luma8 --pixel-art` 试用，支持 2×、3× 和 4×。Python 用 `D3D11(luma8=True, pixel_art=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetPixelArt(fx, 1)` 开启，传 `0` 关闭。仅支持内置着色器的纯光流路径。默认关闭，3D 游戏建议保持关闭。角色落地、突然转向或中途被遮挡时仍可能错位。
 
-[v0.6.4 RGB 回读实测](BENCHMARK-v0.6.4.md)覆盖内存接口和精度切换。只需要 RGB 时可调用 `fxInterpolateRGB`，输入仍为两张 RGBA8，输出缓冲区为连续的 `(倍率 - 1) × 宽 × 高 × 3` 字节。内置着色器在 GPU 上打包，自定义 HLSL 由 CPU 去掉透明通道。Python 纯光流单帧和批量接口使用内置着色器时自动选择新路径。原有 RGBA 与纹理接口保持兼容。
+[v0.6.4 RGB 回读实测](docs/benchmarks/BENCHMARK-v0.6.4.md)覆盖内存接口和精度切换。只需要 RGB 时可调用 `fxInterpolateRGB`，输入仍为两张 RGBA8，输出缓冲区为连续的 `(倍率 - 1) × 宽 × 高 × 3` 字节。内置着色器在 GPU 上打包，自定义 HLSL 由 CPU 去掉透明通道。Python 纯光流单帧和批量接口使用内置着色器时自动选择新路径。原有 RGBA 与纹理接口保持兼容。
 
-[v0.6.3 GPU 实测](BENCHMARK-v0.6.3.md)覆盖双向搜索和对称时刻合成。内置 3× 在一次合成调度中输出两帧，4× 另用原有中点路径。T600 上 1080p 整批 GPU 中位耗时分别降低 9.38% 和 7.49%。自定义 HLSL 沿用原有调度方式。
+[v0.6.3 GPU 实测](docs/benchmarks/BENCHMARK-v0.6.3.md)覆盖双向搜索和对称时刻合成。内置 3× 在一次合成调度中输出两帧，4× 另用原有中点路径。T600 上 1080p 整批 GPU 中位耗时分别降低 9.38% 和 7.49%。自定义 HLSL 沿用原有调度方式。
 
-[v0.6.2 实测](BENCHMARK-v0.6.2.md)记录启动耗时、批量回读和 Python 转换开销。C/C++ 可向两个创建函数传入 `FX_SHADER_STANDARD` 或 `FX_SHADER_PERFORMANCE`，通过 `fxUsesEmbeddedShaders(fx)` 检查是否使用内置着色器。
+[v0.6.2 实测](docs/benchmarks/BENCHMARK-v0.6.2.md)记录启动耗时、批量回读和 Python 转换开销。C/C++ 可向两个创建函数传入 `FX_SHADER_STANDARD` 或 `FX_SHADER_PERFORMANCE`，通过 `fxUsesEmbeddedShaders(fx)` 检查是否使用内置着色器。
 
 CLI 优先读取 EXE 旁的同名 HLSL。Python 标准模式优先读取包内的 `midpoint.hlsl`，性能模式优先读取 DLL 旁的 `midpoint-performance.hlsl`。文件与内置源码逐字节一致时复用预编译结果，有差异时动态编译。显式指定的路径必须存在。自定义着色器在创建时读取一次，首次 3× / 4× 按需从同一份源码编译额外入口。修改源码后请重建上下文。
 
-[连续帧验证](BENCHMARK-v0.6-validation.md)覆盖 15 个镜头、3,454 次过渡。3× 和 4× 在两张插帧之间的运动边缘误差较高，尤其要留意 2D 小物体。使用 `python -m frayxel.batch_sequence data/test runs/temporal.csv` 复测。
+[连续帧验证](docs/benchmarks/BENCHMARK-v0.6-validation.md)覆盖 15 个镜头、3,454 次过渡。3× 和 4× 在两张插帧之间的运动边缘误差较高，尤其要留意 2D 小物体。使用 `python -m frayxel.batch_sequence data/test runs/temporal.csv` 复测。
 
 <details>
 <summary>v0.5 研究记录与历史版本</summary>
 
-[第 49 轮预训练教师和蒸馏](BENCHMARK-v0.5-dev49.md)比较 教师模型、三个 4,200 参数学生及双路混合。96 组录像中，光流与教师输出的学习混合提高 0.343 dB，等权混合提高 0.352 dB。纯蒸馏只提高 0.012 dB，遗漏边缘增加。两种混合都需要完整教师输出，保留[离线实验](experiments/teacher49/README.md)，运行版继续推荐第 42 轮 `--flow-only --luma8`。
+[第 49 轮预训练教师和蒸馏](docs/benchmarks/BENCHMARK-v0.5-dev49.md)比较 教师模型、三个 4,200 参数学生及双路混合。96 组录像中，光流与教师输出的学习混合提高 0.343 dB，等权混合提高 0.352 dB。纯蒸馏只提高 0.012 dB，遗漏边缘增加。两种混合都需要完整教师输出，保留[离线实验](experiments/teacher49/README.md)，运行版继续推荐第 42 轮 `--flow-only --luma8`。
 
-[第 48 轮稀疏全局匹配](BENCHMARK-v0.5-dev48.md)在 10% 区块内尝试两种运动。96 组录像汇总比第 42 轮提高 0.051 dB，2D 连续画面提高 0.216 dB，林地下降 0.717 dB。保留[离线实验](experiments/sparse48/README.md)，建议继续使用第 42 轮 `--flow-only --luma8`。
+[第 48 轮稀疏全局匹配](docs/benchmarks/BENCHMARK-v0.5-dev48.md)在 10% 区块内尝试两种运动。96 组录像汇总比第 42 轮提高 0.051 dB，2D 连续画面提高 0.216 dB，林地下降 0.717 dB。保留[离线实验](experiments/sparse48/README.md)，建议继续使用第 42 轮 `--flow-only --luma8`。
 
-[第 47 轮双向运动网络](BENCHMARK-v0.5-dev47.md)用两帧直接预测中点采样位置和可见性。96 组录像汇总为 28.05 dB，低于第 42 轮的 29.26 dB，五类连续镜头的运动边缘时序误差都增加。保留[独立 CPU 实验](experiments/midpoint47/README.md)，暂停这版网络的 GPU 移植。推荐继续用第 42 轮 `--flow-only --luma8`。
+[第 47 轮双向运动网络](docs/benchmarks/BENCHMARK-v0.5-dev47.md)用两帧直接预测中点采样位置和可见性。96 组录像汇总为 28.05 dB，低于第 42 轮的 29.26 dB，五类连续镜头的运动边缘时序误差都增加。保留[独立 CPU 实验](experiments/midpoint47/README.md)，暂停这版网络的 GPU 移植。推荐继续用第 42 轮 `--flow-only --luma8`。
 
-[第 46 轮低分辨率运动传播](BENCHMARK-v0.5-dev46.md)让每个 4×4 区块从邻近位置借用运动。T600 上 1080p 总 P95 为 2.131 ms，仅用中心位移的对照版为 1.708 ms。邻域版相对第 42 轮的 96 组录像汇总 PSNR 增加 0.056 dB，净多遗漏 34,485 个参考边缘像素。两版都留作独立实验，继续推荐第 42 轮 `--flow-only --luma8`。
+[第 46 轮低分辨率运动传播](docs/benchmarks/BENCHMARK-v0.5-dev46.md)让每个 4×4 区块从邻近位置借用运动。T600 上 1080p 总 P95 为 2.131 ms，仅用中心位移的对照版为 1.708 ms。邻域版相对第 42 轮的 96 组录像汇总 PSNR 增加 0.056 dB，净多遗漏 34,485 个参考边缘像素。两版都留作独立实验，继续推荐第 42 轮 `--flow-only --luma8`。
 
-[第 45 轮局部运动修正](BENCHMARK-v0.5-dev45.md)在两路光流附近重新采样，由 145 参数模型判断是否采用新颜色。96 组录像中 89 组 PSNR 提高，汇总只增加 0.019 dB，净多遗漏 50,068 个真实边缘像素。T600 上 1080p GPU 总 P95 从 1.470 增至 2.074 ms。推荐继续使用第 42 轮 `--flow-only --luma8`，常规运行版未改动。
+[第 45 轮局部运动修正](docs/benchmarks/BENCHMARK-v0.5-dev45.md)在两路光流附近重新采样，由 145 参数模型判断是否采用新颜色。96 组录像中 89 组 PSNR 提高，汇总只增加 0.019 dB，净多遗漏 50,068 个真实边缘像素。T600 上 1080p GPU 总 P95 从 1.470 增至 2.074 ms。推荐继续使用第 42 轮 `--flow-only --luma8`，常规运行版未改动。
 
-[第 44 轮轻量 AI 实测](BENCHMARK-v0.5-dev44.md)保留第 42 轮的 `--flow-only --luma8` 作为推荐配置。57 参数模型调节原图均值占比，96 组录像汇总 PSNR 提高 0.030 dB，遗漏边缘从 9.53% 增至 10.04%，T600 上 1080p 总 P95 从 1.469 增至 1.651 ms。实验着色器单独导出，常规构建和默认权重不变。
+[第 44 轮轻量 AI 实测](docs/benchmarks/BENCHMARK-v0.5-dev44.md)保留第 42 轮的 `--flow-only --luma8` 作为推荐配置。57 参数模型调节原图均值占比，96 组录像汇总 PSNR 提高 0.030 dB，遗漏边缘从 9.53% 增至 10.04%，T600 上 1080p 总 P95 从 1.469 增至 1.651 ms。实验着色器单独导出，常规构建和默认权重不变。
 
-[第 43 轮路线评估](BENCHMARK-v0.5-dev43.md)保留第 42 轮运行版。额外复核运动轨迹让 96 组录像汇总提高 0.020 dB，1080p GPU 总 P95 增加 12.7%。现有 AI 在同一批录像上也未超过纯光流。
+[第 43 轮路线评估](docs/benchmarks/BENCHMARK-v0.5-dev43.md)保留第 42 轮运行版。额外复核运动轨迹让 96 组录像汇总提高 0.020 dB，1080p GPU 总 P95 增加 12.7%。现有 AI 在同一批录像上也未超过纯光流。
 
-[第 42 轮重复纹理实测](BENCHMARK-v0.5-dev42.md)在 D3D11 纯光流最粗层复核另一种位移。推荐先试 `--flow-only --luma8`，T600 Laptop GPU 上 1080p 总 P95 为 1.465 ms。60 组新增条纹的旧位置平均误差下降 22%，其中 12 组变差。96 组游戏录像的逐帧 MSE 不变，林地列车有局部回退。请同时更新 DLL 和着色器。
+[第 42 轮重复纹理实测](docs/benchmarks/BENCHMARK-v0.5-dev42.md)在 D3D11 纯光流最粗层复核另一种位移。推荐先试 `--flow-only --luma8`，T600 Laptop GPU 上 1080p 总 P95 为 1.465 ms。60 组新增条纹的旧位置平均误差下降 22%，其中 12 组变差。96 组游戏录像的逐帧 MSE 不变，林地列车有局部回退。请同时更新 DLL 和着色器。
 
-[第 41 轮运动细线实测](BENCHMARK-v0.5-dev41.md)改进 D3D11 纯光流对移动边缘的采样与合成。推荐先试 `--flow-only --luma8`。T600 Laptop GPU 上 1080p 总 P95 为 1.442 ms，96 组录像中 82 组优于第 40 轮同档。体素和赛车遗漏边缘减少，重复细线的旧位置仍可能留下残影。模型融合、训练和 CPU 参考版保持原样。
+[第 41 轮运动细线实测](docs/benchmarks/BENCHMARK-v0.5-dev41.md)改进 D3D11 纯光流对移动边缘的采样与合成。推荐先试 `--flow-only --luma8`。T600 Laptop GPU 上 1080p 总 P95 为 1.442 ms，96 组录像中 82 组优于第 40 轮同档。体素和赛车遗漏边缘减少，重复细线的旧位置仍可能留下残影。模型融合、训练和 CPU 参考版保持原样。
 
-[第 40 轮纯光流实测](BENCHMARK-v0.5-dev40.md)在合成时检查两条轨迹的端点是否一致，并结合绝对和相对色差分配权重。1080p 八候选全 8 位总 P95 为 1.436 ms，96 组录像中 82 组比上轮同档提高。新增混合精度档，P95 为 1.483 ms，合成暗场和体素地形误差更低。两档均有部分细边缘损失。需同步更新 EXE、DLL 和着色器。
+[第 40 轮纯光流实测](docs/benchmarks/BENCHMARK-v0.5-dev40.md)在合成时检查两条轨迹的端点是否一致，并结合绝对和相对色差分配权重。1080p 八候选全 8 位总 P95 为 1.436 ms，96 组录像中 82 组比上轮同档提高。新增混合精度档，P95 为 1.483 ms，合成暗场和体素地形误差更低。两档均有部分细边缘损失。需同步更新 EXE、DLL 和着色器。
 
-[第 39 轮亮度精度实测](BENCHMARK-v0.5-dev39.md)新增 D3D11 推理选项 `--luma8`。在 T600 Laptop GPU 上，1080p 八候选纯光流总 P95 从 2.010 降到 1.422 ms，四候选从 1.780 降到 1.292 ms。96 组游戏录像的汇总 PSNR 基本持平，暗场和部分运动边缘会退化。默认保留原精度。
+[第 39 轮亮度精度实测](docs/benchmarks/BENCHMARK-v0.5-dev39.md)新增 D3D11 推理选项 `--luma8`。在 T600 Laptop GPU 上，1080p 八候选纯光流总 P95 从 2.010 降到 1.422 ms，四候选从 1.780 降到 1.292 ms。96 组游戏录像的汇总 PSNR 基本持平，暗场和部分运动边缘会退化。默认保留原精度。
 
-[第 38 轮纯光流实测](BENCHMARK-v0.5-dev38.md)改进 D3D11 的 `--flow-only`。它按修正后的双向颜色误差分配权重，在两条轨迹都不可靠时有限度地混入原图均值。可以配合 `--performance`。需要同步更新 DLL 和着色器。默认 AI、训练采样和 CPU 参考版不变。
+[第 38 轮纯光流实测](docs/benchmarks/BENCHMARK-v0.5-dev38.md)改进 D3D11 的 `--flow-only`。它按修正后的双向颜色误差分配权重，在两条轨迹都不可靠时有限度地混入原图均值。可以配合 `--performance`。需要同步更新 DLL 和着色器。默认 AI、训练采样和 CPU 参考版不变。
 
-[第 37 轮 CUDA 实验与复测方法](BENCHMARK-v0.5-dev37.md) · [第 36 轮局部细化](BENCHMARK-v0.5-dev36.md)。CUDA 原型仅供离线对照，常规构建和运行无需 CUDA。T600 上 CUDA 融合更快，含纹理交接的总耗时仍高于 D3D11 性能模式。
+[第 37 轮 CUDA 实验与复测方法](docs/benchmarks/BENCHMARK-v0.5-dev37.md) · [第 36 轮局部细化](docs/benchmarks/BENCHMARK-v0.5-dev36.md)。CUDA 原型仅供离线对照，常规构建和运行无需 CUDA。T600 上 CUDA 融合更快，含纹理交接的总耗时仍高于 D3D11 性能模式。
 
-[v0.5 第三十五轮实测](BENCHMARK-v0.5-dev35.md) · [第三十四轮实测](BENCHMARK-v0.5-dev34.md) · [第三十三轮实测](BENCHMARK-v0.5-dev33.md) · [第三十二轮实测](BENCHMARK-v0.5-dev32.md) · [第三十一轮实测](BENCHMARK-v0.5-dev31.md) · [第三十轮实测](BENCHMARK-v0.5-dev30.md) · [第二十九轮实测](BENCHMARK-v0.5-dev29.md) · [第二十八轮实测](BENCHMARK-v0.5-dev28.md) · [第二十七轮实测](BENCHMARK-v0.5-dev27.md) · [v0.5 第三轮实测](BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.3.0)
+[v0.5 第三十五轮实测](docs/benchmarks/BENCHMARK-v0.5-dev35.md) · [第三十四轮实测](docs/benchmarks/BENCHMARK-v0.5-dev34.md) · [第三十三轮实测](docs/benchmarks/BENCHMARK-v0.5-dev33.md) · [第三十二轮实测](docs/benchmarks/BENCHMARK-v0.5-dev32.md) · [第三十一轮实测](docs/benchmarks/BENCHMARK-v0.5-dev31.md) · [第三十轮实测](docs/benchmarks/BENCHMARK-v0.5-dev30.md) · [第二十九轮实测](docs/benchmarks/BENCHMARK-v0.5-dev29.md) · [第二十八轮实测](docs/benchmarks/BENCHMARK-v0.5-dev28.md) · [第二十七轮实测](docs/benchmarks/BENCHMARK-v0.5-dev27.md) · [v0.5 第三轮实测](docs/benchmarks/BENCHMARK-v0.5-dev3.md) · [第二轮与测速方法](docs/benchmarks/BENCHMARK-v0.5-dev2.md) · [首轮与连续帧导入](docs/benchmarks/BENCHMARK-v0.5-dev.md) · [开发路线](ROADMAP.md) · [实现、依赖与权重来源](PROVENANCE.md) · [v0.4.0 实机录像评测](docs/benchmarks/BENCHMARK-v0.4.md) · [上一版 v0.3.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/821213402e63fbe5183dff10747c75ff8e0420e7)
 
-当前 main 的 GPU 版沿用[第五轮](BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。[第十三轮](BENCHMARK-v0.5-dev13.md)增加相对纯光流的融合损失和评测指标，保持默认权重不变。[第十四轮](BENCHMARK-v0.5-dev14.md)支持用连续镜头训练融合网络的时序一致性。[第十五轮](BENCHMARK-v0.5-dev15.md)增加双路失配诊断，遮挡颜色修正实验因时序回退未启用。[第十六轮](BENCHMARK-v0.5-dev16.md)扩大快速运动区域的精细层采样范围。[第十七轮](BENCHMARK-v0.5-dev17.md)调整快速运动的横纵采样位置并评测运动边缘。[第十八轮](BENCHMARK-v0.5-dev18.md)按位移区间诊断融合收益并测试评分校准。[第十九轮](BENCHMARK-v0.5-dev19.md)支持加载推理模型开始微调，保留原默认权重。[第二十轮](BENCHMARK-v0.5-dev20.md)降低精细层扩大采样范围的位移门槛，并固定基准失配位置做对照。[第二十一轮](BENCHMARK-v0.5-dev21.md)跟踪新增与消除的双路失配。[第二十二轮](BENCHMARK-v0.5-dev22.md)按基准运动轨迹偏差统计误差变化。[第二十三轮](BENCHMARK-v0.5-dev23.md)增加运动边缘时序误差统计。[第二十四轮](BENCHMARK-v0.5-dev24.md)增加固定原图均值权重下的双向融合诊断。[第二十五轮](BENCHMARK-v0.5-dev25.md)增加双向融合监督，使用新赛车镜头独立复核游戏微调权重。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/v0.4.0)。
+当前 main 的 GPU 版沿用[第五轮](docs/benchmarks/BENCHMARK-v0.5-dev5.md)的中点轨迹选择、[第六轮](docs/benchmarks/BENCHMARK-v0.5-dev6.md)的零误差提前退出和精细层双运动候选。[第七轮](docs/benchmarks/BENCHMARK-v0.5-dev7.md)根据局部匹配代价调整中间层的采样范围。[第八轮](docs/benchmarks/BENCHMARK-v0.5-dev8.md)合并两个方向的部分融合计算，保留第七轮光流和默认权重。[第九轮](docs/benchmarks/BENCHMARK-v0.5-dev9.md)在大位移区域扩大亮度采样范围。[第十轮](docs/benchmarks/BENCHMARK-v0.5-dev10.md)在粗层对较差的局部匹配增加半像素细化与远距离搜索。[第十一轮](docs/benchmarks/BENCHMARK-v0.5-dev11.md)在中间层沿水平和垂直方向寻找更快的前景运动。[第十二轮](docs/benchmarks/BENCHMARK-v0.5-dev12.md)将这组额外候选限制在位移超过一个网格间距的区域。[第十三轮](docs/benchmarks/BENCHMARK-v0.5-dev13.md)增加相对纯光流的融合损失和评测指标，保持默认权重不变。[第十四轮](docs/benchmarks/BENCHMARK-v0.5-dev14.md)支持用连续镜头训练融合网络的时序一致性。[第十五轮](docs/benchmarks/BENCHMARK-v0.5-dev15.md)增加双路失配诊断，遮挡颜色修正实验因时序回退未启用。[第十六轮](docs/benchmarks/BENCHMARK-v0.5-dev16.md)扩大快速运动区域的精细层采样范围。[第十七轮](docs/benchmarks/BENCHMARK-v0.5-dev17.md)调整快速运动的横纵采样位置并评测运动边缘。[第十八轮](docs/benchmarks/BENCHMARK-v0.5-dev18.md)按位移区间诊断融合收益并测试评分校准。[第十九轮](docs/benchmarks/BENCHMARK-v0.5-dev19.md)支持加载推理模型开始微调，保留原默认权重。[第二十轮](docs/benchmarks/BENCHMARK-v0.5-dev20.md)降低精细层扩大采样范围的位移门槛，并固定基准失配位置做对照。[第二十一轮](docs/benchmarks/BENCHMARK-v0.5-dev21.md)跟踪新增与消除的双路失配。[第二十二轮](docs/benchmarks/BENCHMARK-v0.5-dev22.md)按基准运动轨迹偏差统计误差变化。[第二十三轮](docs/benchmarks/BENCHMARK-v0.5-dev23.md)增加运动边缘时序误差统计。[第二十四轮](docs/benchmarks/BENCHMARK-v0.5-dev24.md)增加固定原图均值权重下的双向融合诊断。[第二十五轮](docs/benchmarks/BENCHMARK-v0.5-dev25.md)增加双向融合监督，使用新赛车镜头独立复核游戏微调权重。稳定版本见 [v0.4.0](https://github.com/shiquc/Frayxel-Frame-Generation/tree/d0aa6f8497735b512ee6008eec52abcaadb21260)。
 
 </details>
 
@@ -155,7 +155,7 @@ cmake --build build --config Release
 
 前三条命令可直接使用已有的 8 位 SDR 图片。第四条使用纯光流，跳过融合网络并保留固定白色笔画保护。最后一条使用自训模型。独立运行时将 `frayxel.exe`、`frayxel_gpu.dll` 和 `motion.json` 放在同一目录，目标电脑需要 x64 Visual C++ 运行库。程序默认选择独立显存最多的硬件适配器。
 
-可选的 `--performance` 将精细层每方向的候选从 8 个减至 4 个，保留全分辨率融合。T600 上 1080p AI 总 P95 降低约 9%，赛车回归集 PSNR 下降约 0.052 dB，详见[性能与画质对照](BENCHMARK-v0.5-dev35.md)。默认仍使用完整搜索。该选项可与纯光流或指定模型搭配。
+可选的 `--performance` 将精细层每方向的候选从 8 个减至 4 个，保留全分辨率融合。T600 上 1080p AI 总 P95 降低约 9%，赛车回归集 PSNR 下降约 0.052 dB，详见[性能与画质对照](docs/benchmarks/BENCHMARK-v0.5-dev35.md)。默认仍使用完整搜索。该选项可与纯光流或指定模型搭配。
 
 ~~~powershell
 .\build\Release\frayxel.exe A.png B.png outputs\fast.png --performance
@@ -269,7 +269,7 @@ python -m frayxel train data/demo/train --backend d3d11 --resume --epochs 4 --ou
 python -m frayxel train data/sequences/train --backend d3d11 --init-model frayxel/motion.json --learning-rate 0.00025 --squared-weight 2 --spatial-weight 0.1 --epochs 3 --out ../.test-tmp/spatial
 ~~~
 
-训练时会再遍历一次主训练集提取像素对，核对内容指纹并缓存样本。推理不增加采样或网络参数。续训自动沿用原系数，旧检查点没有此字段时按 0 处理。使用了空间差分的检查点请用支持该参数的版本续训。[第二十七轮](BENCHMARK-v0.5-dev27.md)记录了与普通微调的对照，当前默认模型保持不变。
+训练时会再遍历一次主训练集提取像素对，核对内容指纹并缓存样本。推理不增加采样或网络参数。续训自动沿用原系数，旧检查点没有此字段时按 0 处理。使用了空间差分的检查点请用支持该参数的版本续训。[第二十七轮](docs/benchmarks/BENCHMARK-v0.5-dev27.md)记录了与普通微调的对照，当前默认模型保持不变。
 
 ### 可选的时序训练
 
@@ -323,7 +323,7 @@ write_rgb("outputs/mid.png", mid)
 
 ## 训练和对比
 
-[v0.5 第四轮融合对照](BENCHMARK-v0.5-dev4.md)记录了评分缩放实验。默认权重沿用 v0.4.0。可单独导出实验权重并检查相对纯光流的逐帧收益。
+[v0.5 第四轮融合对照](docs/benchmarks/BENCHMARK-v0.5-dev4.md)记录了评分缩放实验。默认权重沿用 v0.4.0。可单独导出实验权重并检查相对纯光流的逐帧收益。
 
 ~~~powershell
 $work = Join-Path (Resolve-Path ..) ".test-tmp/fusion-review"
@@ -355,7 +355,7 @@ python -m frayxel scale-model frayxel/motion.json ../.test-tmp/calibrated.json -
 
 ### 独立测试候选着色器
 
-在[交替测速](BENCHMARK-v0.5-dev2.md#复测)命令上增加 --candidate-shader 可直接比较两份 HLSL。省略时使用项目内的 midpoint.hlsl。--candidate 单独指定候选模型，默认使用 motion.json。以下示例使用同一套默认权重，pairs 下每组含 1920×1080 的 a.png 和 b.png。
+在[交替测速](docs/benchmarks/BENCHMARK-v0.5-dev2.md#复测)命令上增加 --candidate-shader 可直接比较两份 HLSL。省略时使用项目内的 midpoint.hlsl。--candidate 单独指定候选模型，默认使用 motion.json。以下示例使用同一套默认权重，pairs 下每组含 1920×1080 的 a.png 和 b.png。
 
 同档比较时，亮度精度需要在两侧分别指定。全 8 位使用 `--baseline-luma8 --candidate-luma8`，混合精度使用 `--baseline-luma-mixed --candidate-luma-mixed`。省略对应一侧的精度参数时，该侧使用半精度亮度。
 
@@ -372,7 +372,7 @@ python -m frayxel.benchmark "$work/pairs" --baseline-shader frayxel/midpoint.hls
 python -m frayxel.flow_oracle ../.test-tmp/triplets ../.test-tmp/flow-bounds.csv --samples 24576 --seed 43
 ~~~
 
-CSV 分整帧与运动边缘，分别列出仅改变方向权重、仅改变原图均值占比、同时改变三种颜色权重时能消除的平方误差比例。三者共享同一个基准，不能相加。无误差时百分比留空。计算方法和限制见[第 43 轮报告](BENCHMARK-v0.5-dev43.md)。
+CSV 分整帧与运动边缘，分别列出仅改变方向权重、仅改变原图均值占比、同时改变三种颜色权重时能消除的平方误差比例。三者共享同一个基准，不能相加。无误差时百分比留空。计算方法和限制见[第 43 轮报告](docs/benchmarks/BENCHMARK-v0.5-dev43.md)。
 
 ### 评估局部运动修正
 
@@ -382,7 +382,7 @@ CSV 分整帧与运动边缘，分别列出仅改变方向权重、仅改变原�
 python -m frayxel.shift_oracle ../.test-tmp/triplets ../.test-tmp/shift.csv --blocks 1024 --seed 4500
 ~~~
 
-加上 `--candidate-shader 路径/shift2.hlsl` 可同时比较实验着色器与纯光流在整帧找回和丢失的边缘像素。该参数可省略。各半径行共享相同的整帧计数，不能累加。半径 1 的行另列出双路失配处在五种位置上的颜色覆盖情况。字段解释和局限见[第 45 轮报告](BENCHMARK-v0.5-dev45.md#复测)。
+加上 `--candidate-shader 路径/shift2.hlsl` 可同时比较实验着色器与纯光流在整帧找回和丢失的边缘像素。该参数可省略。各半径行共享相同的整帧计数，不能累加。半径 1 的行另列出双路失配处在五种位置上的颜色覆盖情况。字段解释和局限见[第 45 轮报告](docs/benchmarks/BENCHMARK-v0.5-dev45.md#复测)。
 
 ### 复测邻域运动能覆盖多少失配
 
@@ -392,7 +392,7 @@ python -m frayxel.shift_oracle ../.test-tmp/triplets ../.test-tmp/shift.csv --bl
 python -m frayxel.grid_oracle ../.test-tmp/triplets ../.test-tmp/grid.csv --blocks 1024 --seed 4500
 ~~~
 
-CSV 中的 `covered_pct` 表示上述固定失配像素中至少有一个可用颜色的比例。`paired_saved_pct` 和 `any_saved_pct` 允许离线查看真实中点，按块选择端点均值或再允许单侧颜色。后两列是全部抽样点的平方误差收益上限。实验版需要配套 DLL，详见[第 46 轮报告](BENCHMARK-v0.5-dev46.md)。
+CSV 中的 `covered_pct` 表示上述固定失配像素中至少有一个可用颜色的比例。`paired_saved_pct` 和 `any_saved_pct` 允许离线查看真实中点，按块选择端点均值或再允许单侧颜色。后两列是全部抽样点的平方误差收益上限。实验版需要配套 DLL，详见[第 46 轮报告](docs/benchmarks/BENCHMARK-v0.5-dev46.md)。
 
 ### 复测第 44 轮轻量 AI
 
@@ -405,11 +405,11 @@ python -m frayxel.fallback "$work/mix" "$work/ai44"
 python -m frayxel.benchmark "$work/pairs" --baseline-shader frayxel/midpoint.hlsl --candidate-shader "$work/ai44/fallback.hlsl" --baseline frayxel/motion.json --baseline-luma8 --candidate-luma8 --csv "$work/ai44/perf.csv"
 ~~~
 
-网络参数已写入实验着色器的 `FX_FLOW_ONLY` 分支。看计时表的 `flow` 行，`ai` 行仍走原有模型。超过内置性能预算时工具会在写完 CSV 后以状态码 1 退出。连续画质复测见[第 44 轮报告](BENCHMARK-v0.5-dev44.md#复测)。
+网络参数已写入实验着色器的 `FX_FLOW_ONLY` 分支。看计时表的 `flow` 行，`ai` 行仍走原有模型。超过内置性能预算时工具会在写完 CSV 后以状态码 1 退出。连续画质复测见[第 44 轮报告](docs/benchmarks/BENCHMARK-v0.5-dev44.md#复测)。
 
 ### 评估按块选择两种模式的收益上限
 
-[第三十六轮实验](BENCHMARK-v0.5-dev36.md)使用同一份 motion.json，分别运行默认和性能着色器。先构建 Release，确保 DLL 旁的 midpoint-performance.hlsl 和当前源码来自同一次构建。输入目录按镜头和帧号组织，每组包含 a.png、mid.png 和 b.png。
+[第三十六轮实验](docs/benchmarks/BENCHMARK-v0.5-dev36.md)使用同一份 motion.json，分别运行默认和性能着色器。先构建 Release，确保 DLL 旁的 midpoint-performance.hlsl 和当前源码来自同一次构建。输入目录按镜头和帧号组织，每组包含 a.png、mid.png 和 b.png。
 
 ~~~powershell
 python -m frayxel.block_oracle ../.test-tmp/triplets ../.test-tmp/blocks.csv
@@ -437,13 +437,13 @@ python -m frayxel.posts ../.test-tmp/uniform.csv
 python -m frayxel.posts ../.test-tmp/alternating.csv --alternate
 ~~~
 
-按真实投影位移是否达到 24 像素分组。CSV 分别记录同柱、相邻柱、其他柱、未命中立柱的像素数及平均端点距离。明暗交替只用于诊断。详见[第三十轮](BENCHMARK-v0.5-dev30.md)。
+按真实投影位移是否达到 24 像素分组。CSV 分别记录同柱、相邻柱、其他柱、未命中立柱的像素数及平均端点距离。明暗交替只用于诊断。详见[第三十轮](docs/benchmarks/BENCHMARK-v0.5-dev30.md)。
 
-要检查正确运动有没有进入精细搜索，运行 `python -m frayxel.post_trials ../.test-tmp/coverage.csv`。工具统计实际选中位移、局部候选、完整候选和补齐四角后的同柱命中数与端点距离不超过 3 像素的数量。各列除以同一行的 pixels 得到比例。这里只看网格原始位移，详见[第三十一轮](BENCHMARK-v0.5-dev31.md)。
+要检查正确运动有没有进入精细搜索，运行 `python -m frayxel.post_trials ../.test-tmp/coverage.csv`。工具统计实际选中位移、局部候选、完整候选和补齐四角后的同柱命中数与端点距离不超过 3 像素的数量。各列除以同一行的 pixels 得到比例。这里只看网格原始位移，详见[第三十一轮](docs/benchmarks/BENCHMARK-v0.5-dev31.md)。
 
 ### 分批导入连续镜头
 
-首批按[连续帧导入说明](BENCHMARK-v0.5-dev.md#导入自己的连续帧)准备互相独立的训练、验证和测试游戏。以后可以只增加一个分区。用 `--reference-lock` 传入上次生成的清单，多个独立批次可重复指定这个选项。
+首批按[连续帧导入说明](docs/benchmarks/BENCHMARK-v0.5-dev.md#导入自己的连续帧)准备互相独立的训练、验证和测试游戏。以后可以只增加一个分区。用 `--reference-lock` 传入上次生成的清单，多个独立批次可重复指定这个选项。
 
 ~~~powershell
 $work = "../.test-tmp/my-v05"
@@ -454,7 +454,7 @@ python -m frayxel.sequences prepare "$work/new-shots.json" "$work/extra" --refer
 
 ### 连续帧运动边缘评测
 
-在[连续帧数据](BENCHMARK-v0.5-dev.md#导入自己的连续帧)的验证分区比较候选着色器。省略 `--baseline-shader` 或 `--candidate-shader` 时，对应一侧使用项目内的着色器。
+在[连续帧数据](docs/benchmarks/BENCHMARK-v0.5-dev.md#导入自己的连续帧)的验证分区比较候选着色器。省略 `--baseline-shader` 或 `--candidate-shader` 时，对应一侧使用项目内的着色器。
 
 ~~~powershell
 $work = "../.test-tmp"
@@ -544,7 +544,7 @@ python -m frayxel.candidates data/demo/val --baseline-shader frayxel/midpoint.hl
 | `cycle_fail_error_pct` | 双向不一致位置占基准高速区域融合平方误差的百分比 |
 | `fixed_cycle_fail_gain_pct` | 在同一批基准不一致位置上，候选相对基准的融合平方误差降幅，负值表示回退 |
 
-合计行先累加平方误差再求比例，分母为零时留空。这里使用融合前提取的最终运动特征，和精细搜索的初始预测位移可能不同。往返不一致也可能来自重复纹理或越界，不能据此认定真实遮挡。实测见[第二十六轮](BENCHMARK-v0.5-dev26.md)。
+合计行先累加平方误差再求比例，分母为零时留空。这里使用融合前提取的最终运动特征，和精细搜索的初始预测位移可能不同。往返不一致也可能来自重复纹理或越界，不能据此认定真实遮挡。实测见[第二十六轮](docs/benchmarks/BENCHMARK-v0.5-dev26.md)。
 
 ### 自备数据
 
