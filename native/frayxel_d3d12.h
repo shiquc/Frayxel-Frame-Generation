@@ -18,6 +18,17 @@ typedef struct FxD3D12 FxD3D12;
 FX12_API FxD3D12* fxCreateD3D12(ID3D12Device* device, ID3D12Resource* a, ID3D12Resource* b,
                                unsigned multiplier, ID3D12Resource* const* outputs,
                                unsigned outputCount, const float* weights);
+// Limit only device memory allocated for internal scratch images, including
+// alignment, all live slots and transient replacement storage. Zero = unlimited.
+// The original creator uses zero. Reject over-budget binds without evicting
+// any slot. Lowering the cap below current usage fails and keeps the old cap.
+FX12_API FxD3D12* fxCreateBudgetedD3D12(ID3D12Device* device, ID3D12Resource* a, ID3D12Resource* b,
+                               unsigned multiplier, ID3D12Resource* const* outputs,
+                               unsigned outputCount, const float* weights, UINT64 limitBytes);
+FX12_API int fxSetScratchLimitD3D12(FxD3D12* context, UINT64 limitBytes);
+// Current scratch bytes, or zero for a null context.
+FX12_API UINT64 fxScratchBytesD3D12(const FxD3D12* context);
+
 // Record on the host's open DIRECT/COMPUTE list outside render passes.
 // A/B: NON_PIXEL_SHADER_RESOURCE. Outputs: UNORDERED_ACCESS. States unchanged.
 // Rebind host heaps, root signature, parameters and PSO afterwards. Order

@@ -1,3 +1,4 @@
+#include "scratch.h"
 #include "dispatch_graph.h"
 #include "frayxel_d3d12.h"
 #include "dxil.h"
@@ -140,6 +141,8 @@ static thread_local std::string error12;
 
 struct Slot12 {
     Graph graph;
+    uint64_t scratchBytes = 0;
+    ComPtr<ID3D12Heap> scratch;
     std::vector<Resource> images;
     Dispatch work;
     bool used = false;
@@ -151,6 +154,7 @@ struct FxD3D12 {
     ComPtr<ID3D12Device> device;
     Pipelines pipelines;
     U n;
+    uint64_t limit = 0;
     std::vector<float> weights;
     std::array<std::unique_ptr<Slot12>, FX12_SLOT_COUNT> slots;
     FxD3D12(ID3D12Device *d, U count, const float *params) : device(d), pipelines(d), n(count) {
@@ -236,24 +240,35 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
                  !(caps.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)))
                 throw std::invalid_argument("Unsupported D3D12 texture usage");
         }
+        ScratchLayout layout;
+        std::vector<D3D12_RESOURCE_DESC> descs(next->images.size());
+        std::vector<UINT64> offsets(next->images.size());
         for (U i = n + 1; i < next->images.size(); ++i) {
             auto im = next->graph.images[i];
-            auto format = dxgiFormats[im.format];
-            D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
-            D3D12_RESOURCE_DESC resource{D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-                                         0,
-                                         im.w,
-                                         im.h,
-                                         1,
-                                         1,
-                                         format,
-                                         {1, 0},
-                                         D3D12_TEXTURE_LAYOUT_UNKNOWN,
-                                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS};
-            check(d->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resource,
-                                             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
-                                             IID_PPV_ARGS(&next->images[i])));
+            descs[i] = {D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                        0,
+                        im.w,
+                        im.h,
+                        1,
+                        1,
+                        dxgiFormats[im.format],
+                        {1, 0},
+                        D3D12_TEXTURE_LAYOUT_UNKNOWN,
+                        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS};
+            const auto req = d->GetResourceAllocationInfo(0, 1, &descs[i]);
+            if (req.SizeInBytes == UINT64_MAX) throw std::runtime_error("Invalid scratch texture");
+            offsets[i] = layout.append(req.SizeInBytes, req.Alignment);
         }
+        layout.append(0, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT);
+        checkBudget(layout.size, remaining(fx));
+        next->scratchBytes = layout.size;
+        D3D12_HEAP_DESC heap{
+            layout.size, {D3D12_HEAP_TYPE_DEFAULT}, 0, D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES};
+        check(d->CreateHeap(&heap, IID_PPV_ARGS(&next->scratch)));
+        for (U i = n + 1; i < next->images.size(); ++i)
+            check(d->CreatePlacedResource(next->scratch.Get(), offsets[i], &descs[i],
+                                          D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
+                                          IID_PPV_ARGS(&next->images[i])));
     }
     auto &active = resize ? *next : *current;
     std::copy_n(images.begin(), n + 1, active.images.begin());
@@ -266,11 +281,27 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
     return -1;
 }
 
+UINT64 fxScratchBytesD3D12(const FxD3D12 *fx) { return fx ? usage(fx) : 0; }
+int fxSetScratchLimitD3D12(FxD3D12 *fx, UINT64 limit) {
+    if (!fx || (limit && usage(fx) > limit)) {
+        error12 = "Invalid context or scratch limit below live usage";
+        return -1;
+    }
+    fx->limit = limit;
+    return 0;
+}
+
 FxD3D12 *fxCreateD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U n, ID3D12Resource *const *outputs,
-                       U count, const float *weights) try {
+                       U count, const float *weights) {
+    return fxCreateBudgetedD3D12(d, a, b, n, outputs, count, weights, 0);
+}
+
+FxD3D12 *fxCreateBudgetedD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U n,
+                               ID3D12Resource *const *outputs, U count, const float *weights, UINT64 limit) try {
     if (!d || n < 2 || n > 4 || count != n - 1 || (weights && n != 2))
         throw std::invalid_argument("Invalid D3D12 device, multiplier, model or output count");
     auto fx = std::make_unique<FxD3D12>(d, n, weights);
+    fx->limit = limit;
     if (fxBindD3D12(fx.get(), 0, a, b, outputs, count, nullptr, 0)) return nullptr;
     return fx.release();
 } catch (const std::exception &e) {

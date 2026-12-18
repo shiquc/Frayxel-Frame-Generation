@@ -58,7 +58,9 @@ struct Host12 {
         }
         auto &im = images[0];
         ID3D12Resource *out[]{im[2].Get(), im[3].Get(), im[4].Get()};
-        fx.reset(fxCreateD3D12(d, im[0].Get(), im[1].Get(), 4, out, 3, nullptr));
+        fx.reset(fxCreateBudgetedD3D12(d, im[0].Get(), im[1].Get(), 4, out, 3, nullptr, 1));
+        require(!fx, "Underfunded create accepted");
+        fx.reset(fxCreateBudgetedD3D12(d, im[0].Get(), im[1].Get(), 4, out, 3, nullptr, budget));
         require(bool(fx), fxErrorD3D12());
         require(fxRecordSlotD3D12(fx.get(), 3, cmd) == -1, "Bad slot accepted");
     }
@@ -67,6 +69,7 @@ struct Host12 {
         check(allocator->Reset());
         check(cmd->Reset(allocator, nullptr));
     }
+    uint64_t bytes() const { return fxScratchBytesD3D12(fx.get()); }
     void record(Job j) {
         auto &im = images[j.scene];
         auto sc = scenes[j.scene];
@@ -77,6 +80,16 @@ struct Host12 {
         };
         if (j.timed([&] { return bind(serial); })) throw std::runtime_error(fxErrorD3D12());
         if (serial == 0) {
+            if (j.slot == 0) {
+                auto live = bytes();
+                require(live && !fxSetScratchLimitD3D12(fx.get(), live), "Exact budget rejected");
+                require(fxSetScratchLimitD3D12(fx.get(), live - 1) == -1, "Invalid budget accepted");
+                auto &other = images[(j.scene + 1) % 4];
+                ID3D12Resource *dst[]{other[2].Get(), other[3].Get(), other[4].Get()};
+                int rc = fxBindD3D12(fx.get(), 0, other[0].Get(), other[1].Get(), dst, 3, nullptr, 0);
+                require(rc == -1 && bytes() == live, "Over-budget rebind changed slot");
+                require(!fxSetScratchLimitD3D12(fx.get(), budget), "Budget restore failed");
+            }
             auto saved = out[1];
             out[1] = out[0];
             require(bind(0) == -1, "Aliased outputs accepted");

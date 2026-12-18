@@ -1,3 +1,4 @@
+#include "scratch.h"
 #pragma once
 #include "dispatch_graph.h"
 #include <vulkan/vulkan.h>
@@ -26,6 +27,8 @@ struct VkResources {
     VkDevice d{};
     std::vector<Texture> textures;
     VkCommandBuffer cmd{};
+    VkDeviceMemory scratch{};
+    uint64_t scratchBytes = 0;
 
     void releaseImages() {
         for (auto &t : textures) {
@@ -35,14 +38,19 @@ struct VkResources {
                 vkFreeMemory(d, t.memory, nullptr);
             }
         }
+        vkFreeMemory(d, scratch, nullptr);
     }
-    void allocate(VkMemoryRequirements req, VkMemoryPropertyFlags flags, VkDeviceMemory &mem) {
+    void allocate(VkMemoryRequirements req, VkMemoryPropertyFlags flags, VkDeviceMemory &mem,
+                  VkImage dedicated = VK_NULL_HANDLE) {
         VkPhysicalDeviceMemoryProperties props{};
         vkGetPhysicalDeviceMemoryProperties(gpu, &props);
         for (U i = 0; i < props.memoryTypeCount; ++i) {
             if (!(req.memoryTypeBits & (1u << i)) || (props.memoryTypes[i].propertyFlags & flags) != flags)
                 continue;
             VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+            VkMemoryDedicatedAllocateInfo dai{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+            dai.image = dedicated;
+            if (dedicated) info.pNext = &dai;
             info.allocationSize = req.size;
             info.memoryTypeIndex = i;
             check(vkAllocateMemory(d, &info, nullptr, &mem));
@@ -68,7 +76,38 @@ struct VkResources {
         }
     }
 
-    void images(const Graph &p, bool host) {
+    void bindScratch(U first, uint64_t available) {
+        ScratchLayout plan;
+        std::vector<VkMemoryRequirements> req(textures.size());
+        std::vector<VkDeviceSize> offsets(textures.size());
+        U common = ~0u;
+        uint64_t separate = 0;
+        for (U i = first; i < textures.size(); ++i) {
+            VkImageMemoryRequirementsInfo2 query{VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2};
+            query.image = textures[i].image;
+            VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+            VkMemoryRequirements2 out{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, &dedicated};
+            vkGetImageMemoryRequirements2(d, &query, &out);
+            auto &r = req[i] = out.memoryRequirements;
+            offsets[i] = plan.append(r.size, r.alignment);
+            separate += r.size;
+            common &= dedicated.requiresDedicatedAllocation ? 0u : r.memoryTypeBits;
+        }
+        VkPhysicalDeviceMemoryProperties props{};
+        vkGetPhysicalDeviceMemoryProperties(gpu, &props);
+        for (U i = 0; i < props.memoryTypeCount; ++i)
+            if (!(props.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) common &= ~(1u << i);
+        scratchBytes = common ? plan.size : separate;
+        checkBudget(scratchBytes, available);
+        if (common) allocate({plan.size, 1, common}, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, scratch);
+        for (U i = first; i < textures.size(); ++i) {
+            auto &t = textures[i];
+            if (!common) allocate(req[i], VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, t.memory, t.image);
+            check(vkBindImageMemory(d, t.image, common ? scratch : t.memory, common ? offsets[i] : 0));
+        }
+    }
+
+    void images(const Graph &p, bool host, uint64_t available = UINT64_MAX) {
         textures.resize(host ? p.n + 1 : p.images.size());
         for (U i = 0; i < textures.size(); ++i) {
             const auto im = p.images[i];
@@ -93,16 +132,21 @@ struct VkResources {
             if (!t.image) {
                 t.owned = true;
                 check(vkCreateImage(d, &ci, nullptr, &t.image));
+                if (!host) continue;
                 VkMemoryRequirements req;
                 vkGetImageMemoryRequirements(d, t.image, &req);
                 allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, t.memory);
                 check(vkBindImageMemory(d, t.image, t.memory, 0));
             }
-            if (host) continue;
+        }
+        if (host) return;
+        bindScratch(p.n + 1, available);
+        for (U i = 0; i < textures.size(); ++i) {
+            auto &t = textures[i];
             VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
             vi.image = t.image;
             vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            vi.format = ci.format;
+            vi.format = vkFormats[p.images[i].format];
             vi.subresourceRange = color;
             check(vkCreateImageView(d, &vi, nullptr, &t.view));
         }
