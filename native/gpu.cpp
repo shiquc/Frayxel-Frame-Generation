@@ -5,6 +5,7 @@
 #endif
 
 #include <d3d11.h>
+#include "sdr_formats.h"
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -59,11 +60,20 @@ struct Texture {
 constexpr UINT readWrite = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 constexpr DXGI_FORMAT rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
 
-// Float shader views convert UNORM at the texture boundary. The host must
-// supply SDR values in the same encoding for both images (no HDR conversion).
-bool sdrOutput(DXGI_FORMAT format) {
-    return format == rgba || format == DXGI_FORMAT_R10G10B10A2_UNORM ||
-           format == DXGI_FORMAT_R16G16B16A16_FLOAT || format == DXGI_FORMAT_R16G16B16A16_UNORM;
+UINT queryUsage(ID3D11Device* device, DXGI_FORMAT format) {
+    UINT caps = 0;
+    if (FAILED(device->CheckFormatSupport(format, &caps)) || !(caps & D3D11_FORMAT_SUPPORT_TEXTURE2D))
+        return 0;
+    constexpr UINT sample = D3D11_FORMAT_SUPPORT_SHADER_LOAD | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
+    UINT flags = (caps & sample) == sample ? FX_SDR_INPUT : 0;
+    if (format != DXGI_FORMAT_B8G8R8A8_UNORM && (caps & D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW)) {
+        D3D11_FEATURE_DATA_FORMAT_SUPPORT2 extra{format, 0};
+        // Older runtimes have no SUPPORT2 query. Retain their typed-UAV contract.
+        HRESULT hr = device->CheckFeatureSupport(D3D11_FEATURE_FORMAT_SUPPORT2, &extra, sizeof(extra));
+        if (hr == E_INVALIDARG || (SUCCEEDED(hr) && (extra.OutFormatSupport2 & D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE)))
+            flags |= FX_SDR_OUTPUT;
+    }
+    return flags;
 }
 struct Level {
     UINT width, height;
@@ -248,6 +258,13 @@ struct FxContext {
     bool wideMotion = false;
     bool pixelArt = false;
     int lumaMode = FX_LUMA_FLOAT16;
+    std::array<UINT, sdr::Luma> usages{};
+
+    UINT usage(UINT format) const {
+        for (size_t i = 0; i < usages.size(); ++i)
+            if (sdr::dxgiFormats[i] == format) return usages[i];
+        return 0;
+    }
 
     FxContext(const wchar_t* file, int index) {
         auto adapter = selectAdapter(index, name);
@@ -269,6 +286,8 @@ struct FxContext {
         name = desc.Description;
         host->GetImmediateContext(&immediate);
         check(host->CreateDeferredContext(0, &ctx), "Deferred context");
+        for (size_t i = 0; i < usages.size(); ++i)
+            usages[i] = queryUsage(host, sdr::dxgiFormats[i]);
         initialize(file);
     }
 
@@ -621,6 +640,16 @@ int fxSetLumaMode(FxContext* context, int mode) {
     }
 }
 
+int fxQueryFormatD3D11(FxContext* context, UINT format, UINT* flags) {
+    if (flags) *flags = 0;
+    if (!context || !context->immediate || !flags) {
+        lastError = "Expected an fxCreateD3D11 context and format flags pointer";
+        return -1;
+    }
+    *flags = context->usage(format);
+    return 0;
+}
+
 static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                        const float* weights, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
                        UINT count, bool allowOmissions = false) {
@@ -637,7 +666,8 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
             if (!outputs[i]) throw std::invalid_argument("Missing output UAV");
             D3D11_UNORDERED_ACCESS_VIEW_DESC dst{};
             outputs[i]->GetDesc(&dst);
-            if (dst.ViewDimension != D3D11_UAV_DIMENSION_TEXTURE2D || dst.Texture2D.MipSlice || !sdrOutput(dst.Format))
+            if (dst.ViewDimension != D3D11_UAV_DIMENSION_TEXTURE2D || dst.Texture2D.MipSlice ||
+                !(gpu.usage(dst.Format) & FX_SDR_OUTPUT))
                 throw std::invalid_argument("Expected a mip-0 RGBA8, RGB10A2, RGBA16 UNORM or RGBA16F UAV");
             targets[i] = textureOf(outputs[i], gpu.device.Get());
             D3D11_TEXTURE2D_DESC desc{};
@@ -654,7 +684,7 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
             D3D11_SHADER_RESOURCE_VIEW_DESC src{};
             view->GetDesc(&src);
             if (src.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2D || src.Texture2D.MostDetailedMip ||
-                (!sdrOutput(src.Format) && src.Format != DXGI_FORMAT_B8G8R8A8_UNORM))
+                !(gpu.usage(src.Format) & FX_SDR_INPUT))
                 throw std::invalid_argument("Expected mip-0 RGBA8/BGRA8, RGB10A2, RGBA16 UNORM or RGBA16F SRVs");
             auto texture = textureOf(view, gpu.device.Get());
             D3D11_TEXTURE2D_DESC source{};

@@ -2,11 +2,25 @@
 
 static void checkTenBit(Host& host) {
     constexpr auto format = DXGI_FORMAT_R10G10B10A2_UNORM;
-    UINT support = 0;
-    check(host.device->CheckFormatSupport(format, &support));
-    constexpr UINT required = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE |
-                              D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
-    if ((support & required) != required) {
+    UINT flags = 99;
+    if (!fxQueryFormatD3D11(host.memory.get(), format, &flags) || flags ||
+        !fxQueryFormatD3D11(nullptr, format, &flags) ||
+        !fxQueryFormatD3D11(host.direct.get(), format, nullptr))
+        throw std::runtime_error("Invalid format query accepted");
+    auto usage = [&](UINT f) {
+        if (fxQueryFormatD3D11(host.direct.get(), f, &flags)) throw std::runtime_error(fxLastError());
+        std::wcout << L"DXGI " << f << L" flags " << flags << L'\n';
+        return flags;
+    };
+    constexpr UINT both = FX_SDR_INPUT | FX_SDR_OUTPUT;
+    if (usage(DXGI_FORMAT_R8G8B8A8_UNORM) != both ||
+        usage(DXGI_FORMAT_B8G8R8A8_UNORM) != FX_SDR_INPUT ||
+        usage(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) || usage(DXGI_FORMAT_R10G10B10A2_TYPELESS) ||
+        usage(DXGI_FORMAT_R16G16_FLOAT) || usage(~0u))
+        throw std::runtime_error("Incorrect format capabilities");
+    usage(DXGI_FORMAT_R16G16B16A16_FLOAT);
+    usage(DXGI_FORMAT_R16G16B16A16_UNORM);
+    if (usage(format) != both) {
         std::wcout << L"RGB10A2 texture sampling or UAV unsupported, skipping ramp\n";
         return;
     }
