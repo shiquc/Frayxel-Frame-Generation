@@ -29,9 +29,43 @@ int main(int argc, char **argv) try {
         check(host.device->CreateUnorderedAccessView(out[i].Get(), nullptr, &views[i]));
         slots[i] = views[i].Get();
     }
-    int rc = p.model ? fxMidpointD3D11(host.direct.get(), in[0].Get(), in[1].Get(), p.weights.data(), slots[0])
+    auto submit = [&] {
+        int rc = p.model
+                     ? fxMidpointD3D11(host.direct.get(), in[0].Get(), in[1].Get(), p.weights.data(), slots[0])
                      : fxInterpolateD3D11(host.direct.get(), in[0].Get(), in[1].Get(), p.n, slots, p.n - 1);
-    if (rc) throw std::runtime_error(fxLastError());
+        if (rc) throw std::runtime_error(fxLastError());
+    };
+    if (p.bench) {
+        ComPtr<ID3D11Query> clock;
+        ComPtr<ID3D11Query> stamps[Plan::batches + 1];
+        D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+        check(host.device->CreateQuery(&q, &clock));
+        q.Query = D3D11_QUERY_TIMESTAMP;
+        for (auto &stamp : stamps)
+            check(host.device->CreateQuery(&q, &stamp));
+        host.ctx->Begin(clock.Get());
+        host.ctx->End(stamps[0].Get());
+        for (U i = 0; i < Plan::batches; ++i) {
+            submit();
+            host.ctx->End(stamps[i + 1].Get());
+        }
+        host.ctx->End(clock.Get());
+        host.ctx->Flush();
+        auto readTime = [&](ID3D11Query *q, auto &value) {
+            HRESULT hr;
+            while ((hr = host.ctx->GetData(q, &value, sizeof(value), D3D11_ASYNC_GETDATA_DONOTFLUSH)) == S_FALSE)
+                SwitchToThread();
+            check(hr);
+        };
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT frequency{};
+        readTime(clock.Get(), frequency);
+        if (frequency.Disjoint || !frequency.Frequency) throw std::runtime_error("Disjoint GPU clock");
+        uint64_t ticks[Plan::batches + 1]{};
+        for (U i = 0; i <= Plan::batches; ++i)
+            readTime(stamps[i].Get(), ticks[i]);
+        p.times(ticks, 1000.0 / frequency.Frequency);
+    } else
+        submit();
     d.BindFlags = 0;
     d.Usage = D3D11_USAGE_STAGING;
     d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;

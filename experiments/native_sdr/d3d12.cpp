@@ -95,12 +95,12 @@ int main(int argc, char **argv) try {
             std::memcpy(static_cast<uint8_t *>(data) + frame * i + pitch * y,
                         p.pair.data() + p.bytes() * i + p.pitch * y, p.pitch);
     upload->Unmap(0, nullptr);
-    auto transfer = [&](U i, bool input) {
+    auto transfer = [&](U i, bool input, bool seed = false) {
         U id = input ? i : i + 2;
         D3D12_TEXTURE_COPY_LOCATION mem{}, tex{};
         mem.pResource = input ? upload.Get() : output.Get();
         mem.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        mem.PlacedFootprint = {i * frame, {dxgiFormats[p.images[id].format], p.w, p.h, 1, pitch}};
+        mem.PlacedFootprint = {seed ? 0 : i * frame, {dxgiFormats[p.images[id].format], p.w, p.h, 1, pitch}};
         tex.pResource = images[id].Get();
         tex.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         if (input) {
@@ -114,8 +114,36 @@ int main(int argc, char **argv) try {
         }
     };
     transfer(0, true);
-    transfer(1, true);
-    if (fxRecordD3D12(work.get(), cmd.Get())) throw std::runtime_error(fxErrorD3D12());
+    transfer(1, true, p.bench);
+    auto record = [&] {
+        if (fxRecordD3D12(work.get(), cmd.Get())) throw std::runtime_error(fxErrorD3D12());
+    };
+    ComPtr<ID3D12QueryHeap> queries;
+    Resource timestamps;
+    constexpr U count = Plan::batches + 1;
+    UINT64 freq = 0;
+    if (p.bench) {
+        // Seed the same bindings with A,A, then replace the contents of B.
+        record();
+        transition(cmd.Get(), images[1].Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                   D3D12_RESOURCE_STATE_COPY_DEST);
+        transfer(1, true);
+        check(queue->GetTimestampFrequency(&freq));
+        if (!freq) throw std::runtime_error("Missing GPU timestamp frequency");
+        D3D12_QUERY_HEAP_DESC q{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, count};
+        check(d->CreateQueryHeap(&q, IID_PPV_ARGS(&queries)));
+        timestamps = buffer(d.Get(), count * sizeof(UINT64), true);
+        cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+        for (U i = 0; i < Plan::batches; ++i) {
+            D3D12_RESOURCE_BARRIER order{};
+            order.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            cmd->ResourceBarrier(1, &order);
+            record();
+            cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i + 1);
+        }
+        cmd->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, count, timestamps.Get(), 0);
+    } else
+        record();
     for (U i = 0; i < p.n - 1; ++i)
         transfer(i, false);
     check(cmd->Close());
@@ -126,6 +154,11 @@ int main(int argc, char **argv) try {
     check(queue->Signal(fence.Get(), 1));
     check(fence->SetEventOnCompletion(1, nullptr));
     check(d->GetDeviceRemovedReason());
+    if (p.bench) {
+        check(timestamps->Map(0, nullptr, &data));
+        p.times(static_cast<const UINT64 *>(data), 1000.0 / freq);
+        timestamps->Unmap(0, nullptr);
+    }
     Bytes result(p.bytes() * (p.n - 1));
     check(output->Map(0, nullptr, &data));
     for (U i = 0; i < p.n - 1; ++i)
