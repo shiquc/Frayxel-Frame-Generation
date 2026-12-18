@@ -224,6 +224,8 @@ struct FxContext {
     ComPtr<ID3D11Query> disjoint;
     std::array<ComPtr<ID3D11Query>, 3> stamps;
     std::unique_ptr<Frames> frames;
+    ComPtr<ID3D11ComputeShader> sprite;
+    bool pixelArt = false;
     int lumaMode = FX_LUMA_FLOAT16;
 
     FxContext(const wchar_t* file, int index) {
@@ -423,6 +425,21 @@ struct FxContext {
                 ctx->CSSetUnorderedAccessViews(4, 1, &empty, nullptr);
             }
         }
+        if (pixelArt && settings.passValue) {
+            // The post-pass reads only A/B and the existing luminance pyramid.
+            // Bind a disjoint set of output UAVs for the whole batch.
+            const size_t level = std::min<size_t>(3, frames->levels.size() - 1);
+            Settings art{settings.width, settings.height, 1u << level,
+                         multiplier | (packed ? 8u : 0u), {}};
+            if (multiplier > 2)
+                ctx->CSSetUnorderedAccessViews(4, multiplier - 2, outputs + 1, nullptr);
+            run(sprite.Get(), art, (art.width + 127)/128, (art.height + 127)/128,
+                frames->levels[level].luma.srv.Get(), nullptr, 2, outputs[0]);
+            if (multiplier > 2) {
+                ID3D11UnorderedAccessView* empty[2]{};
+                ctx->CSSetUnorderedAccessViews(4, multiplier - 2, empty, nullptr);
+            }
+        }
         unbindImages();
     }
 
@@ -459,6 +476,21 @@ FxContext* fxCreateD3D11(const wchar_t* shader, ID3D11Device* device) {
     } catch (const std::exception& error) {
         lastError = error.what();
         return nullptr;
+    }
+}
+
+int fxSetPixelArt(FxContext* context, int enabled) {
+    try {
+        if (!context || (enabled != 0 && enabled != 1))
+            throw std::invalid_argument("Expected a context and a pixel-art flag of 0 or 1");
+        if (enabled && !context->bundle)
+            throw std::invalid_argument("Pixel-art mode requires embedded shaders");
+        if (enabled && !context->sprite) context->loadShader(fxshader::PixelArt, context->sprite);
+        context->pixelArt = enabled != 0;
+        return 0;
+    } catch (const std::exception& error) {
+        lastError = error.what();
+        return -1;
     }
 }
 

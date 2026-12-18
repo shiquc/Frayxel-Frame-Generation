@@ -137,6 +137,23 @@ int wmain(int argc, wchar_t** argv) try {
                 a[i] = uint8_t(i * 13 + i / 17 + frame);
                 b[i] = uint8_t(i * 7 + i / 31 + frame * 23);
             }
+            const bool sprite = fxUsesEmbeddedShaders(host.direct.get()) && w >= 253 && frame % 2;
+            if (fxSetPixelArt(host.direct.get(), sprite) || fxSetPixelArt(host.memory.get(), sprite))
+                throw std::runtime_error(fxLastError());
+            if (sprite) {
+                auto draw = [&](Pixels& data, UINT x, UINT y) {
+                    std::fill(data.begin(), data.end(), 31);
+                    for (UINT j = 0; j < 21; ++j)
+                        for (UINT i = 0; i < 19; ++i) {
+                            auto at = 4 * ((y + j)*w + x + i);
+                            data[at] = 213;
+                            data[at + 1] = uint8_t(120 + j);
+                            data[at + 2] = uint8_t(60 + i);
+                        }
+                };
+                draw(a, 109, 45);
+                draw(b, 145, 69);
+            }
             const float* model = frame % 2 ? nullptr : weights;
             if (fxMidpoint(host.memory.get(), w, h, a.data(), b.data(), model, expected.data(), nullptr))
                 throw std::runtime_error(fxLastError());
@@ -148,6 +165,14 @@ int wmain(int argc, wchar_t** argv) try {
             };
             if (!interpolate(packed.size() - 1)) throw std::runtime_error("Accepted short batch");
             if (interpolate(packed.size())) throw std::runtime_error(fxLastError());
+            if (sprite) {
+                for (UINT k = 1; k < multiplier; ++k) {
+                    UINT x = 109 + 36*k/multiplier, y = 45 + 24*k/multiplier;
+                    auto pos = (k - 1)*a.size() + 4*(y*w + x);
+                    if (std::memcmp(packed.data() + pos, a.data() + 4*(45*w + 109), 3))
+                        throw std::runtime_error("Wrong sprite position or colour");
+                }
+            }
             const size_t bytes = size_t(w) * h * 3 * (multiplier - 1);
             Pixels rgb(bytes + 2, 0xa5);
             auto interpolateRgb = [&](size_t capacity) {

@@ -36,6 +36,9 @@ def load_library():
     if hasattr(lib, "fxUsesEmbeddedShaders"):
         lib.fxUsesEmbeddedShaders.argtypes = [ptr]
         lib.fxUsesEmbeddedShaders.restype = ct.c_int
+    if hasattr(lib, "fxSetPixelArt"):
+        lib.fxSetPixelArt.argtypes = [ptr, ct.c_int]
+        lib.fxSetPixelArt.restype = ct.c_int
     if hasattr(lib, "fxSetLuma8"):
         lib.fxSetLuma8.argtypes = [ptr, ct.c_int]
         lib.fxSetLuma8.restype = ct.c_int
@@ -59,7 +62,8 @@ def load_library():
 class D3D11:
     """Reuse one instance per worker, on a single thread."""
 
-    def __init__(self, adapter=-1, *, shader=None, performance=False, luma8=False, luma_mixed=False):
+    def __init__(self, adapter=-1, *, shader=None, performance=False, luma8=False, luma_mixed=False,
+                 pixel_art=False):
         if luma8 and luma_mixed:
             raise ValueError("Choose either 8-bit or mixed luminance")
         if performance and shader is not None:
@@ -69,6 +73,9 @@ class D3D11:
             raise RuntimeError("Rebuild frayxel_gpu for --luma8")
         if luma_mixed and not hasattr(self.lib, "fxSetLumaMode"):
             raise RuntimeError("Rebuild frayxel_gpu for --luma-mixed")
+        if pixel_art and not hasattr(self.lib, "fxSetPixelArt"):
+            raise RuntimeError("Rebuild frayxel_gpu for --pixel-art")
+        self.pixel_art = pixel_art
         self.luma8 = luma8
         self.luma_mixed = luma_mixed
         self.custom_shader = shader is not None or performance
@@ -87,7 +94,8 @@ class D3D11:
         self.handle = self.lib.fxCreate(source, adapter)
         if not self.handle:
             self._fail()
-        if ((luma8 and self.lib.fxSetLuma8(self.handle, 1)) or
+        if ((pixel_art and self.lib.fxSetPixelArt(self.handle, 1)) or
+                (luma8 and self.lib.fxSetLuma8(self.handle, 1)) or
                 (luma_mixed and self.lib.fxSetLumaMode(self.handle, 2))):
             self.close()
             self._fail()
