@@ -54,6 +54,10 @@ struct ID3D11Device;
 struct ID3D11ShaderResourceView;
 struct ID3D11UnorderedAccessView;
 FX_API FxContext* fxCreateD3D11(const wchar_t* shader, struct ID3D11Device* device);
+// Query a typed DXGI view format on an fxCreateD3D11 context. Zero return
+// means success. Unsupported formats yield zero flags. No implicit fallback.
+enum { FX_SDR_INPUT = 1, FX_SDR_OUTPUT = 2 };
+FX_API int fxQueryFormatD3D11(FxContext* context, unsigned dxgiFormat, unsigned* flags);
 // SDR input SRVs and distinct output UAVs: RGBA8, RGB10A2 or RGBA16 UNORM,
 // or RGBA16_FLOAT. BGRA8 UNORM is also accepted for input. Hardware must
 // support filtered sampling / typed stores respectively. Use matching SDR

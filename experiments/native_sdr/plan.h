@@ -1,4 +1,5 @@
 #pragma once
+#include "../../native/sdr_formats.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -14,7 +15,6 @@
 namespace sdr {
 using U = uint32_t;
 using Bytes = std::vector<uint8_t>;
-enum Format { RGBA8, BGRA8, RGB10, RGBA16, Half, Luma };
 struct Image {
     U w, h;
     Format format;
@@ -73,12 +73,12 @@ struct Plan {
             input = Half;
         else
             throw std::invalid_argument("Unsupported SDR format");
-        output = input == BGRA8 ? RGBA8 : input;
+        output = outputFormat(input);
         model = std::string(argv[5]) == "model";
         n = model ? 2 : std::stoul(argv[5]);
         if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > 4)
             throw std::invalid_argument("Invalid size or multiplier");
-        pitch = w * (input == Half || input == RGBA16 ? 8 : 4);
+        pitch = w * bytesPerPixel(input);
         pair = read(argv[6], size_t(pitch) * h * 2);
         result = argv[7];
         if (model) {

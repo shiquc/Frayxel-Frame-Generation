@@ -6,14 +6,11 @@ int main(int argc, char **argv) try {
     Plan p(argc, argv);
     Host host(FX_SHADER_STANDARD, p.adapter);
     std::wcerr << fxAdapter(host.direct.get()) << '\n';
-    const DXGI_FORMAT formats[]{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM,
-                                DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R16G16B16A16_UNORM,
-                                DXGI_FORMAT_R16G16B16A16_FLOAT};
     D3D11_TEXTURE2D_DESC d{};
     d.Width = p.w;
     d.Height = p.h;
     d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
-    d.Format = formats[p.input];
+    d.Format = dxgiFormats[p.input];
     d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     ComPtr<ID3D11ShaderResourceView> in[2];
     for (U i = 0; i < 2; ++i) {
@@ -22,7 +19,7 @@ int main(int argc, char **argv) try {
         check(host.device->CreateTexture2D(&d, &data, &tex));
         check(host.device->CreateShaderResourceView(tex.Get(), nullptr, &in[i]));
     }
-    d.Format = formats[p.output];
+    d.Format = dxgiFormats[p.output];
     d.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
     ComPtr<ID3D11Texture2D> out[3], staging;
     ComPtr<ID3D11UnorderedAccessView> views[3];

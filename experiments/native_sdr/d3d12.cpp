@@ -6,9 +6,6 @@
 using namespace sdr;
 using Microsoft::WRL::ComPtr;
 using Resource = ComPtr<ID3D12Resource>;
-constexpr DXGI_FORMAT formats[]{DXGI_FORMAT_R8G8B8A8_UNORM,     DXGI_FORMAT_B8G8R8A8_UNORM,
-                                DXGI_FORMAT_R10G10B10A2_UNORM,  DXGI_FORMAT_R16G16B16A16_UNORM,
-                                DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT};
 
 static void check(HRESULT hr) {
     if (FAILED(hr)) throw std::runtime_error("D3D12 failure " + std::to_string(hr));
@@ -65,7 +62,7 @@ struct Dispatch {
             }
             for (U i = 0; i < 3; ++i) {
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-                uav.Format = formats[p.images[pass.output].format];
+                uav.Format = dxgiFormats[p.images[pass.output].format];
                 uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
                 d->CreateUnorderedAccessView(i == pass.slot ? images[pass.output].Get() : nullptr, nullptr, &uav,
                                              cpu);
@@ -141,7 +138,7 @@ int main(int argc, char **argv) try {
                                  im.h,
                                  1,
                                  1,
-                                 formats[im.format],
+                                 dxgiFormats[im.format],
                                  {1, 0},
                                  D3D12_TEXTURE_LAYOUT_UNKNOWN,
                                  i < 2 ? D3D12_RESOURCE_FLAG_NONE : D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS};
@@ -171,7 +168,7 @@ int main(int argc, char **argv) try {
         D3D12_TEXTURE_COPY_LOCATION mem{}, tex{};
         mem.pResource = input ? upload.Get() : output.Get();
         mem.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        mem.PlacedFootprint = {i * frame, {formats[p.images[id].format], p.w, p.h, 1, pitch}};
+        mem.PlacedFootprint = {i * frame, {dxgiFormats[p.images[id].format], p.w, p.h, 1, pitch}};
         tex.pResource = images[id].Get();
         tex.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         if (input) {

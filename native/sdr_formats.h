@@ -1,0 +1,15 @@
+#pragma once
+#include <dxgiformat.h>
+#include <array>
+
+namespace sdr {
+enum Format { RGBA8, BGRA8, RGB10, RGBA16, Half, Luma };
+inline constexpr std::array<DXGI_FORMAT, 6> dxgiFormats{
+    DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM,
+    DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R16G16B16A16_UNORM,
+    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT
+};
+// Luma is internal only. A BGRA endpoint always maps to an RGBA8 output.
+constexpr Format outputFormat(Format input) { return input == BGRA8 ? RGBA8 : input; }
+constexpr unsigned bytesPerPixel(Format f) { return f == Half || f == RGBA16 ? 8 : 4; }
+}
