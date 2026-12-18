@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.8-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+**v0.6.9-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -39,6 +39,16 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 ~~~
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+[v0.6.9 纹理按需生成](BENCHMARK-v0.6.9.md)允许宿主在提交前跳过赶不上显示的时刻。比如 4× 只需要 3/4 帧时，仅需为该时刻提供一张输出纹理。
+
+~~~cpp
+ID3D11UnorderedAccessView* selected[] = {nullptr, nullptr, threeQuarters};
+if (fxInterpolateSelectedD3D11(fx, a, b, 4, selected, 3))
+    throw std::runtime_error(fxLastError());
+~~~
+
+始终传入倍率减一项，保留原来的时间顺序。至少一项非空。所有时刻都来不及时，宿主直接跳过调用。原有 `fxInterpolateD3D11` 仍要求传齐输出。库不判断显示期限，也不会取消已提交的工作。
 
 [v0.6.8 内存传输实测](BENCHMARK-v0.6.8.md)覆盖连续插帧、CPU 回读和显存占用。若输入依次为 A、B、C、D，首批传 A 和 B，后续只上传新到的一张。每批仍独立估计两帧之间的运动。
 
