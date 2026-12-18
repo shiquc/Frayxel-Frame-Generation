@@ -227,6 +227,7 @@ struct FxContext {
     ComPtr<ID3D11DeviceContext> immediate;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
     ComPtr<ID3D11ComputeShader> composeAt, sparse, packRgb, packRgbPair;
+    ComPtr<ID3D11ComputeShader> singleTime, halfSingleTime;
     const fxshader::Bundle* bundle = nullptr;
     std::string customSource;
     ComPtr<ID3D11SamplerState> sampler;
@@ -436,20 +437,22 @@ struct FxContext {
               bool packed = false) {
         // For 3x and 4x the first and last outputs are symmetric in time.
         const size_t first = firstLevel(settings.passValue != 0);
-        const bool paired = bundle && multiplier > 2;
+        const bool paired = bundle && multiplier > 2 && outputs[0] && outputs[multiplier-2];
         const UINT passes = multiplier - 1 - (paired ? 1 : 0);
         for (UINT i = 1; i <= passes; ++i) {
+            if (!outputs[i-1]) continue;
+            const bool mirror = paired && i == 1;
             auto* shader = settings.passValue ? composeFlow.Get() : compose.Get();
             if (2 * i != multiplier) {
-                shader = composeAt.Get();
+                shader = bundle && !mirror ? singleTime.Get() : composeAt.Get();
                 settings.weights[121] = float(i) / multiplier;
                 settings.weights[122] = float(multiplier - i) / multiplier;
             }
-            const bool mirror = paired && i == 1;
             if (packed) shader = mirror ? packRgbPair.Get() : packRgb.Get();
             if (first) {
                 if (packed) shader = mirror ? halfRgbPair.Get() : halfRgb.Get();
-                else shader = mirror ? halfPair.Get() : halfFlow.Get();
+                else if (mirror) shader = halfPair.Get();
+                else shader = 2 * i == multiplier ? halfFlow.Get() : halfSingleTime.Get();
             }
             const UINT gx = mirror ? 16 : 8, gy = mirror ? 4 : 8;
             if (mirror) {
@@ -472,6 +475,8 @@ struct FxContext {
             const size_t level = std::min<size_t>(3, frames->levels.size() - 1);
             Settings art{settings.width, settings.height, 1u << level,
                          multiplier | (packed ? 8u : 0u), {}};
+            for (UINT i = 0; i < multiplier - 1; ++i)
+                if (!outputs[i]) art.passValue |= 1u << (4 + i);
             if (multiplier > 2)
                 ctx->CSSetUnorderedAccessViews(4, multiplier - 2, outputs + 1, nullptr);
             run(sprite.Get(), art, (art.width + 127)/128, (art.height + 127)/128,
@@ -611,7 +616,7 @@ int fxSetLumaMode(FxContext* context, int mode) {
 
 static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                        const float* weights, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
-                       UINT count) {
+                       UINT count, bool allowOmissions = false) {
     try {
         if (!context || !context->immediate || !a || !b || !outputs)
             throw std::invalid_argument("Expected fxCreateD3D11 and valid views");
@@ -621,6 +626,7 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
         std::array<ComPtr<ID3D11Texture2D>, 3> targets;
         D3D11_TEXTURE2D_DESC size{};
         for (UINT i = 0; i < count; ++i) {
+            if (!outputs[i] && allowOmissions) continue;
             if (!outputs[i]) throw std::invalid_argument("Missing output UAV");
             D3D11_UNORDERED_ACCESS_VIEW_DESC dst{};
             outputs[i]->GetDesc(&dst);
@@ -629,13 +635,14 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
             targets[i] = textureOf(outputs[i], gpu.device.Get());
             D3D11_TEXTURE2D_DESC desc{};
             targets[i]->GetDesc(&desc);
-            if (i && (desc.Width != size.Width || desc.Height != size.Height))
+            if (size.Width && (desc.Width != size.Width || desc.Height != size.Height))
                 throw std::invalid_argument("Output sizes differ");
             size = desc;
             for (UINT j = 0; j < i; ++j)
                 if (targets[i].Get() == targets[j].Get())
                     throw std::invalid_argument("Output textures must be distinct");
         }
+        if (!size.Width) throw std::invalid_argument("Request at least one output");
         for (auto* view : {a, b}) {
             D3D11_SHADER_RESOURCE_VIEW_DESC src{};
             view->GetDesc(&src);
@@ -652,8 +659,14 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
                 throw std::invalid_argument("Output must be separate and match both input dimensions");
         }
         const auto settings = fusionSettings(size.Width, size.Height, weights);
-        gpu.ensureBatch(multiplier);
+        if (outputs[0] || outputs[count-1]) gpu.ensureBatch(multiplier);
         gpu.resize(size.Width, size.Height, weights == nullptr);
+        // Create the off-centre single-output shader before recording commands.
+        if (gpu.bundle && bool(outputs[0]) != bool(outputs[count-1])) {
+            if (gpu.firstLevel(true)) {
+                if (!gpu.halfSingleTime) gpu.loadShader(fxshader::HalfSingleTime, gpu.halfSingleTime);
+            } else if (!gpu.singleTime) gpu.loadShader(fxshader::SingleTime, gpu.singleTime);
+        }
         gpu.estimateFlow(a, b, weights == nullptr);
         gpu.fuse(settings, multiplier, outputs);
         ComPtr<ID3D11CommandList> commands;
@@ -675,6 +688,11 @@ int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Shade
 int fxInterpolateD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                        UINT multiplier, ID3D11UnorderedAccessView* const* outputs, UINT count) {
     return submitBatch(context, a, b, nullptr, multiplier, outputs, count);
+}
+
+int fxInterpolateSelectedD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
+                               UINT multiplier, ID3D11UnorderedAccessView* const* outputs, UINT count) {
+    return submitBatch(context, a, b, nullptr, multiplier, outputs, count, true);
 }
 
 int fxUsesEmbeddedShaders(FxContext* context) { return context && context->bundle ? 1 : 0; }

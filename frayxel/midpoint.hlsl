@@ -955,6 +955,8 @@ void sprite(uint2 tile : SV_GroupID, uint2 local : SV_GroupThreadID, uint lane :
     end = min(end, int2(size)-1);
     if (any(begin > end) || any(begin < start) || any(end >= stop)) return;
     for (int k = 1; k < n; ++k) {
+        // Bits 4..6 suppress writes to omitted output slots.
+        if (passValue & (1u << (k + 3))) continue;
         int2 shift = int2(round(float2((n-k)*loA + k*loB) / n)) - loA;
         for (int yy = begin.y + local.y; yy <= end.y; yy += 16) {
             for (int xx = begin.x + local.x * (packed ? 4 : 1); xx <= end.x; xx += packed ? 64 : 16) {

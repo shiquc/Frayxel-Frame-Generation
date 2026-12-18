@@ -1,98 +1,4 @@
-#include "frayxel.h"
-#include <d3d11.h>
-#include <wrl/client.h>
-#include <algorithm>
-#include <cstring>
-#include <iostream>
-#include <memory>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
-using Microsoft::WRL::ComPtr;
-using Pixels = std::vector<uint8_t>;
-using Context = std::unique_ptr<FxContext, decltype(&fxDestroy)>;
-
-void check(HRESULT hr) {
-    if (FAILED(hr)) throw std::runtime_error("D3D11 failure " + std::to_string(hr));
-}
-
-struct Host {
-    ComPtr<ID3D11Device> device;
-    ComPtr<ID3D11DeviceContext> ctx;
-    Context direct{nullptr, fxDestroy}, memory{nullptr, fxDestroy};
-
-    Host(const wchar_t* shader, UINT index) {
-        ComPtr<IDXGIFactory1> factory;
-        ComPtr<IDXGIAdapter1> adapter;
-        check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-        check(factory->EnumAdapters1(index, &adapter));
-        check(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
-              D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
-              &device, nullptr, &ctx));
-        direct.reset(fxCreateD3D11(shader, device.Get()));
-        if (!direct) throw std::runtime_error(fxLastError());
-        memory.reset(fxCreate(shader, index));
-        if (!memory) throw std::runtime_error(fxLastError());
-        if (shader[0] == L':' && (!fxUsesEmbeddedShaders(direct.get()) || !fxUsesEmbeddedShaders(memory.get())))
-            throw std::runtime_error("Expected embedded shaders on both paths");
-    }
-};
-
-struct Pair {
-    Host& host;
-    UINT w, h;
-    ComPtr<ID3D11Texture2D> left, right, target, staging;
-    ComPtr<ID3D11ShaderResourceView> a, b, alias;
-    ComPtr<ID3D11UnorderedAccessView> output;
-
-    Pair(Host& host, UINT w, UINT h, bool bgra = false) : host(host), w(w), h(h) {
-        auto* device = host.device.Get();
-        D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = w;
-        desc.Height = h;
-        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        check(device->CreateTexture2D(&desc, nullptr, &left));
-        check(device->CreateShaderResourceView(left.Get(), nullptr, &a));
-        if (bgra) desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        check(device->CreateTexture2D(&desc, nullptr, &right));
-        check(device->CreateShaderResourceView(right.Get(), nullptr, &b));
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        desc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
-        check(device->CreateTexture2D(&desc, nullptr, &target));
-        check(device->CreateUnorderedAccessView(target.Get(), nullptr, &output));
-        check(device->CreateShaderResourceView(target.Get(), nullptr, &alias));
-        desc.BindFlags = 0;
-        desc.Usage = D3D11_USAGE_STAGING;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        check(device->CreateTexture2D(&desc, nullptr, &staging));
-    }
-
-    void upload(const Pixels& x, const Pixels& y) {
-        host.ctx->UpdateSubresource(left.Get(), 0, nullptr, x.data(), w * 4, 0);
-        host.ctx->UpdateSubresource(right.Get(), 0, nullptr, y.data(), w * 4, 0);
-    }
-
-    void submit(const float* weights) {
-        if (fxMidpointD3D11(host.direct.get(), a.Get(), b.Get(), weights, output.Get()))
-            throw std::runtime_error(fxLastError());
-    }
-
-    void compare(const Pixels& expected) {
-        host.ctx->CopyResource(staging.Get(), target.Get());
-        D3D11_MAPPED_SUBRESOURCE data{};
-        check(host.ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &data));
-        bool same = true;
-        for (UINT i = 0; i < h; ++i) {
-            auto* row = static_cast<uint8_t*>(data.pData) + i * data.RowPitch;
-            same &= std::memcmp(row, expected.data() + i * w * 4, w * 4) == 0;
-        }
-        host.ctx->Unmap(staging.Get(), 0);
-        if (!same) throw std::runtime_error("Textures and packed RGBA differ");
-    }
-};
+#include "texture_host.h"
 
 int wmain(int argc, wchar_t** argv) try {
     if (argc < 2) return 2;
@@ -125,6 +31,22 @@ int wmain(int argc, wchar_t** argv) try {
         outputs[2] = third.output.Get();
         if (!fxInterpolateD3D11(host.direct.get(), third.alias.Get(), pair.b.Get(), 4, outputs, 3))
             throw std::runtime_error("Accepted input alias in last output");
+        auto selected = [&](UINT n, ID3D11UnorderedAccessView** slots, UINT count) {
+            return fxInterpolateSelectedD3D11(host.direct.get(), pair.a.Get(), pair.b.Get(), n, slots, count);
+        };
+        ID3D11UnorderedAccessView* slots[3]{};
+        if (!selected(4, slots, 3) || !selected(3, nullptr, 2))
+            throw std::runtime_error("Accepted empty selection");
+        slots[1] = second.output.Get();
+        if (!selected(4, slots, 2) || !selected(5, slots, 3))
+            throw std::runtime_error("Accepted invalid selection size");
+        for (auto* bad : {second.output.Get(), other.output.Get()}) {
+            slots[2] = bad;
+            if (!selected(4, slots, 3)) throw std::runtime_error("Invalid sparse outputs");
+        }
+        slots[2] = third.output.Get();
+        if (!fxInterpolateSelectedD3D11(host.direct.get(), third.alias.Get(), pair.b.Get(), 4, slots, 3))
+            throw std::runtime_error("Accepted input alias with first slot omitted");
         Pixels a(w*h*4), b(a.size()), expected(a.size());
         // The largest case crosses the mixed-precision boundary. Switch back
         // without changing dimensions to exercise cached texture replacement.
@@ -223,6 +145,22 @@ int wmain(int argc, wchar_t** argv) try {
             for (UINT i = 0; i < multiplier - 1; ++i) {
                 auto start = packed.begin() + i * a.size();
                 targets[i]->compare(Pixels(start, start + a.size()));
+            }
+            // Clear every target so a missing dispatch cannot pass with stale data.
+            const float clear[4]{};
+            const Pixels blank(a.size());
+            for (UINT mask = 1; mask < (1u << (multiplier - 1)); ++mask) {
+                for (UINT i = 0; i < multiplier - 1; ++i) {
+                    host.ctx->ClearUnorderedAccessViewFloat(outputs[i], clear);
+                    slots[i] = (mask & (1u << i)) ? outputs[i] : nullptr;
+                }
+                if (selected(multiplier, slots, multiplier - 1))
+                    throw std::runtime_error(fxLastError());
+                for (UINT i = 0; i < multiplier - 1; ++i) {
+                    auto start = packed.begin() + i * a.size();
+                    if (slots[i]) targets[i]->compare(Pixels(start, start + a.size()));
+                    else targets[i]->compare(blank);
+                }
             }
             restored.Reset();
             host.ctx->CSGetShaderResources(0, 1, &restored);

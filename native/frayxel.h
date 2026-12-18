@@ -98,6 +98,13 @@ FX_API int fxInterpolateD3D11(FxContext* context, struct ID3D11ShaderResourceVie
                               struct ID3D11ShaderResourceView* b, unsigned multiplier,
                               struct ID3D11UnorderedAccessView* const* outputs,
                               unsigned outputCount);
+// Same as fxInterpolateD3D11, but null slots skip synthesis for those times.
+// Still pass multiplier-1 slots. Slot i is always t=(i+1)/multiplier.
+// At least one slot must be non-null. All requested times share one flow.
+FX_API int fxInterpolateSelectedD3D11(FxContext* context, struct ID3D11ShaderResourceView* a,
+                                      struct ID3D11ShaderResourceView* b, unsigned multiplier,
+                                      struct ID3D11UnorderedAccessView* const* outputs,
+                                      unsigned outputCount);
 
 // Each index is y*width+x. Each record contains 8+8 features, 3+3+3 RGB values.
 // This path runs the exact motion and candidate shaders used at inference.
