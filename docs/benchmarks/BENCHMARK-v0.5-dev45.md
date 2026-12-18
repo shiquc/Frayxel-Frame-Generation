@@ -77,7 +77,7 @@ PSNR 依全部通道总平方误差汇总。边缘使用灰度 Canny 60/140，�
 
 ## 复测
 
-按 [README](README.md#评估局部运动修正) 使用 [shift_oracle](frayxel/shift_oracle.py)。每组输入目录包含 a.png、mid.png、b.png。工具按目录排序，各帧依次使用同一随机数生成器。抽样位置只取完整 4×4 块。对输入顺序或抽块数的改动会改变采样位置。
+按 [README](../../README.md#评估局部运动修正) 使用 [shift_oracle](../../frayxel/shift_oracle.py)。每组输入目录包含 a.png、mid.png、b.png。工具按目录排序，各帧依次使用同一随机数生成器。抽样位置只取完整 4×4 块。对输入顺序或抽块数的改动会改变采样位置。
 
 - `pixel_saved_pct`、`tile2_saved_pct`、`tile4_saved_pct` 对应累计半径的离线收益上限。分母为零时留空。
 - `radius=1` 行的 `pair_hit`、`endpoint_only`、`neither` 仅检查实装的中心加四个整数偏移。三项相加等于 `both_miss`。半像素位置只参与上限计算。

@@ -4,9 +4,9 @@
 
 ## 实现与边界
 
-[CUDA 内核](experiments/cuda/midpoint.cu)根据项目自己的 midpoint.hlsl 实现亮度金字塔、4×4 双向运动搜索、中点回溯、遮挡修正、固定 HUD 保护和 8→12→1 融合。四候选与第 35 轮性能路径对应。可用独立编译选项加入[第 36 轮](BENCHMARK-v0.5-dev36.md)的五点局部细化。未使用额外帧、游戏运动矢量、硬件光流或 Tensor Core。未训练新权重。
+[CUDA 内核](../../experiments/cuda/midpoint.cu)根据项目自己的 midpoint.hlsl 实现亮度金字塔、4×4 双向运动搜索、中点回溯、遮挡修正、固定 HUD 保护和 8→12→1 融合。四候选与第 35 轮性能路径对应。可用独立编译选项加入[第 36 轮](BENCHMARK-v0.5-dev36.md)的五点局部细化。未使用额外帧、游戏运动矢量、硬件光流或 Tensor Core。未训练新权重。
 
-[实验 DLL](experiments/cuda/bench.cpp)单独编译项目的 GPU 实现以复用原有 D3D11 输入输出和对照接口。CUDA 和 HLSL 各自使用同一适配器上的独立设备。CUDA 以 D3D11 RGBA8 纹理作为输入和输出，尺寸变化时重新注册。每对图成组映射三张纹理，取得本次映射的视图，内部使用私有半精度亮度与光流数组，完成融合后解除映射。保留同步读回以核对画面。仅支持单线程离线测试，尚未接入宿主异步纹理接口。
+[实验 DLL](../../experiments/cuda/bench.cpp)单独编译项目的 GPU 实现以复用原有 D3D11 输入输出和对照接口。CUDA 和 HLSL 各自使用同一适配器上的独立设备。CUDA 以 D3D11 RGBA8 纹理作为输入和输出，尺寸变化时重新注册。每对图成组映射三张纹理，取得本次映射的视图，内部使用私有半精度亮度与光流数组，完成融合后解除映射。保留同步读回以核对画面。仅支持单线程离线测试，尚未接入宿主异步纹理接口。
 
 初版使用指数形式的激活函数。优化版结合快速数学、模型按值传参和近似 tanh，未逐项消融。AI 融合第二轮 P95 从 1.5229 降至 0.7547 ms。浮点运算、采样与取整有差异，运动候选可能切换，输出不能保证逐像素一致。
 
@@ -48,7 +48,7 @@
 
 ## 复测
 
-使用已加载 x64 MSVC 工具链的 PowerShell，在仓库根目录运行。准备 CUDA 12.9 Toolkit，或在仓库外合并 NVIDIA [12.9.1 官方清单](https://developer.download.nvidia.com/compute/cuda/redist/redistrib_12.9.1.json)中的 Windows x64 cuda_nvcc、cuda_cudart 和 cuda_cccl，校验清单 SHA-256。本次使用后者，未向仓库添加第三方工具或库。Python 环境见 [README](README.md)。默认编译 sm_75，可用 -Arch 选择工具链支持的更新架构。
+使用已加载 x64 MSVC 工具链的 PowerShell，在仓库根目录运行。准备 CUDA 12.9 Toolkit，或在仓库外合并 NVIDIA [12.9.1 官方清单](https://developer.download.nvidia.com/compute/cuda/redist/redistrib_12.9.1.json)中的 Windows x64 cuda_nvcc、cuda_cudart 和 cuda_cccl，校验清单 SHA-256。本次使用后者，未向仓库添加第三方工具或库。Python 环境见 [README](../../README.md)。默认编译 sm_75，可用 -Arch 选择工具链支持的更新架构。
 
 ~~~powershell
 $work = "../.test-tmp/cuda37-repro"

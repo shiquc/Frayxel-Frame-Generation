@@ -6,9 +6,9 @@
 
 |版本|宿主包含的文件|链接的导入库|主要变化|
 |---|---|---|---|
-|0.6.10|[frayxel.h](native/frayxel.h)|frayxel_gpu.lib|按设备检查 D3D11 视图格式的输入和输出能力|
-|0.6.11|[frayxel_d3d12.h](native/frayxel_d3d12.h)|frayxel_d3d12.lib|接收宿主的 D3D12 资源和命令列表|
-|0.6.12|[frayxel_vk.h](native/frayxel_vk.h)|frayxel_vk.lib|接收宿主的 Vulkan 设备、图像和命令缓冲|
+|0.6.10|[frayxel.h](../../native/frayxel.h)|frayxel_gpu.lib|按设备检查 D3D11 视图格式的输入和输出能力|
+|0.6.11|[frayxel_d3d12.h](../../native/frayxel_d3d12.h)|frayxel_d3d12.lib|接收宿主的 D3D12 资源和命令列表|
+|0.6.12|[frayxel_vk.h](../../native/frayxel_vk.h)|frayxel_vk.lib|接收宿主的 Vulkan 设备、图像和命令缓冲|
 |0.6.13|同上|按宿主 API 选择一套|3× 和 4× 的对称时间点共用一次合成调度，新增复用计时和自检|
 
 运行时部署所选导入库同名的 DLL。DXIL 和 SPIR-V 已嵌入各自的 DLL。已检查新 DLL 的导入表，均不链接 D3D11 或 frayxel_gpu.dll。开发包中的普通图片 CLI 和 Python 仍走 D3D11 的 8 位内存接口。
