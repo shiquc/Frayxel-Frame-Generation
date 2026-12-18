@@ -1,4 +1,5 @@
 #include "frayxel.h"
+#include "d3d11_batch.h"
 #include "shader_variants.h"
 #ifdef FX_EMBED_SHADERS
 #include "embedded_shaders.h"
@@ -262,7 +263,7 @@ struct FxContext {
 
     UINT usage(UINT format) const {
         for (size_t i = 0; i < usages.size(); ++i)
-            if (sdr::dxgiFormats[i] == format) return usages[i];
+            if (static_cast<UINT>(sdr::dxgiFormats[i]) == format) return usages[i];
         return 0;
     }
 
@@ -650,9 +651,9 @@ int fxQueryFormatD3D11(FxContext* context, UINT format, UINT* flags) {
     return 0;
 }
 
-static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
+int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                        const float* weights, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
-                       UINT count, bool allowOmissions = false) {
+                       UINT count, bool allowOmissions, bool validateOnly, Queries* timing) {
     try {
         if (!context || !context->immediate || !a || !b || !outputs)
             throw std::invalid_argument("Expected fxCreateD3D11 and valid views");
@@ -696,6 +697,7 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
                 throw std::invalid_argument("Output must be separate and match both input dimensions");
         }
         const auto settings = fusionSettings(size.Width, size.Height, weights);
+        if (validateOnly) return 0;
         if (outputs[0] || outputs[count-1]) gpu.ensureBatch(multiplier);
         gpu.resize(size.Width, size.Height, weights == nullptr);
         // Create the off-centre single-output shader before recording commands.
@@ -704,13 +706,25 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
                 if (!gpu.halfSingleTime) gpu.loadShader(fxshader::HalfSingleTime, gpu.halfSingleTime);
             } else if (!gpu.singleTime) gpu.loadShader(fxshader::SingleTime, gpu.singleTime);
         }
+        if (timing) {
+            gpu.ctx->Begin(timing->disjoint.Get());
+            gpu.ctx->End(timing->start.Get());
+        }
         gpu.estimateFlow(a, b, weights == nullptr);
+        if (timing) gpu.ctx->End(timing->flowEnd.Get());
         gpu.fuse(settings, multiplier, outputs);
+        if (timing) {
+            gpu.ctx->End(timing->end.Get());
+            gpu.ctx->End(timing->disjoint.Get());
+        }
         ComPtr<ID3D11CommandList> commands;
         check(gpu.ctx->FinishCommandList(FALSE, &commands), "Record midpoint commands");
         gpu.immediate->ExecuteCommandList(commands.Get(), TRUE);
         check(gpu.device->GetDeviceRemovedReason(), "Submit midpoint commands");
         return 0;
+    } catch (const std::invalid_argument& error) {
+        lastError = error.what();
+        return invalidBatch;
     } catch (const std::exception& error) {
         lastError = error.what();
         return -1;
@@ -719,17 +733,17 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
 
 int fxMidpointD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                     const float* weights, ID3D11UnorderedAccessView* output) {
-    return submitBatch(context, a, b, weights, 2, &output, 1);
+    return fx11::submitBatch(context, a, b, weights, 2, &output, 1) ? -1 : 0;
 }
 
 int fxInterpolateD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                        UINT multiplier, ID3D11UnorderedAccessView* const* outputs, UINT count) {
-    return submitBatch(context, a, b, nullptr, multiplier, outputs, count);
+    return fx11::submitBatch(context, a, b, nullptr, multiplier, outputs, count) ? -1 : 0;
 }
 
 int fxInterpolateSelectedD3D11(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                                UINT multiplier, ID3D11UnorderedAccessView* const* outputs, UINT count) {
-    return submitBatch(context, a, b, nullptr, multiplier, outputs, count, true);
+    return fx11::submitBatch(context, a, b, nullptr, multiplier, outputs, count, true) ? -1 : 0;
 }
 
 int fxUsesEmbeddedShaders(FxContext* context) { return context && context->bundle ? 1 : 0; }

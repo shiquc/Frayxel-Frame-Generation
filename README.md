@@ -1,10 +1,25 @@
 # Frayxel Frame Generation
 
-**v0.6.13-dev3 · D3D11 / D3D12 / Vulkan · SDR 插帧 2× / 3× / 4× · Windows x64**
+**v0.7.0-dev2 · D3D11 实时 SDK · D3D11 / D3D12 / Vulkan 双帧接口 · Windows x64**
+
+Frayxel Frame Generation（FXFG，帧跃）的 [Windows x64 开发包](packages/Frayxel-SDK-0.7.0-dev2-win64.zip) 包含 D3D11 实时 DLL、头文件、导入库、CMake 配置和示例。解压后按[接入指南](docs/integration.md)验证。继续开发原生 D3D12 和 Vulkan 实时接口，请从[路线图](ROADMAP.md#v07-当前进度)开始。
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
-## v0.6 快速开始
+## D3D11 实时 SDK
+
+宿主界面只提供两个[合成档位](docs/integration.md#合成档位)。**标准版**默认使用全分辨率光流，优先保证画面质量。**性能版**减少搜索候选并启用半分辨率光流，降低 GPU 开销。两个档位均支持 2× 至 4× 和自适应生成，无需模型文件。
+
+使用 [V1 函数表](native/frayxel_rt_d3d11.h) 逐帧提交 SDR 纹理。SDK 在显存中保存历史，支持按需选槽和异步 GPU 计时。宿主保留原帧、管理输出池和呈现时序。详见[中文接入指南](docs/integration.md)、[独立示例](samples/realtime_d3d11/main.cpp)和[验证记录](BENCHMARK-v0.7.0-dev2.md)。
+
+~~~powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix "$PWD/build/Frayxel-SDK"
+~~~
+
+## 双帧命令行快速开始
 
 使用 Win64 开发包时，在解压目录运行。源码构建方法见下方的 Windows 原生运行。
 
@@ -618,4 +633,4 @@ HLSL 的 `repairPair` 比较两条轨迹各自两端的颜色差，以及原先�
 
 ## 开发顺序
 
-详见 [版本规划与验收标准](ROADMAP.md)。目前验证 3× / 4× 各时间点的画质和稳定性，后续推进实时呈现和 OptiScaler 接入。
+详见[版本规划与验收标准](ROADMAP.md)。GameFrame 沿用 D3D11 实时 SDK。下一步先封装原生 D3D12 和 Vulkan 实时接口，再统一三后端开发包，最后在 OptiScaler 验证各自的原生呈现路径。

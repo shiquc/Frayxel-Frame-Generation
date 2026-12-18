@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.20)
+project(FrayxelSample LANGUAGES CXX)
+find_package(Frayxel CONFIG REQUIRED)
+option(FRAYXEL_DYNAMIC "Load optional DLL beside the executable" ON)
+add_executable(realtime main.cpp)
+target_compile_features(realtime PRIVATE cxx_std_17)
+target_compile_definitions(realtime PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(realtime PRIVATE d3d11)
+if(FRAYXEL_DYNAMIC)
+    target_compile_definitions(realtime PRIVATE FRAYXEL_DYNAMIC)
+    target_link_libraries(realtime PRIVATE Frayxel::Headers)
+else()
+    target_link_libraries(realtime PRIVATE Frayxel::D3D11)
+endif()
+add_custom_command(TARGET realtime POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Frayxel::D3D11>" "$<TARGET_FILE_DIR:realtime>"
+    VERBATIM)
