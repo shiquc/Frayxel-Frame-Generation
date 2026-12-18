@@ -8,6 +8,7 @@
 #include <thread>
 
 namespace sdr::stress {
+constexpr uint64_t budget = 64ull << 20;
 struct Scene {
     U w, h;
     Format fmt;
@@ -50,9 +51,10 @@ struct Stats {
         Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
         if (id && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
             factory->EnumAdapterByLuid(*id, IID_PPV_ARGS(&adapter));
-        std::cout << "seconds,batches,resizes,busy_checks,private_bytes,handles,local_bytes,nonlocal_bytes\n";
+        std::cout << "seconds,batches,resizes,busy_checks,private_bytes,handles,local_bytes,nonlocal_bytes,"
+                     "scratch_bytes\n";
     }
-    void log(double elapsed, U rounds, U resized) {
+    void log(double elapsed, U rounds, U resized, uint64_t scratch) {
         PROCESS_MEMORY_COUNTERS_EX mem{};
         DWORD handles;
         require(GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&mem),
@@ -67,7 +69,7 @@ struct Stats {
             if (adapter && SUCCEEDED(adapter->QueryVideoMemoryInfo(0, group, &info)))
                 std::cout << info.CurrentUsage;
         }
-        std::cout << std::endl;
+        std::cout << "," << scratch << std::endl;
     }
 };
 
@@ -109,6 +111,7 @@ template <class Host> void run(Host &host, Options config, const LUID *id) {
             if (quick && round % 2 && s < 2) host.advance(s);
             if (!pinned && round && round % 16 == 0) ++resized;
         }
+        require(host.bytes() > 0 && host.bytes() <= budget, "Bad live scratch usage");
         auto data = host.submit();
         for (auto job : jobs) {
             const auto sc = scenes[job.scene];
@@ -146,7 +149,7 @@ template <class Host> void run(Host &host, Options config, const LUID *id) {
         }
         bool done = round >= 63 && elapsed >= seconds;
         if (elapsed >= next || done) {
-            stats.log(elapsed, round + 1, resized);
+            stats.log(elapsed, round + 1, resized, host.bytes());
             next = elapsed + 5;
         }
         if (done) break;
@@ -154,5 +157,6 @@ template <class Host> void run(Host &host, Options config, const LUID *id) {
         if (seconds) std::this_thread::sleep_until(tick + std::chrono::milliseconds(50));
     }
     host.release();
+    require(!host.bytes(), "Scratch still charged after release");
 }
 } // namespace sdr::stress

@@ -23,6 +23,18 @@ FXVK_API FxVulkan* fxCreateVulkan(VkPhysicalDevice physical, VkDevice device,
                                  unsigned width, unsigned height, VkFormat inputFormat,
                                  VkImage a, VkImage b, unsigned multiplier, const VkImage* outputs,
                                  unsigned outputCount, const float* weights);
+// Limit only device memory allocated for internal scratch images, including
+// alignment, all live slots and transient replacement storage. Zero = unlimited.
+// The original creator uses zero. Reject over-budget binds without evicting
+// any slot. Lowering the cap below current usage fails and keeps the old cap.
+FXVK_API FxVulkan* fxCreateBudgetedVulkan(VkPhysicalDevice physical, VkDevice device,
+                                 unsigned width, unsigned height, VkFormat inputFormat,
+                                 VkImage a, VkImage b, unsigned multiplier, const VkImage* outputs,
+                                 unsigned outputCount, const float* weights, uint64_t limitBytes);
+FXVK_API int fxSetScratchLimitVulkan(FxVulkan* context, uint64_t limitBytes);
+// Current scratch bytes, or zero for a null context.
+FXVK_API uint64_t fxScratchBytesVulkan(const FxVulkan* context);
+
 // Record outside render passes on one compute-capable queue. Caller manages
 // ownership, external hazards and layouts: inputs SHADER_READ_ONLY_OPTIMAL,
 // outputs GENERAL, unchanged on return. Rebind compute state afterwards.

@@ -1,3 +1,4 @@
+#include "scratch.h"
 #include "frayxel_vk.h"
 #include "vk_resources.h"
 #include "spv.h"
@@ -18,6 +19,7 @@ struct FxVulkan {
     VkDevice d{};
     VkPhysicalDevice gpu{};
     U n, maxSize;
+    uint64_t limit = 0;
     std::vector<float> weights;
     std::map<std::string, VkPipeline> shaders;
     std::array<std::unique_ptr<struct SlotVk>, FXVK_SLOT_COUNT> slots;
@@ -246,7 +248,7 @@ int fxBindVulkan(FxVulkan *fx, U slot, U w, U h, VkFormat input, VkImage a, VkIm
         next->textures.resize(fx->n + 1);
         for (U i = 0; i <= fx->n; ++i)
             next->textures[i].image = external[i];
-        next->images(next->graph, false);
+        next->images(next->graph, false, remaining(fx));
         next->prepare(*fx);
         current.swap(next);
     }
@@ -256,8 +258,24 @@ int fxBindVulkan(FxVulkan *fx, U slot, U w, U h, VkFormat input, VkImage a, VkIm
     return -1;
 }
 
+uint64_t fxScratchBytesVulkan(const FxVulkan *fx) { return fx ? usage(fx) : 0; }
+int fxSetScratchLimitVulkan(FxVulkan *fx, uint64_t limit) {
+    if (!fx || (limit && usage(fx) > limit)) {
+        errorVk = "Invalid context or scratch limit below live usage";
+        return -1;
+    }
+    fx->limit = limit;
+    return 0;
+}
+
 FxVulkan *fxCreateVulkan(VkPhysicalDevice physical, VkDevice device, U w, U h, VkFormat input, VkImage a,
-                         VkImage b, U n, const VkImage *outputs, U count, const float *weights) try {
+                         VkImage b, U n, const VkImage *outputs, U count, const float *weights) {
+    return fxCreateBudgetedVulkan(physical, device, w, h, input, a, b, n, outputs, count, weights, 0);
+}
+
+FxVulkan *fxCreateBudgetedVulkan(VkPhysicalDevice physical, VkDevice device, U w, U h, VkFormat input, VkImage a,
+                                 VkImage b, U n, const VkImage *outputs, U count, const float *weights,
+                                 uint64_t limit) try {
     if (!physical || !device || !a || !b || !outputs || n < 2 || n > 4 || count != n - 1)
         throw std::invalid_argument("Expected a Vulkan device, two inputs and multiplier-1 outputs");
     auto it = std::find(vkFormats, vkFormats + Luma, input);
@@ -278,6 +296,7 @@ FxVulkan *fxCreateVulkan(VkPhysicalDevice physical, VkDevice device, U w, U h, V
     fx->n = n;
     if (weights) fx->weights.assign(weights, weights + 121);
     fx->initialize();
+    fx->limit = limit;
     if (fxBindVulkan(fx.get(), 0, w, h, input, a, b, outputs, count, VK_NULL_HANDLE)) return nullptr;
     return fx.release();
 } catch (const std::exception &e) {

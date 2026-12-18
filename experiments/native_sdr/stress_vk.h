@@ -62,11 +62,15 @@ struct HostVk {
         }
         auto &t = scene[0].textures;
         VkImage out[]{t[2].image, t[3].image, t[4].image};
-        p.fx.reset(fxCreateVulkan(p.gpu, p.d, scenes[0].w, scenes[0].h, vkFormats[scenes[0].fmt], t[0].image,
-                                  t[1].image, 4, out, 3, nullptr));
+        p.fx.reset(fxCreateBudgetedVulkan(p.gpu, p.d, scenes[0].w, scenes[0].h, vkFormats[scenes[0].fmt],
+                                          t[0].image, t[1].image, 4, out, 3, nullptr, 1));
+        require(!p.fx, "Underfunded create accepted");
+        p.fx.reset(fxCreateBudgetedVulkan(p.gpu, p.d, scenes[0].w, scenes[0].h, vkFormats[scenes[0].fmt],
+                                          t[0].image, t[1].image, 4, out, 3, nullptr, budget));
         require(bool(p.fx), fxErrorVulkan());
         require(fxRecordSlotVulkan(p.fx.get(), 3, p.cmd) == -1, "Bad slot accepted");
     }
+    uint64_t bytes() const { return fxScratchBytesVulkan(p.fx.get()); }
     void record(Job j) {
         auto &im = scene[j.scene];
         im.cmd = p.cmd;
@@ -80,6 +84,18 @@ struct HostVk {
         if (j.timed([&] { return bind(first ? VK_NULL_HANDLE : fence); }))
             throw std::runtime_error(fxErrorVulkan());
         if (first) {
+            if (j.slot == 0) {
+                auto live = bytes();
+                require(live && !fxSetScratchLimitVulkan(p.fx.get(), live), "Exact budget rejected");
+                require(fxSetScratchLimitVulkan(p.fx.get(), live - 1) == -1, "Invalid budget accepted");
+                U alt = (j.scene + 1) % 4;
+                auto &other = scene[alt].textures;
+                VkImage dst[]{other[2].image, other[3].image, other[4].image};
+                int rc = fxBindVulkan(p.fx.get(), 0, scenes[alt].w, scenes[alt].h, vkFormats[scenes[alt].fmt],
+                                      other[0].image, other[1].image, dst, 3, VK_NULL_HANDLE);
+                require(rc == -1 && bytes() == live, "Over-budget rebind changed slot");
+                require(!fxSetScratchLimitVulkan(p.fx.get(), budget), "Budget restore failed");
+            }
             auto saved = out[1];
             out[1] = out[0];
             require(bind(VK_NULL_HANDLE) == -1, "Aliased outputs accepted");

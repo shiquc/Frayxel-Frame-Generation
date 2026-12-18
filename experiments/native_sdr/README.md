@@ -1,6 +1,12 @@
 # Frayxel 原生 D3D12、Vulkan 与 10 位 SDR 验证
 
-**更新至 v0.6.13-dev2** · 当前程序使用独立的 D3D12 和 Vulkan DLL，着色器已内嵌。参见[动态绑定与稳定性实测](../../BENCHMARK-v0.6.13-dev2.md)和[固定绑定及精度实测](../../BENCHMARK-v0.6.13.md)。
+**更新至 v0.6.13-dev3** · 当前程序使用独立的 D3D12 和 Vulkan DLL，着色器已内嵌。参见[动态绑定与稳定性实测](../../BENCHMARK-v0.6.13-dev2.md)和[固定绑定及精度实测](../../BENCHMARK-v0.6.13.md)。
+
+## 游戏快测
+
+在仓库根目录运行 `python experiments/native_sdr/gameplay.py build/Release/sdr_d3d12.exe 1 data/test quick.csv --quick`。Vulkan 换用 `sdr_vk.exe`。素材目录结构见[连续帧验证](../../BENCHMARK-v0.6-validation.md)。快测每个镜头读取前五帧，省略 `--quick` 会逐批启动原生程序处理全片。可选 `--preview 目录` 保存四倍插帧的 PNG。离线进程时间不用于评价帧率。
+
+[临时图像预算](../../BENCHMARK-v0.6.13-dev3.md)快测覆盖首次创建超限、拒绝换绑、保留旧槽与释放后用量归零。持续测试 CSV 的 `scratch_bytes` 是采样时各槽临时图像占用之和。
 
 ## 复测动态纹理
 
