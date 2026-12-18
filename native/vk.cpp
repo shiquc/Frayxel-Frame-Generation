@@ -41,15 +41,15 @@ struct FxVulkan : VkResources {
         VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count},
                                      {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4 * count},
                                      {VK_DESCRIPTOR_TYPE_SAMPLER, count},
-                                     {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * count}};
+                                     {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 * count}};
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pi.poolSizeCount = 4;
         pi.pPoolSizes = sizes;
         pi.maxSets = count;
         check(vkCreateDescriptorPool(d, &pi, nullptr, &pool));
-        VkDescriptorSetLayoutBinding bindings[9]{};
-        for (U j = 0; j < 9; ++j)
-            bindings[j] = {j,
+        VkDescriptorSetLayoutBinding bindings[10]{};
+        for (U j = 0; j < 10; ++j)
+            bindings[j] = {j == 9 ? 10u : j, // u4. The offline gather pass owns u3.
                            sizes[j == 0   ? 0
                                  : j <= 4 ? 1
                                  : j == 5 ? 2
@@ -57,7 +57,7 @@ struct FxVulkan : VkResources {
                                .type,
                            1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
         VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        li.bindingCount = 9;
+        li.bindingCount = 10;
         li.pBindings = bindings;
         check(vkCreateDescriptorSetLayout(d, &li, nullptr, &layout));
         VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -78,13 +78,13 @@ struct FxVulkan : VkResources {
             ai.pSetLayouts = &layout;
             check(vkAllocateDescriptorSets(d, &ai, &sets[i]));
             VkDescriptorBufferInfo ub{constants.handle, i * sizeof(Settings), sizeof(Settings)};
-            VkDescriptorImageInfo infos[9]{};
-            VkWriteDescriptorSet writes[9]{};
-            for (U j = 0; j < 9; ++j) {
+            VkDescriptorImageInfo infos[10]{};
+            VkWriteDescriptorSet writes[10]{};
+            for (U j = 0; j < 10; ++j) {
                 auto &w = writes[j];
                 w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 w.dstSet = sets[i];
-                w.dstBinding = j;
+                w.dstBinding = bindings[j].binding;
                 w.descriptorCount = 1;
                 w.descriptorType = bindings[j].descriptorType;
                 if (!j)
@@ -94,6 +94,7 @@ struct FxVulkan : VkResources {
                         infos[j].sampler = sampler;
                     else {
                         U id = j <= 4 ? pass.inputs[j - 1] : pass.output;
+                        if (j == 9 && pass.mirror) id = pass.mirror;
                         infos[j].imageView = textures[id].view;
                         infos[j].imageLayout =
                             j <= 4 ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
@@ -101,7 +102,7 @@ struct FxVulkan : VkResources {
                     w.pImageInfo = &infos[j];
                 }
             }
-            vkUpdateDescriptorSets(d, 9, writes, 0, nullptr);
+            vkUpdateDescriptorSets(d, 10, writes, 0, nullptr);
             auto prev = std::find_if(p.passes.begin(), p.passes.begin() + i,
                                      [&](const Pass &other) { return !std::strcmp(other.name, pass.name); });
             if (prev != p.passes.begin() + i) {

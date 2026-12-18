@@ -29,20 +29,26 @@ struct Plan {
     U adapter, w, h, n, pitch;
     Format input, output;
     std::vector<Image> images;
-    std::vector<Pass> passes;
     Bytes pair;
     std::array<float, 121> weights{};
-    bool model;
+    bool model, bench, selfTest;
+    static constexpr U batches = 48;
+    void times(const uint64_t *ticks, double ms, uint64_t mask = ~uint64_t(0)) const {
+        for (U i = 8; i < batches; ++i)
+            std::cout << ((ticks[i + 1] - ticks[i]) & mask) * ms << '\n';
+    }
     std::string result;
 
     Plan(int argc, char **argv) {
-        if (argc != 8)
+        selfTest = argc == 3 && std::string(argv[2]) == "--self-test";
+        bench = argc == 9 && std::string(argv[8]) == "--bench";
+        if (!selfTest && argc != 8 && !bench)
             throw std::invalid_argument(
-                "adapter width height rgba8|bgra8|rgb10|rgba16|half 2|3|4|model pair.bin out.bin");
+                "adapter width height rgba8|bgra8|rgb10|rgba16|half 2|3|4|model pair.bin out.bin [--bench]");
         adapter = std::stoul(argv[1]);
-        w = std::stoul(argv[2]);
-        h = std::stoul(argv[3]);
-        std::string format = argv[4];
+        w = selfTest ? 1024 : std::stoul(argv[2]);
+        h = selfTest ? 64 : std::stoul(argv[3]);
+        std::string format = selfTest ? "rgb10" : argv[4];
         if (format == "rgb10")
             input = RGB10;
         else if (format == "rgba8")
@@ -56,24 +62,40 @@ struct Plan {
         else
             throw std::invalid_argument("Unsupported SDR format");
         output = outputFormat(input);
-        model = std::string(argv[5]) == "model";
-        n = model ? 2 : std::stoul(argv[5]);
+        model = !selfTest && std::string(argv[5]) == "model";
+        n = selfTest ? 4 : model ? 2 : std::stoul(argv[5]);
         if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > 4)
             throw std::invalid_argument("Invalid size or multiplier");
         pitch = w * bytesPerPixel(input);
-        pair = read(argv[6], size_t(pitch) * h * 2);
-        result = argv[7];
+        if (selfTest) {
+            pair.resize(bytes() * 2);
+            for (U i = 0; i < w*h*2; ++i) {
+                U x = i % w;
+                U rgb = x | ((1023-x) << 10) | (((17*x) % 1024) << 20) | (3u << 30);
+                std::memcpy(pair.data()+4*i, &rgb, 4);
+            }
+        } else {
+            pair = read(argv[6], bytes() * 2);
+            result = argv[7];
+        }
         if (model) {
             auto data = read("weights.bin", sizeof(weights));
             std::memcpy(weights.data(), data.data(), data.size());
         }
-        Graph graph(w, h, input, n, model ? weights.data() : nullptr);
-        images = std::move(graph.images);
-        passes = std::move(graph.passes);
+        images = {{w,h,input}, {w,h,input}};
+        images.resize(n+1, {w,h,output});
     }
 
     size_t bytes() const { return size_t(pitch) * h; }
     void save(const Bytes &data) const {
+        if (selfTest) {
+            if (data.size() != bytes() * (n-1)) throw std::runtime_error("Wrong batch size");
+            for (U i = 0; i < n-1; ++i)
+                if (std::memcmp(data.data()+i*bytes(), pair.data(), bytes()))
+                    throw std::runtime_error("RGB10A2 ramp mismatch");
+            std::cout << "PASS: 1024 levels preserved in all three RGB10A2 outputs\n";
+            return;
+        }
         std::ofstream out(result, std::ios::binary);
         if (!out.write(reinterpret_cast<const char *>(data.data()), data.size()) || !out.flush())
             throw std::runtime_error("Cannot write output");

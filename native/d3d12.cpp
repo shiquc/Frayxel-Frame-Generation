@@ -32,11 +32,12 @@ struct Dispatch {
 
     Dispatch(ID3D12Device *d, const Graph &p, const std::vector<Resource> &images) {
         D3D12_DESCRIPTOR_RANGE ranges[]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 0, 0, 0},
-                                        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 0, 0, 4}};
+                                        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 0, 0, 4},
+                                        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 4, 0, 7}};
         D3D12_ROOT_PARAMETER params[2]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[1].DescriptorTable = {2, ranges};
+        params[1].DescriptorTable = {3, ranges};
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
         sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -47,7 +48,7 @@ struct Dispatch {
         ComPtr<ID3DBlob> blob;
         check(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr));
         check(d->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root)));
-        D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, U(p.passes.size()) * 7,
+        D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, U(p.passes.size()) * 8,
                                       D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
         check(d->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap)));
         stride = d->GetDescriptorHandleIncrementSize(hd.Type);
@@ -63,12 +64,13 @@ struct Dispatch {
                 d->CreateShaderResourceView(images[id].Get(), nullptr, cpu);
                 cpu.ptr += stride;
             }
-            for (U i = 0; i < 3; ++i) {
+            for (U i = 0; i < 4; ++i) {
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
                 uav.Format = dxgiFormats[p.images[pass.output].format];
                 uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-                d->CreateUnorderedAccessView(i == pass.slot ? images[pass.output].Get() : nullptr, nullptr, &uav,
-                                             cpu);
+                auto target = i == pass.slot ? images[pass.output].Get() : nullptr;
+                if (i == 3 && pass.mirror) target = images[pass.mirror].Get();
+                d->CreateUnorderedAccessView(target, nullptr, &uav, cpu);
                 cpu.ptr += stride;
             }
             auto prev = std::find_if(p.passes.begin(), p.passes.begin() + shaders.size(),
@@ -114,7 +116,7 @@ struct Dispatch {
             if (pass.slot != 2)
                 transition(cmd, images[pass.output].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            gpu.ptr += stride * 7;
+            gpu.ptr += stride * 8;
         }
         // Restore every scratch image for the next recording, including
         // repeated submissions of the same command list.

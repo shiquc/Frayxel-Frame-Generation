@@ -758,7 +758,7 @@ void compose(uint2 id : SV_DispatchThreadID) {
 #ifdef FX_TIMED_PAIR
 // Evaluate t and 1-t together so the compiler can reuse both source pixels
 // and the initial flow sample. Keep the dedicated midpoint path for 4x.
-RWTexture2D<float4> mirroredImage : register(u4);
+FX_STORE RWTexture2D<float4> mirroredImage : register(u4);
 [numthreads(16,4,1)]
 void composeAt(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;

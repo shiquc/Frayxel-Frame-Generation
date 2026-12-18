@@ -7,6 +7,9 @@ using namespace sdr;
 struct Probe : VkResources {
     VkInstance instance{};
     VkQueue queue{};
+    VkQueryPool queries{};
+    U validBits{};
+    double period{};
     VkCommandPool commands{};
     Buffer upload{}, readback{};
     std::unique_ptr<FxVulkan, decltype(&fxDestroyVulkan)> fx{nullptr, fxDestroyVulkan};
@@ -14,6 +17,7 @@ struct Probe : VkResources {
         if (d) {
             vkDeviceWaitIdle(d);
             vkDestroyCommandPool(d, commands, nullptr);
+            vkDestroyQueryPool(d, queries, nullptr);
             fx.reset();
             releaseImages();
             for (auto b : {upload, readback}) {
@@ -56,6 +60,8 @@ struct Probe : VkResources {
         while (family < count && !(families[family].queueFlags & VK_QUEUE_COMPUTE_BIT))
             ++family;
         if (family == count) throw std::runtime_error("No compute queue");
+        validBits = families[family].timestampValidBits;
+        period = props.limits.timestampPeriod;
         float priority = 1;
         VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         q.queueFamilyIndex = family;
@@ -100,7 +106,7 @@ struct Probe : VkResources {
         region.imageExtent = {p.w, p.h, 1};
         constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
         for (U i = 0; i < 2; ++i) {
-            region.bufferOffset = i * p.bytes();
+            region.bufferOffset = p.bench ? 0 : i * p.bytes();
             barrier(i, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, transfer, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
             vkCmdCopyBufferToImage(cmd, upload.handle, textures[i].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
@@ -111,7 +117,35 @@ struct Probe : VkResources {
         for (U i = 2; i <= p.n; ++i)
             barrier(i, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                     compute, 0, VK_ACCESS_SHADER_WRITE_BIT);
-        if (fxRecordVulkan(fx.get(), cmd)) throw std::runtime_error(fxErrorVulkan());
+        auto record = [&] {
+            if (fxRecordVulkan(fx.get(), cmd)) throw std::runtime_error(fxErrorVulkan());
+        };
+        constexpr U count = Plan::batches + 1;
+        if (p.bench) {
+            if (!validBits) throw std::runtime_error("Queue lacks timestamps");
+            record();
+            barrier(1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, compute,
+                    transfer, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            region.bufferOffset = p.bytes();
+            vkCmdCopyBufferToImage(cmd, upload.handle, textures[1].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                                   &region);
+            barrier(1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, transfer,
+                    compute, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+            VkQueryPoolCreateInfo q{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            q.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            q.queryCount = count;
+            check(vkCreateQueryPool(d, &q, nullptr, &queries));
+            vkCmdResetQueryPool(cmd, queries, 0, count);
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, 0);
+            for (U i = 0; i < Plan::batches; ++i) {
+                VkMemoryBarrier order{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                order.srcAccessMask = order.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                vkCmdPipelineBarrier(cmd, compute, compute, 0, 1, &order, 0, nullptr, 0, nullptr);
+                record();
+                vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, i + 1);
+            }
+        } else
+            record();
         for (U i = 0; i < p.n - 1; ++i) {
             region.bufferOffset = i * p.bytes();
             barrier(i + 2, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, compute, transfer,
@@ -129,6 +163,12 @@ struct Probe : VkResources {
         submit.pCommandBuffers = &cmd;
         check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
         check(vkQueueWaitIdle(queue));
+        if (p.bench) {
+            uint64_t times[count]{};
+            check(vkGetQueryPoolResults(d, queries, 0, count, sizeof(times), times, sizeof(uint64_t),
+                                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
+            p.times(times, period / 1e6, ~uint64_t(0) >> (64 - validBits));
+        }
         void *ptr;
         check(vkMapMemory(d, readback.memory, 0, result.size(), 0, &ptr));
         std::memcpy(result.data(), ptr, result.size());

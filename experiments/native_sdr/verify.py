@@ -2,7 +2,6 @@
 import argparse
 import csv
 from pathlib import Path
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -61,7 +60,6 @@ def cases(paths):
 
 def verify(args, work, writer):
     build = args.build.resolve()
-    shutil.copytree(build / "experiments/native_sdr/shaders", work / "shaders")
     model = load_model(GPU_MODEL)
     np.concatenate([model[k].ravel() for k in SHAPES]).astype("<f4").tofile(work / "weights.bin")
     for case, fmt, mode, a, b in cases(args.game):
@@ -80,6 +78,16 @@ def verify(args, work, writer):
             if run.returncode:
                 raise RuntimeError(f"{case} {fmt} {mode} {api} failed {run.returncode} {name}")
             raw = (work / f"{api}.bin").read_bytes()
+            if args.timings and case == "game":
+                timed = subprocess.run(cmd + ["--bench"], cwd=work, capture_output=True, timeout=90)
+                if timed.returncode or (work / f"{api}.bin").read_bytes() != raw:
+                    raise RuntimeError(f"Repeated {api} dispatch failed or changed output {timed.stderr!r}")
+                ms = np.fromstring(timed.stdout.decode(), sep=" ")
+                if len(ms) != 40 or not np.all(ms > 0):
+                    raise RuntimeError(f"Invalid timestamps {ms}")
+                print("ms", mode, api, np.percentile(ms, [50, 95]), flush=True)
+                with args.timings.open("a", newline="", encoding="utf-8") as f:
+                    csv.writer(f).writerows((api, idx, name, mode, i, t) for i, t in enumerate(ms))
             actual = decode(raw, fmt, (count, h, w))
             if case == "ramp":
                 expected = pack(a, "rgba8" if fmt == "bgra8" else fmt)
@@ -105,7 +113,12 @@ if __name__ == "__main__":
     parser.add_argument("csv", type=Path)
     parser.add_argument("--vk-adapter", type=int)
     parser.add_argument("--game", nargs=2)
+    parser.add_argument("--timings", type=Path, help="Compare repeated game outputs and write timestamp samples")
     args = parser.parse_args()
+    if args.timings:
+        if not args.game or args.timings.resolve() == args.csv.resolve():
+            parser.error("--timings requires --game and a separate CSV")
+        args.timings.write_text("api,adapter,device,mode,index,gpu_ms\n", encoding="utf-8")
     with TemporaryDirectory() as tmp, args.csv.open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(("case format mode width height api adapter device frames mae10 p999_10 max10 "
