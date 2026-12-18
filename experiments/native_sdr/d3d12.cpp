@@ -32,12 +32,15 @@ static Resource buffer(ID3D12Device *d, size_t size, bool readback) {
     return result;
 }
 
+#include "stress_d3d12.h"
+
 int main(int argc, char **argv) try {
-    Plan p(argc, argv);
+    bool dynamic = argc == 4 && std::string(argv[2]) == "--stress";
+    if (argc < 2) throw std::invalid_argument("Missing adapter");
     ComPtr<IDXGIFactory1> factory;
     ComPtr<IDXGIAdapter1> adapter;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-    check(factory->EnumAdapters1(p.adapter, &adapter));
+    check(factory->EnumAdapters1(std::stoul(argv[1]), &adapter));
     DXGI_ADAPTER_DESC1 info{};
     check(adapter->GetDesc1(&info));
     std::wcerr << info.Description << '\n';
@@ -50,6 +53,14 @@ int main(int argc, char **argv) try {
     check(d->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)));
     check(d->CreateCommandAllocator(queueDesc.Type, IID_PPV_ARGS(&allocator)));
     check(d->CreateCommandList(0, queueDesc.Type, allocator.Get(), nullptr, IID_PPV_ARGS(&cmd)));
+    if (dynamic) {
+        stress::Host12 host{d.Get(), queue.Get(), allocator.Get(), cmd.Get()};
+        host.init();
+        stress::run(host, stress::options(argv[3]), &info.AdapterLuid);
+        return 0;
+    }
+    bool rebind = argc == 9 && std::string(argv[8]) == "--rebind";
+    Plan p(argc - int(rebind), argv);
     std::vector<Resource> images(p.n + 1);
     for (U i = 0; i < images.size(); ++i) {
         auto im = p.images[i];
@@ -118,6 +129,33 @@ int main(int argc, char **argv) try {
     auto record = [&] {
         if (fxRecordD3D12(work.get(), cmd.Get())) throw std::runtime_error(fxErrorD3D12());
     };
+    ComPtr<ID3D12Fence> fence;
+    check(d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
+    UINT64 serial = 0;
+    auto submit = [&] {
+        check(cmd->Close());
+        ID3D12CommandList *lists[]{cmd.Get()};
+        queue->ExecuteCommandLists(1, lists);
+        check(queue->Signal(fence.Get(), ++serial));
+        check(fence->SetEventOnCompletion(serial, nullptr));
+        check(d->GetDeviceRemovedReason());
+    };
+    if (rebind) {
+        // Seed old views with A,A and reverse temporal destinations before restoring A,B.
+        std::reverse(outputs, outputs + p.n - 1);
+        if (fxBindD3D12(work.get(), 0, images[0].Get(), images[0].Get(), outputs, p.n - 1, nullptr, 0))
+            throw std::runtime_error(fxErrorD3D12());
+        record();
+        submit();
+        check(allocator->Reset());
+        check(cmd->Reset(allocator.Get(), nullptr));
+        std::reverse(outputs, outputs + p.n - 1);
+        if (fxBindD3D12(work.get(), 0, images[0].Get(), images[1].Get(), outputs, p.n - 1, fence.Get(), serial))
+            throw std::runtime_error(fxErrorD3D12());
+        D3D12_RESOURCE_BARRIER order{};
+        order.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        cmd->ResourceBarrier(1, &order);
+    }
     ComPtr<ID3D12QueryHeap> queries;
     Resource timestamps;
     constexpr U count = Plan::batches + 1;
@@ -146,14 +184,7 @@ int main(int argc, char **argv) try {
         record();
     for (U i = 0; i < p.n - 1; ++i)
         transfer(i, false);
-    check(cmd->Close());
-    ComPtr<ID3D12Fence> fence;
-    check(d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
-    ID3D12CommandList *lists[]{cmd.Get()};
-    queue->ExecuteCommandLists(1, lists);
-    check(queue->Signal(fence.Get(), 1));
-    check(fence->SetEventOnCompletion(1, nullptr));
-    check(d->GetDeviceRemovedReason());
+    submit();
     if (p.bench) {
         check(timestamps->Map(0, nullptr, &data));
         p.times(static_cast<const UINT64 *>(data), 1000.0 / freq);

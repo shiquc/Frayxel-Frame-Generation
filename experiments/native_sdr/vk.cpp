@@ -8,6 +8,7 @@ struct Probe : VkResources {
     VkInstance instance{};
     VkQueue queue{};
     VkQueryPool queries{};
+    VkFence complete{};
     U validBits{};
     double period{};
     VkCommandPool commands{};
@@ -18,6 +19,7 @@ struct Probe : VkResources {
             vkDeviceWaitIdle(d);
             vkDestroyCommandPool(d, commands, nullptr);
             vkDestroyQueryPool(d, queries, nullptr);
+            vkDestroyFence(d, complete, nullptr);
             fx.reset();
             releaseImages();
             for (auto b : {upload, readback}) {
@@ -82,7 +84,7 @@ struct Probe : VkResources {
         check(vkAllocateCommandBuffers(d, &alloc, &cmd));
     }
 
-    void run(const Plan &p) {
+    void run(const Plan &p, bool rebind) {
         open(p.adapter);
         Graph graph(p.w, p.h, p.input, p.n, p.model ? p.weights.data() : nullptr);
         images(graph, true);
@@ -120,6 +122,30 @@ struct Probe : VkResources {
         auto record = [&] {
             if (fxRecordVulkan(fx.get(), cmd)) throw std::runtime_error(fxErrorVulkan());
         };
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &cmd;
+        if (rebind) {
+            auto bind = [&](U second) {
+                std::reverse(outputs, outputs + p.n - 1);
+                if (fxBindVulkan(fx.get(), 0, p.w, p.h, vkFormats[p.input], textures[0].image,
+                                 textures[second].image, outputs, p.n - 1, complete))
+                    throw std::runtime_error(fxErrorVulkan());
+            };
+            bind(0);
+            record();
+            check(vkEndCommandBuffer(cmd));
+            VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+            check(vkCreateFence(d, &ci, nullptr, &complete));
+            check(vkQueueSubmit(queue, 1, &submit, complete));
+            check(vkWaitForFences(d, 1, &complete, VK_TRUE, 30000000000ull));
+            check(vkResetCommandPool(d, commands, 0));
+            bind(1);
+            check(vkBeginCommandBuffer(cmd, &begin));
+            VkMemoryBarrier order{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            order.srcAccessMask = order.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(cmd, compute, compute, 0, 1, &order, 0, nullptr, 0, nullptr);
+        }
         constexpr U count = Plan::batches + 1;
         if (p.bench) {
             if (!validBits) throw std::runtime_error("Queue lacks timestamps");
@@ -158,9 +184,6 @@ struct Probe : VkResources {
         done.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
         vkCmdPipelineBarrier(cmd, transfer, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &done, 0, nullptr, 0, nullptr);
         check(vkEndCommandBuffer(cmd));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &cmd;
         check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
         check(vkQueueWaitIdle(queue));
         if (p.bench) {
@@ -177,10 +200,18 @@ struct Probe : VkResources {
     }
 };
 
+#include "stress_vk.h"
+
 int main(int argc, char **argv) try {
-    Plan p(argc, argv);
     Probe probe;
-    probe.run(p);
+    if (argc == 4 && std::string(argv[2]) == "--stress") {
+        probe.open(std::stoul(argv[1]));
+        stress::test(probe, stress::options(argv[3]));
+        return 0;
+    }
+    bool rebind = argc == 9 && std::string(argv[8]) == "--rebind";
+    Plan p(argc - int(rebind), argv);
+    probe.run(p, rebind);
     return 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

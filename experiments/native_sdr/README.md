@@ -1,6 +1,28 @@
 # Frayxel 原生 D3D12、Vulkan 与 10 位 SDR 验证
 
-**更新至 v0.6.13-dev1** · 当前程序使用独立的 D3D12 和 Vulkan DLL，着色器已内嵌。参见[接口、复测方法和最新结果](../../BENCHMARK-v0.6.13.md)。以下保留 v0.6.9 原型的历史记录。
+**更新至 v0.6.13-dev2** · 当前程序使用独立的 D3D12 和 Vulkan DLL，着色器已内嵌。参见[动态绑定与稳定性实测](../../BENCHMARK-v0.6.13-dev2.md)和[固定绑定及精度实测](../../BENCHMARK-v0.6.13.md)。
+
+## 复测动态纹理
+
+在开发包或 Release 目录中运行下列命令。首个数字为适配器索引，两个 API 的编号可能不同，请核对控制台打印的显卡名。
+
+~~~powershell
+.\sdr_d3d12.exe 0 --stress 0
+.\sdr_vk.exe 0 --stress 0
+.\sdr_d3d12.exe 0 --stress 600 > dx12.csv
+.\sdr_vk.exe 0 --stress 600 > vk.csv
+.\sdr_d3d12.exe 0 --stress profile > bind12.csv
+.\sdr_vk.exe 0 --stress profile > bindvk.csv
+.\sdr_d3d12.exe 0 --stress pinned > pin12.csv
+.\sdr_vk.exe 0 --stress pinned > pinvk.csv
+~~~
+
+- 快测运行 64 轮，交替合并和分开提交三个槽，中途释放后重新绑定。正整数为持续测试秒数，每轮合并提交三个槽，至少 64 轮。两种模式均回读每张输出中央的 8×8 像素，检测出错立即以非零状态退出。完成后检查退出码，不能仅凭 CSV 行数判断通过。
+- `profile` 预热 64 轮后记录 1,024 轮，每行是一槽的 CPU 绑定耗时，单位微秒。每 16 轮同时改变尺寸和格式。`pinned` 保持每个槽的尺寸和格式固定，在 360p、720p 和 1080p 之间轮转。
+- `verify.py` 增加 `--rebind`，逐字节比较同一后端固定绑定和换绑后的整帧输出。原有的跨后端误差列保持原定义。
+- [公共循环](stress.h)、[D3D12 宿主](stress_d3d12.h)、[Vulkan 宿主](stress_vk.h)展示栅栏检查、纹理轮换和释放。上传、等待与回读属于测试程序，DLL 只录制命令。
+
+## v0.6.9 原型记录
 
 2026-12-18，Windows x64，基于 v0.6.9-dev1。D3D11 的公共纹理接口已放宽格式限制。D3D12 和 Vulkan 目前是两个独立的单批验证程序，暂未导出给宿主使用的 DLL 接口。普通构建保留原来的依赖。
 

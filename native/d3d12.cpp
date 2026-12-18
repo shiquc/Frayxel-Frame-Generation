@@ -2,6 +2,7 @@
 #include "frayxel_d3d12.h"
 #include "dxil.h"
 #include <memory>
+#include <map>
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -21,16 +22,10 @@ static void transition(ID3D12GraphicsCommandList *cmd, ID3D12Resource *texture, 
     cmd->ResourceBarrier(1, &b);
 }
 
-// Immutable descriptors and constants. Keep this arena alive
-// until the fence for the recorded commands completes.
-struct Dispatch {
+struct Pipelines {
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12DescriptorHeap> heap;
-    Resource constants;
-    std::vector<ComPtr<ID3D12PipelineState>> shaders;
-    U stride;
-
-    Dispatch(ID3D12Device *d, const Graph &p, const std::vector<Resource> &images) {
+    std::map<std::string, ComPtr<ID3D12PipelineState>> cache;
+    explicit Pipelines(ID3D12Device *d) {
         D3D12_DESCRIPTOR_RANGE ranges[]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 0, 0, 0},
                                         {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 0, 0, 4},
                                         {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 4, 0, 7}};
@@ -48,17 +43,45 @@ struct Dispatch {
         ComPtr<ID3DBlob> blob;
         check(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr));
         check(d->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root)));
+    }
+    ID3D12PipelineState *get(ID3D12Device *d, const Pass &pass) {
+        auto it = cache.find(pass.name);
+        if (it != cache.end()) return it->second.Get();
+        auto code = kernel(pass.name);
+        D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        ps.pRootSignature = root.Get();
+        ps.CS = {code.data, code.size};
+        ComPtr<ID3D12PipelineState> pipeline;
+        check(d->CreateComputePipelineState(&ps, IID_PPV_ARGS(&pipeline)));
+        cache.emplace(pass.name, pipeline);
+        return pipeline.Get();
+    }
+};
+
+struct Dispatch {
+    ID3D12RootSignature *root;
+    ComPtr<ID3D12DescriptorHeap> heap;
+    Resource constants;
+    std::vector<ID3D12PipelineState *> shaders;
+    U stride;
+
+    Dispatch(ID3D12Device *d, const Graph &p, Pipelines &shared) : root(shared.root.Get()) {
         D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, U(p.passes.size()) * 8,
                                       D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
         check(d->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap)));
         stride = d->GetDescriptorHandleIncrementSize(hd.Type);
-        auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
         constants = buffer(d, p.passes.size() * sizeof(Settings), false);
         void *data;
         check(constants->Map(0, nullptr, &data));
         for (size_t i = 0; i < p.passes.size(); ++i)
             std::memcpy(static_cast<uint8_t *>(data) + i * sizeof(Settings), &p.passes[i].data, sizeof(Settings));
         constants->Unmap(0, nullptr);
+        for (const auto &pass : p.passes)
+            shaders.push_back(shared.get(d, pass));
+    }
+
+    void bind(ID3D12Device *d, const Graph &p, const std::vector<Resource> &images) {
+        auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
         for (const auto &pass : p.passes) {
             for (auto id : pass.inputs) {
                 d->CreateShaderResourceView(images[id].Get(), nullptr, cpu);
@@ -73,19 +96,6 @@ struct Dispatch {
                 d->CreateUnorderedAccessView(target, nullptr, &uav, cpu);
                 cpu.ptr += stride;
             }
-            auto prev = std::find_if(p.passes.begin(), p.passes.begin() + shaders.size(),
-                                     [&](const Pass &other) { return !std::strcmp(other.name, pass.name); });
-            if (prev != p.passes.begin() + shaders.size()) {
-                shaders.push_back(shaders[prev - p.passes.begin()]);
-                continue;
-            }
-            auto code = kernel(pass.name);
-            D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
-            ps.pRootSignature = root.Get();
-            ps.CS = {code.data, code.size};
-            ComPtr<ID3D12PipelineState> pipeline;
-            check(d->CreateComputePipelineState(&ps, IID_PPV_ARGS(&pipeline)));
-            shaders.push_back(pipeline);
         }
     }
 
@@ -104,12 +114,12 @@ struct Dispatch {
     // Inputs in NON_PIXEL_SHADER_RESOURCE. Other images start as UAV.
     // Intermediate writes become shader reads. Final outputs stay in UAV.
     void record(ID3D12GraphicsCommandList *cmd, const Graph &p, const std::vector<Resource> &images) {
-        cmd->SetComputeRootSignature(root.Get());
+        cmd->SetComputeRootSignature(root);
         cmd->SetDescriptorHeaps(1, heap.GetAddressOf());
         auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
         for (size_t i = 0; i < p.passes.size(); ++i) {
             const auto &pass = p.passes[i];
-            cmd->SetPipelineState(shaders[i].Get());
+            cmd->SetPipelineState(shaders[i]);
             cmd->SetComputeRootConstantBufferView(0, constants->GetGPUVirtualAddress() + i * sizeof(Settings));
             cmd->SetComputeRootDescriptorTable(1, gpu);
             cmd->Dispatch(pass.x, pass.y, 1);
@@ -128,32 +138,66 @@ struct Dispatch {
 
 static thread_local std::string error12;
 
-struct FxD3D12 {
-    ComPtr<ID3D12Device> device;
+struct Slot12 {
     Graph graph;
     std::vector<Resource> images;
-    std::unique_ptr<Dispatch> work;
-    FxD3D12(ID3D12Device *d, U w, U h, Format format, U n, const float *weights)
-        : device(d), graph(w, h, format, n, weights), images(graph.images.size()) {}
+    Dispatch work;
+    bool used = false;
+    Slot12(ID3D12Device *d, U w, U h, Format f, U n, const float *weights, Pipelines &shared)
+        : graph(w, h, f, n, weights), images(graph.images.size()), work(d, graph, shared) {}
 };
 
+struct FxD3D12 {
+    ComPtr<ID3D12Device> device;
+    Pipelines pipelines;
+    U n;
+    std::vector<float> weights;
+    std::array<std::unique_ptr<Slot12>, FX12_SLOT_COUNT> slots;
+    FxD3D12(ID3D12Device *d, U count, const float *params) : device(d), pipelines(d), n(count) {
+        if (params) weights.assign(params, params + 121);
+    }
+};
 static void validateDevice(ID3D12Device *device, ID3D12DeviceChild *object) {
     ComPtr<ID3D12Device> owner;
     check(object->GetDevice(IID_PPV_ARGS(&owner)));
     if (owner.Get() != device) throw std::invalid_argument("Different D3D12 device");
 }
 
-FxD3D12 *fxCreateD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U n, ID3D12Resource *const *outputs,
-                       U count, const float *weights) try {
-    if (!d || !a || !b || !outputs || n < 2 || n > 4 || count != n - 1)
-        throw std::invalid_argument("Expected a device, two inputs and multiplier-1 outputs");
+static bool ready(FxD3D12 *fx, U slot, ID3D12Fence *fence, UINT64 value) {
+    if (!fx || slot >= fx->slots.size()) throw std::invalid_argument("Invalid D3D12 slot");
+    if (!fx->slots[slot] || !fx->slots[slot]->used) return true;
+    if (!fence || !value) throw std::invalid_argument("Missing completion fence or nonzero value");
+    validateDevice(fx->device.Get(), fence);
+    auto done = fence->GetCompletedValue();
+    if (done == UINT64_MAX) throw std::runtime_error("D3D12 device lost");
+    return done >= value;
+}
+
+int fxReleaseSlotD3D12(FxD3D12 *fx, U slot, ID3D12Fence *fence, UINT64 value) try {
+    if (!ready(fx, slot, fence, value)) return 1;
+    fx->slots[slot].reset();
+    return 0;
+} catch (const std::exception &e) {
+    error12 = e.what();
+    return -1;
+}
+
+int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D12Resource *const *outputs,
+                U count, ID3D12Fence *fence, UINT64 value) try {
+    if (!fx || !a || !b || !outputs || count != fx->n - 1)
+        throw std::invalid_argument("Expected two inputs and multiplier-1 outputs");
+    if (!ready(fx, slot, fence, value)) return 1;
+    auto d = fx->device.Get();
+    U n = fx->n;
     auto desc = a->GetDesc();
     auto it = std::find(dxgiFormats.begin(), dxgiFormats.begin() + Luma, desc.Format);
     if (it == dxgiFormats.begin() + Luma || desc.Width > 16384)
         throw std::invalid_argument("Unsupported SDR input");
-    auto fx =
-        std::make_unique<FxD3D12>(d, U(desc.Width), desc.Height, Format(it - dxgiFormats.begin()), n, weights);
-    auto &images = fx->images;
+    Format input = Format(it - dxgiFormats.begin());
+    auto &current = fx->slots[slot];
+    bool resize = !current || current->graph.w != desc.Width || current->graph.h != desc.Height ||
+                  current->graph.input != input;
+    std::array<Resource, 5> images;
     images[0] = a;
     images[1] = b;
     for (U i = 2; i <= n; ++i) {
@@ -162,24 +206,39 @@ FxD3D12 *fxCreateD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U 
             if (images[j].Get() == outputs[i - 2]) throw std::invalid_argument("Aliased D3D12 texture");
         images[i] = outputs[i - 2];
     }
-    for (U i = 0; i < images.size(); ++i) {
-        auto im = fx->graph.images[i];
+    for (U i = 0; i <= n; ++i) {
+        Image im{U(desc.Width), desc.Height, i < 2 ? input : outputFormat(input)};
         auto format = dxgiFormats[im.format];
-        D3D12_FEATURE_DATA_FORMAT_SUPPORT caps{format};
-        check(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &caps, sizeof(caps)));
-        if ((i >= 2 && !(caps.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)) ||
-            ((i < 2 || i > n) && !(caps.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE)))
-            throw std::invalid_argument("Unsupported D3D12 texture usage");
-        if (i <= n) {
-            validateDevice(d, images[i].Get());
-            auto info = images[i]->GetDesc();
-            if (info.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || info.MipLevels != 1 ||
-                info.DepthOrArraySize != 1 || info.SampleDesc.Count != 1 || info.Width != im.w ||
-                info.Height != im.h || info.Format != format ||
-                (i < 2 ? (info.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) != 0
-                       : !(info.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)))
-                throw std::invalid_argument("D3D12 texture size, format or binding mismatch");
-        } else {
+        validateDevice(d, images[i].Get());
+        auto info = images[i]->GetDesc();
+        if (info.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || info.MipLevels != 1 ||
+            info.DepthOrArraySize != 1 || info.SampleDesc.Count != 1 || info.Width != im.w ||
+            info.Height != im.h || info.Format != format ||
+            (i < 2 ? (info.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) != 0
+                   : !(info.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)))
+            throw std::invalid_argument("D3D12 texture size, format or binding mismatch");
+    }
+    // Do all fallible work before publishing a new binding.
+    std::unique_ptr<Slot12> next;
+    if (resize) {
+        next = std::make_unique<Slot12>(d, U(desc.Width), desc.Height, input, n,
+                                        fx->weights.empty() ? nullptr : fx->weights.data(), fx->pipelines);
+        // Check once per format on a new layout, not per texture on every frame.
+        std::array<bool, Luma + 1> checked{};
+        for (const auto &im : next->graph.images) {
+            if (checked[im.format]) continue;
+            checked[im.format] = true;
+            D3D12_FEATURE_DATA_FORMAT_SUPPORT caps{dxgiFormats[im.format]};
+            check(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &caps, sizeof(caps)));
+            const bool scratch = im.format == Luma || im.format == Half;
+            if (((scratch || im.format == input) && !(caps.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE)) ||
+                ((scratch || im.format == outputFormat(input)) &&
+                 !(caps.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)))
+                throw std::invalid_argument("Unsupported D3D12 texture usage");
+        }
+        for (U i = n + 1; i < next->images.size(); ++i) {
+            auto im = next->graph.images[i];
+            auto format = dxgiFormats[im.format];
             D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
             D3D12_RESOURCE_DESC resource{D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                                          0,
@@ -193,22 +252,42 @@ FxD3D12 *fxCreateD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U 
                                          D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS};
             check(d->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resource,
                                              D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
-                                             IID_PPV_ARGS(&images[i])));
+                                             IID_PPV_ARGS(&next->images[i])));
         }
     }
-    fx->work = std::make_unique<Dispatch>(d, fx->graph, images);
+    auto &active = resize ? *next : *current;
+    std::copy_n(images.begin(), n + 1, active.images.begin());
+    active.work.bind(d, active.graph, active.images);
+    active.used = false;
+    if (resize) current.swap(next);
+    return 0;
+} catch (const std::exception &e) {
+    error12 = e.what();
+    return -1;
+}
+
+FxD3D12 *fxCreateD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U n, ID3D12Resource *const *outputs,
+                       U count, const float *weights) try {
+    if (!d || n < 2 || n > 4 || count != n - 1 || (weights && n != 2))
+        throw std::invalid_argument("Invalid D3D12 device, multiplier, model or output count");
+    auto fx = std::make_unique<FxD3D12>(d, n, weights);
+    if (fxBindD3D12(fx.get(), 0, a, b, outputs, count, nullptr, 0)) return nullptr;
     return fx.release();
 } catch (const std::exception &e) {
     error12 = e.what();
     return nullptr;
 }
 
-int fxRecordD3D12(FxD3D12 *fx, ID3D12GraphicsCommandList *cmd) try {
+int fxRecordD3D12(FxD3D12 *fx, ID3D12GraphicsCommandList *cmd) { return fxRecordSlotD3D12(fx, 0, cmd); }
+int fxRecordSlotD3D12(FxD3D12 *fx, U slot, ID3D12GraphicsCommandList *cmd) try {
     if (!fx || !cmd ||
         (cmd->GetType() != D3D12_COMMAND_LIST_TYPE_DIRECT && cmd->GetType() != D3D12_COMMAND_LIST_TYPE_COMPUTE))
         throw std::invalid_argument("Expected a context and a compute-capable list");
     validateDevice(fx->device.Get(), cmd);
-    fx->work->record(cmd, fx->graph, fx->images);
+    if (slot >= fx->slots.size() || !fx->slots[slot]) throw std::invalid_argument("Unbound D3D12 slot");
+    auto &active = *fx->slots[slot];
+    active.work.record(cmd, active.graph, active.images);
+    active.used = true;
     return 0;
 } catch (const std::exception &e) {
     error12 = e.what();

@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.13-dev1 · D3D11 / D3D12 / Vulkan · SDR 插帧 2× / 3× / 4× · Windows x64**
+**v0.6.13-dev2 · D3D11 / D3D12 / Vulkan · SDR 插帧 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -31,6 +31,8 @@ with D3D11(luma8=True) as gpu:
 ~~~
 
 在 D3D11 宿主中，为每个中间帧准备一张独立的输出纹理。使用下方的 `fxCreateD3D11` 建立上下文后，可按以下方式提交整批。返回成功表示已提交命令，按 A、三个输出、B 的顺序使用画面。
+
+[v0.6.13-dev2 动态纹理与稳定性实测](BENCHMARK-v0.6.13-dev2.md)增加 D3D12 和 Vulkan 的三槽绑定。宿主可以逐批更换输入、输出及 SDR 分辨率，原有录制函数继续使用槽 0。换绑前传入该槽上次提交的完成栅栏，返回 1 表示仍在忙，可改用其他空闲槽。更换交换链前先释放所有引用旧图的槽。开发包内运行 `sdr_d3d12.exe 0 --stress 0` 或 `sdr_vk.exe 0 --stress 0` 可快速自检，最后的 0 改为 600 可运行十分钟。
 
 [v0.6.10 至 v0.6.13 接口与实测](BENCHMARK-v0.6.13.md)覆盖 10 位 SDR 和三个原生后端。图片命令行和 Python 继续使用 D3D11。宿主可按需链接独立的 [D3D12](native/frayxel_d3d12.h) 或 [Vulkan](native/frayxel_vk.h) 开发库。默认构建只启用 D3D11。源码构建可用 `-DFRAYXEL_D3D12=ON` 或 `-DFRAYXEL_VULKAN=ON` 单独启用附加后端，或用 `-DFRAYXEL_NATIVE_SDR=ON` 同时启用。D3D12 需要 DXC，Vulkan 需要支持 SPIR-V 的 DXC 和 Vulkan SDK。
 
