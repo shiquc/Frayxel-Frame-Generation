@@ -167,6 +167,26 @@ float4 pairedCoarse(float2 p) {
     }
     refineCoarse(p, false, spacing, strength, inner.xy, innerCost.x, staticCost.x, best.xy, cost.x);
     refineCoarse(p, true, spacing, strength, inner.zw, innerCost.y, staticCost.y, best.zw, cost.y);
+#ifdef FX_WIDE_MOTION
+    // Rapid horizontal pans can exceed the +/-4 coarse search radius.
+    // Keep each direction's refined local answer unless a distant match
+    // beats it by at least 20% after paying a separate long-range penalty.
+    [branch] if (any(cost > 1)) {
+        float2 limit = cost * 0.8;
+        float2 wideCost = limit;
+        [loop] for (int row = -1; row <= 1; ++row) {
+            [loop] for (int step = 5; step <= 10; ++step) {
+                [loop] for (int side = -1; side <= 1; side += 2) {
+                    float2 d = float2(step * side, row);
+                    float2 trial = patchCosts(p, d, spacing) + strength * length(d) + 0.12;
+                    if (cost.x > 1 && trial.x < wideCost.x) best.xy = d;
+                    if (cost.y > 1 && trial.y < wideCost.y) best.zw = d;
+                    wideCost = min(wideCost, trial);
+                }
+            }
+        }
+    }
+#endif
     return best;
 }
 #endif

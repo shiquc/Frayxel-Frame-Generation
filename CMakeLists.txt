@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Frayxel VERSION 0.6.5 LANGUAGES CXX)
+project(Frayxel VERSION 0.6.6 LANGUAGES CXX)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "The D3D11 backend requires 64-bit Windows.")
 endif()

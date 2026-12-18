@@ -11,7 +11,7 @@ namespace fxshader {
 using Microsoft::WRL::ComPtr;
 
 // Common shader entry points. The packer specializes two passes below.
-enum Pass { Luma, Shrink, Estimate, Coarse, Fine, Compose, Flow, Gather, Timed, Sparse, Rgb, RgbPair, PixelArt, Count };
+enum Pass { Luma, Shrink, Estimate, Coarse, Fine, Compose, Flow, Gather, Timed, Sparse, Rgb, RgbPair, PixelArt, WideMotion, Count };
 struct Variant {
     const char* entry;
     D3D_SHADER_MACRO defines[5];
@@ -31,6 +31,7 @@ inline constexpr Variant variants[] = {
     {"packRgb", {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}, {"FX_TIMED_PAIR", "1"},
                  {"FX_PACK_RGB", "1"}}},
     {"sprite", {{"FX_PIXEL_ART", "1"}}},
+    {"estimate", {{"FX_FLOW_COARSE", "1"}, {"FX_PAIRED_COARSE", "1"}, {"FX_WIDE_MOTION", "1"}}},
 };
 static_assert(sizeof(variants) / sizeof(variants[0]) == Count);
 

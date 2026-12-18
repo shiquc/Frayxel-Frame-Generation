@@ -100,10 +100,12 @@ def main():
     parser.add_argument("csv", type=Path)
     parser.add_argument("--adapter", type=int, default=-1)
     parser.add_argument("--pixel-art", action="store_true", help="verify isolated sprite translations")
+    parser.add_argument("--wide-motion", action="store_true", help="extend horizontal motion search")
     args = parser.parse_args()
     if args.csv.suffix.lower() != ".csv":
         parser.error("Use a .csv output path")
-    with D3D11(args.adapter, luma8=True, pixel_art=args.pixel_art) as gpu:
+    with D3D11(args.adapter, luma8=True, pixel_art=args.pixel_art,
+               wide_motion=args.wide_motion) as gpu:
         rows = list(evaluate(args.root, gpu))
     if not rows:
         parser.error("No complete batches found under game/shot")

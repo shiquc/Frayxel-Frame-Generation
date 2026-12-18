@@ -55,6 +55,8 @@ class GpuTests(unittest.TestCase):
                 self.assertFalse(gpu.embedded_shaders)
                 if hasattr(gpu.lib, "fxSetPixelArt"):
                     self.assertNotEqual(gpu.lib.fxSetPixelArt(gpu.handle, 1), 0)
+                if hasattr(gpu.lib, "fxSetWideMotion"):
+                    self.assertNotEqual(gpu.lib.fxSetWideMotion(gpu.handle, 1), 0)
                 path.write_bytes(b"#error source changed after creation")
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, 4),
                                               self.gpu.interpolate_batch(a, b, 4))
@@ -90,6 +92,41 @@ class GpuTests(unittest.TestCase):
                 gpu.interpolate(a, b)  # switch to RGBA model output and back
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, n), expected)
                 self.assertTrue(result.flags.owndata and result.flags.c_contiguous)
+
+    def test_wide_motion_horizontal_pan(self):
+        if not hasattr(self.gpu.lib, "fxSetWideMotion"):
+            self.skipTest("Requires v0.6.6")
+        import cv2
+        # At 1280x720 a 192-pixel pan spans six cells at the coarsest level.
+        rng = np.random.default_rng(606)
+        patch = rng.integers(0, 256, (34, 72, 3), dtype=np.uint8)
+        scene = cv2.resize(patch, (1536, 720), interpolation=cv2.INTER_CUBIC)
+        a, target, b = [np.ascontiguousarray(scene[:, x:x+1280]) for x in (0, 96, 192)]
+        roi = np.s_[64:-64, 224:-224]
+        for fast in (False, True):
+            with D3D11(wide_motion=True, performance=fast, luma8=True) as gpu:
+                toggle = gpu.lib.fxSetWideMotion
+                self.assertNotEqual(toggle(None, 1), 0)
+                self.assertNotEqual(toggle(gpu.handle, -1), 0)
+                mid = gpu.interpolate(a, b, flow_only=True)
+                model = gpu.interpolate(a, b)
+                for n in (3, 4):
+                    batch = gpu.interpolate_batch(a, b, n)
+                    np.testing.assert_allclose(batch, gpu.interpolate_batch(b, a, n)[::-1], atol=1)
+                    if n == 4:
+                        np.testing.assert_array_equal(batch[1], mid)
+                    for i, frame in enumerate(batch, 1):
+                        pos = i * 192 // n
+                        truth = scene[:, pos:pos+1280]
+                        self.assertLess(cv2.norm(frame[roi], truth[roi], cv2.NORM_L1),
+                                        0.25 * cv2.norm(a[roi], truth[roi], cv2.NORM_L1))
+                self.assertEqual(toggle(gpu.handle, 0), 0)
+                local = gpu.interpolate(a, b, flow_only=True)
+                self.assertLess(cv2.norm(mid[roi], target[roi], cv2.NORM_L1),
+                                0.25 * cv2.norm(local[roi], target[roi], cv2.NORM_L1))
+                np.testing.assert_array_equal(model, gpu.interpolate(a, b))
+                self.assertEqual(toggle(gpu.handle, 1), 0)
+                np.testing.assert_array_equal(mid, gpu.interpolate(a, b, flow_only=True))
 
     def test_pixel_art_translation_and_rejection(self):
         if not hasattr(self.gpu.lib, "fxSetPixelArt"):
