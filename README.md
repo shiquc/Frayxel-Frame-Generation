@@ -1,19 +1,21 @@
 # Frayxel Frame Generation
 
-**v0.7.0-dev2 · D3D11 实时 SDK · D3D11 / D3D12 / Vulkan 双帧接口 · Windows x64**
+**v0.7.0-dev5 · D3D11 / D3D12 / Vulkan 实时 SDK 和双帧接口 · Windows x64**
 
-Frayxel Frame Generation（FXFG，帧跃）的 [Windows x64 开发包](packages/Frayxel-SDK-0.7.0-dev2-win64.zip) 包含 D3D11 实时 DLL、头文件、导入库、CMake 配置和示例。解压后按[接入指南](docs/integration.md)验证。继续开发原生 D3D12 和 Vulkan 实时接口，请从[路线图](ROADMAP.md#v07-当前进度)开始。
+Frayxel Frame Generation（FXFG，帧跃）的 [Windows x64 开发包](packages/Frayxel-SDK-0.7.0-dev5-win64.zip) 包含三个后端的 DLL、头文件、导入库、CMake 配置、独立示例和 SHA-256 清单。解压后按[接入指南](docs/integration.md)验证。可按游戏图形 API 单独分发对应后端。
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
-## D3D11 实时 SDK
+## 三后端实时 SDK
 
 宿主界面只提供两个[合成档位](docs/integration.md#合成档位)。**标准版**默认使用全分辨率光流，优先保证画面质量。**性能版**减少搜索候选并启用半分辨率光流，降低 GPU 开销。两个档位均支持 2× 至 4× 和自适应生成，无需模型文件。
 
-使用 [V1 函数表](native/frayxel_rt_d3d11.h) 逐帧提交 SDR 纹理。SDK 在显存中保存历史，支持按需选槽和异步 GPU 计时。宿主保留原帧、管理输出池和呈现时序。详见[中文接入指南](docs/integration.md)、[独立示例](samples/realtime_d3d11/main.cpp)和[验证记录](BENCHMARK-v0.7.0-dev2.md)。
+[D3D11](native/frayxel_rt_d3d11.h) 沿用逐帧提交接口。[D3D12](native/frayxel_rt_d3d12.h) 和 [Vulkan](native/frayxel_rt_vk.h) 在宿主原生命令中录制，宿主确认提交或取消，并按完成栅栏回收资源。三者共用 [V1 数据结构](native/frayxel_rt.h)，支持历史快照、按需选槽和异步 GPU 分段计时。详见[接入指南](docs/integration.md)及[验证记录](BENCHMARK-v0.7.0-dev5.md)。
+
+默认只构建 D3D11。完整 SDK 需支持 SPIR-V 的 DXC 及 Vulkan SDK。安装单个组件时在最后一条命令追加 `--component D3D11`、`--component D3D12` 或 `--component Vulkan`。
 
 ~~~powershell
-cmake -S . -B build -A x64
+cmake -S . -B build -A x64 -DFRAYXEL_NATIVE_SDR=ON
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 cmake --install build --config Release --prefix "$PWD/build/Frayxel-SDK"
@@ -21,7 +23,7 @@ cmake --install build --config Release --prefix "$PWD/build/Frayxel-SDK"
 
 ## 双帧命令行快速开始
 
-使用 Win64 开发包时，在解压目录运行。源码构建方法见下方的 Windows 原生运行。
+命令行程序由源码构建，位于构建目录的 Release 子目录。实时 SDK 分发包只包含库和接入示例。
 
 ~~~powershell
 .\frayxel.exe A.png B.png outputs\mid.png --multiplier 2 --luma8
@@ -633,4 +635,4 @@ HLSL 的 `repairPair` 比较两条轨迹各自两端的颜色差，以及原先�
 
 ## 开发顺序
 
-详见[版本规划与验收标准](ROADMAP.md)。GameFrame 沿用 D3D11 实时 SDK。下一步先封装原生 D3D12 和 Vulkan 实时接口，再统一三后端开发包，最后在 OptiScaler 验证各自的原生呈现路径。
+详见[版本规划与验收标准](ROADMAP.md)。GameFrame 沿用 D3D11 实时 SDK。下一步在 OptiScaler 验证三后端的原生呈现路径。

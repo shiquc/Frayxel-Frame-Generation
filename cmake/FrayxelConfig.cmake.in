@@ -1,3 +1,14 @@
 @PACKAGE_INIT@
-include("${CMAKE_CURRENT_LIST_DIR}/FrayxelTargets.cmake")
+if(NOT TARGET Frayxel::Headers)
+    add_library(Frayxel::Headers INTERFACE IMPORTED)
+    set_target_properties(Frayxel::Headers PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include")
+endif()
+foreach(backend D3D11 D3D12 Vulkan)
+    set(Frayxel_${backend}_FOUND FALSE)
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/Frayxel${backend}Targets.cmake")
+        include("${CMAKE_CURRENT_LIST_DIR}/Frayxel${backend}Targets.cmake")
+        set(Frayxel_${backend}_FOUND TRUE)
+    endif()
+endforeach()
 check_required_components(Frayxel)

@@ -1,15 +1,24 @@
 set(root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
 set(files "{}")
-file(GLOB package_files RELATIVE "${root}" "${root}/lib/cmake/Frayxel/*.cmake")
-foreach(path IN ITEMS bin/x64/frayxel_gpu.dll lib/x64/frayxel_gpu.lib include/frayxel.h
-        include/frayxel_rt_d3d11.h models/motion.json docs/integration.md
-        samples/realtime_d3d11/CMakeLists.txt samples/realtime_d3d11/main.cpp ${package_files})
+set(backends "[]")
+set(index 0)
+foreach(name D3D11 D3D12 Vulkan)
+    if(EXISTS "${root}/lib/cmake/Frayxel/Frayxel${name}Targets.cmake")
+        string(JSON backends SET "${backends}" ${index} "\"${name}\"")
+        math(EXPR index "${index}+1")
+    endif()
+endforeach()
+file(GLOB paths RELATIVE "${root}" "${root}/lib/cmake/Frayxel/Frayxel*.cmake"
+    "${root}/bin/x64/frayxel_*.dll" "${root}/lib/x64/frayxel_*.lib"
+    "${root}/include/frayxel*.h" "${root}/models/motion.json" "${root}/docs/integration.md"
+    "${root}/samples/realtime_*/CMakeLists.txt" "${root}/samples/realtime_*/main.cpp"
+    "${root}/samples/realtime_native/host*.h")
+foreach(path IN LISTS paths)
     file(SHA256 "${root}/${path}" hash)
     string(JSON files SET "${files}" "${path}" "\"${hash}\"")
 endforeach()
 file(WRITE "${root}/manifest.json" "{
-  \"version\": \"@PROJECT_VERSION@-dev2\", \"abi\": 65536,
-  \"architecture\": \"x64\", \"backend\": \"D3D11\", \"configuration\": \"${CMAKE_INSTALL_CONFIG_NAME}\",
-  \"model\": \"frayxel-dis-midpoint-v1\",
+  \"version\": \"@PROJECT_VERSION@-dev5\", \"abi\": 65536,
+  \"architecture\": \"x64\", \"backends\": ${backends}, \"configuration\": \"${CMAKE_INSTALL_CONFIG_NAME}\",
   \"sha256\": ${files}
 }\n")

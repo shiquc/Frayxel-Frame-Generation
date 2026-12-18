@@ -1,6 +1,14 @@
-# Frayxel D3D11 实时接入指南
+# Frayxel 三后端实时接入指南
 
-本包适用于 Windows x64、D3D11 FL 11.0 以上和同设备 SDR 纹理。实时 ABI 为 `FXRT_ABI_V1`。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。D3D12 和 Vulkan 原有接口独立提供。
+v0.7.0-dev5 支持 Windows x64。同设备 SDR 纹理通过 V1 函数表提交。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
+
+| 后端 | DLL | 头文件 | V1 入口 | CMake 目标 |
+| --- | --- | --- | --- | --- |
+| D3D11 | `frayxel_gpu.dll` | `frayxel_rt_d3d11.h` | `fxGetRealtimeApiD3D11` | `Frayxel::D3D11` |
+| D3D12 | `frayxel_d3d12.dll` | `frayxel_rt_d3d12.h` | `fxGetRealtimeApiD3D12` | `Frayxel::D3D12` |
+| Vulkan | `frayxel_vk.dll` | `frayxel_rt_vk.h` | `fxGetRealtimeApiVulkan` | `Frayxel::Vulkan` |
+
+结构体清零，设置 `structSize` 并使用默认对齐。请求 `FXRT_ABI_V1`，检查返回值、表大小、版本及所需函数指针。三个接口共用 `FxRtConfig`、`FxRtCaps`、`FxRtResult`、`FxRtTiming` 与状态码。D3D11 的原类型名及 V1 布局保持兼容。用 `getCaps` 查询能力，再用 `queryFormat` 检查输入与输出。设备或格式不支持时直通原帧。
 
 ## 合成档位
 
@@ -43,7 +51,37 @@ cmake --build sample-build --config Release
 - 直接链接使用 `Frayxel::D3D11`，分发时必须附带 DLL。已有双帧调用者可以继续使用 `frayxel.h`。
 - 接入 Qt 时建议先包含图形 API 和 SDK 头文件。若使用 `GetProcAddress`，导出名为 `fxGetRealtimeApiD3D11`。必须验证返回值、ABI 版本、函数表大小和所需函数指针。结构体清零后填 `structSize`。当前接受 V1 和至少 V1 大小的结构，忽略尾部扩展。请保持默认结构体对齐。
 
-## GameFrame 对接顺序
+## D3D12 和 Vulkan 的命令录制
+
+从 SDK 根目录独立构建示例。Vulkan 需要开发机上的 Vulkan 头文件和导入库，运行时需要显卡驱动提供 Vulkan 加载器。使用随包 DLL 无需 DXC。
+
+~~~powershell
+cmake -S samples/realtime_native -B demo12 -A x64 "-DCMAKE_PREFIX_PATH=$PWD" -DFRAYXEL_BACKEND=D3D12
+cmake --build demo12 --config Release
+.\demo12\Release\realtime.exe 0
+cmake -S samples/realtime_native -B demo-vk -A x64 "-DCMAKE_PREFIX_PATH=$PWD" -DFRAYXEL_BACKEND=Vulkan
+cmake --build demo-vk --config Release
+.\demo-vk\Release\realtime.exe 0
+~~~
+
+单组件安装时只执行对应的一组命令。`find_package(Frayxel CONFIG REQUIRED COMPONENTS Vulkan)` 会检查该后端是否已安装。Vulkan 宿主还需 `find_package(Vulkan REQUIRED)` 并链接 `Vulkan::Vulkan`。两个示例默认动态加载，使用 `-DFRAYXEL_DYNAMIC=OFF` 验证直接链接。示例为便于阅读逐帧同步，实际宿主应轮换资源槽并异步回收。
+
+### 创建和资源约定
+
+- D3D12 使用支持 SM 6.0 的设备。将同一个 DIRECT 或 COMPUTE 队列传给 `getCaps` 和 `create`，提供类型匹配的开放命令列表。输入为 `NON_PIXEL_SHADER_RESOURCE`，输出为支持 UAV 的 `UNORDERED_ACCESS`。宿主负责前后依赖和必要的 UAV 屏障，随后重新绑定描述符堆、根签名、参数和 PSO。
+- Vulkan 1.1 以上，在逻辑设备启用 `shaderStorageImageWriteWithoutFormat`。传入物理设备、逻辑设备和支持 compute 的队列族索引。宿主保证尺寸、格式、设备与实际图像一致。使用 optimal tiling，输入具有 `SAMPLED | TRANSFER_SRC` 用途，布局为 `SHADER_READ_ONLY_OPTIMAL`。输出具有 `STORAGE` 用途，布局为 `GENERAL`。宿主在调用前完成外部写入到计算读取的同步、布局变换和队列所有权转移，调用后为输出读取或重用设置依赖，重新绑定计算管线与描述符。
+- 两后端均在渲染通道外录制，返回时恢复输入状态或布局，输出状态或布局保持不变。每个源使用一个流，在同一条队列串行提交，单层、单 mip、单采样。多个命令间不得无序改写输入和输出。需要显示原帧时，宿主自己保留原帧到显示完成。
+- 创建时使用纯光流、默认亮度精度，可选 `FXRT_HALF_FLOW` 和 `FXRT_TIMING`。模型、宽运动和像素模式只在 D3D11 实时接口提供。原生 `create` 的 `imageBudgetBytes` 为历史图像和临时图像分配上限，0 表示不限。`imageBytes` 统计当前占用，含对齐、尚未回收的旧尺寸及录制中的新历史，不含宿主资源、管线、查询和常量缓冲。超限时本次录制失败，保留已提交历史。
+
+### 每帧调用顺序
+
+1. 选择已回收的 `slot`（0 至 2），填写 `commands`、`current`、帧号、时间戳、倍率和输出。资源槽号与 `outputMask` 的相位槽互相独立。Vulkan 还需填宽、高和输入格式。首帧、尺寸或格式变化、非零时间戳倒退或重复、显式重置后，返回 `FXRT_WARMUP`。零掩码返回 `FXRT_HISTORY_ONLY`，仍更新历史。两者均须提交快照。
+2. 调用 `record`。只有 `FXRT_OK`、`FXRT_WARMUP`、`FXRT_HISTORY_ONLY` 表示录制成功。此时仅有一个待确认帧。`FXRT_NOT_READY` 表示尚有未确认录制或槽未回收，没有写入命令。负值表示失败，立即复制 `lastError()`，跳过生成。长时间中断后使用 `reset` 或下一帧的 `FXRT_RESET_BEFORE`。
+3. 实际入队后立即调用 `submitted`，传入同一槽及覆盖本次执行的完成栅栏。D3D12 使用非零递增值，Vulkan 每个在途槽独占一个未重置的栅栏。此时才推进历史。录制后决定丢弃时，先废弃命令再 `cancel`。禁止重放、取消已提交命令或把确认失败当作未执行。确认参数有误时保留所有资源并修正后重试。
+4. 只消费 `validMask` 指定的结果，按时间顺序呈现，迟到时丢弃生成帧。对在途槽轮询 `retire`，返回 `FXRT_NOT_READY` 时保留资源并继续其他工作。返回成功后才可重用槽、释放对应资源或重置栅栏。所有工作结束后销毁流，再卸载 DLL 和设备。
+5. `pollTiming` 按回收顺序返回光流和合成毫秒数，最多缓存八条，队列满时跳过新样本。时间戳不可用或未启用时返回 `FXRT_UNSUPPORTED`，生成仍可继续。Vulkan 按队列有效位宽处理时间戳回绕，使用设备报告的周期换算。计时不含历史复制和宿主呈现。
+
+## D3D11 和 GameFrame 对接顺序
 
 1. 在 `src/common/types.h` 的 `FrameGenerationModel` 新增独立值，保留原编号。在控制器、配置读写、QML 及 `FramePlayback` 工厂中注册。新建继承 `FrameInterpolator` 的适配器。要启用零队列低延迟策略，需同步检查 `lowLatencyOpticalFlow()` 及相关调度分支。
 2. 在拥有即时上下文的线程，给每个视频源创建一个流。传入 `graphics.device.Get()`，禁用 D3D11_CREATE_DEVICE_SINGLETHREADED，因为内部需录制延迟上下文。所有操作串行执行。用 `getCaps` 确认支持 `FXRT_CAP_FLOW`，按上方合成档位填写配置，调用 `create` 创建流，再用 `queryFormat` 验证输入输出格式。
@@ -66,7 +104,7 @@ cmake --build sample-build --config Release
 - 两边尺寸至少 32，非数组、单采样、Texture2D 的 mip 0。输出和输入同尺寸、同设备、互不重叠。尺寸或输入视图格式变化会自动预热。每种视图格式分别检查 `FX_SDR_INPUT`、`FX_SDR_OUTPUT`。查询成功但 flags 为零代表不支持。
 - WGC 的 BGRA8 UNORM 输入配 RGBA8 UNORM 输出。RGBA8、RGB10A2、RGBA16 UNORM、RGBA16 FLOAT 可按实际支持选用。输入颜色编码保持一致，RGB 限于 [0,1]，忽略输入 alpha。sRGB 视图、HDR 和跨设备资源须由宿主显式转换或直通。
 
-## 状态与耗时
+## D3D11 状态与耗时
 
 - `FXRT_OK` 表示成功，submit 只消费 `validMask` 里的本批输出。`FXRT_WARMUP` 表示首帧或历史中断。`FXRT_HISTORY_ONLY` 表示零掩码更新。预热优先。无效请求不改变历史。执行失败使历史失效。禁止呈现上次遗留的生成帧。
 - 负值表示错误。立即复制线程本地 `lastError()`。遇到 `FXRT_DEVICE_LOST` 时不能在原设备上继续提交或直通。重复失败时暂停生成并记录原因，避免每帧重试。

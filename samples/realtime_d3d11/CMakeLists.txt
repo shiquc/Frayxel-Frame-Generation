@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(FrayxelSample LANGUAGES CXX)
-find_package(Frayxel CONFIG REQUIRED)
+find_package(Frayxel CONFIG REQUIRED COMPONENTS D3D11)
 option(FRAYXEL_DYNAMIC "Load optional DLL beside the executable" ON)
 add_executable(realtime main.cpp)
 target_compile_features(realtime PRIVATE cxx_std_17)

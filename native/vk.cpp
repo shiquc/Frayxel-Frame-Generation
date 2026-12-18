@@ -1,5 +1,6 @@
 #include "scratch.h"
-#include "frayxel_vk.h"
+#include "frayxel_rt_vk.h"
+#include "realtime_native.h"
 #include "vk_resources.h"
 #include "spv.h"
 #include <memory>
@@ -19,6 +20,7 @@ struct FxVulkan {
     VkDevice d{};
     VkPhysicalDevice gpu{};
     U n, maxSize;
+    Variants variants;
     uint64_t limit = 0;
     std::vector<float> weights;
     std::map<std::string, VkPipeline> shaders;
@@ -77,7 +79,7 @@ struct SlotVk : VkResources {
     bool used = false;
 
     SlotVk(FxVulkan &owner, U w, U h, Format f)
-        : graph(w, h, f, owner.n, owner.weights.empty() ? nullptr : owner.weights.data()), root(owner.root) {
+        : graph(w, h, f, owner.n, owner.weights.empty() ? nullptr : owner.weights.data(), owner.variants), root(owner.root) {
         d = owner.d;
         gpu = owner.gpu;
     }
@@ -177,10 +179,20 @@ struct SlotVk : VkResources {
         used = false;
     }
 
-    void record(const Graph &p) {
+    void record(const Graph &p, U rate = 0, U mask = 0, VkQueryPool timer = VK_NULL_HANDLE, U base = 0) {
+        bool flow = true;
+        if (timer) {
+            vkCmdResetQueryPool(cmd, timer, base, 3);
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timer, base);
+        }
         constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         for (U i = 0; i < p.passes.size(); ++i) {
             const auto &pass = p.passes[i];
+            if (!pass.selected(rate, mask)) continue;
+            if (timer && flow && pass.slot == 2) {
+                vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, timer, base+1);
+                flow = false;
+            }
             // Only scratch images can discard their previous contents. The
             // compute dependency orders earlier reads before the next write.
             if (pass.slot != 2)
@@ -193,6 +205,7 @@ struct SlotVk : VkResources {
                 barrier(pass.output, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute,
                         compute, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
         }
+        if (timer) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, timer, base+2);
     }
 };
 
@@ -235,10 +248,18 @@ int fxBindVulkan(FxVulkan *fx, U slot, U w, U h, VkFormat input, VkImage a, VkIm
     Format format = Format(it - vkFormats);
     std::array<VkImage, 5> external{a, b};
     for (U i = 2; i <= fx->n; ++i) {
+        if (fx->variants.realtime && !outputs[i-2]) continue;
         if (!outputs[i - 2]) throw std::invalid_argument("Missing Vulkan output");
         for (U j = 0; j < i; ++j)
             if (outputs[i - 2] == external[j]) throw std::invalid_argument("Aliased Vulkan texture");
         external[i] = outputs[i - 2];
+    }
+    // Unselected phases are never dispatched. Supply legal placeholder views
+    // without requiring nullDescriptor or allocating dummy storage images.
+    if (fx->variants.realtime) {
+        auto first = std::find_if(outputs, outputs+count, [](VkImage image) { return !!image; });
+        if (first == outputs+count) throw std::invalid_argument("Missing selected output");
+        for (U i = 2; i <= fx->n; ++i) if (!external[i]) external[i] = *first;
     }
     auto &current = fx->slots[slot];
     if (current && current->graph.w == w && current->graph.h == h && current->graph.input == format) {
@@ -319,3 +340,5 @@ int fxRecordSlotVulkan(FxVulkan *fx, U slot, VkCommandBuffer commands) {
 }
 void fxDestroyVulkan(FxVulkan *fx) { delete fx; }
 const char *fxErrorVulkan() { return errorVk.c_str(); }
+
+#include "realtime_vk.inl"
