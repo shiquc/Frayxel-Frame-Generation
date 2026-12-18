@@ -17,6 +17,9 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 
 using Microsoft::WRL::ComPtr;
 namespace {
@@ -33,6 +36,7 @@ struct Texture {
     ComPtr<ID3D11ShaderResourceView> srv;
     ComPtr<ID3D11UnorderedAccessView> uav;
 
+    Texture() = default;
     Texture(ID3D11Device* device, UINT w, UINT h, DXGI_FORMAT format, UINT flags) {
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = w;
@@ -60,6 +64,7 @@ struct Level {
 #ifdef FX_GATE_TEXTURE
     Texture alternative;
 #endif
+    Level(UINT w, UINT h) : width(w), height(h) {}
     Level(ID3D11Device* device, UINT w, UINT h, DXGI_FORMAT lumaFormat)
         : width(w), height(h), luma(device, w, h, lumaFormat, readWrite),
           flow(device, (w+3)/4, (h+3)/4, DXGI_FORMAT_R16G16B16A16_FLOAT, readWrite)
@@ -77,6 +82,7 @@ struct Transfers {
     };
     Texture a, b;
     std::vector<Output> outputs;
+    bool hasPrevious = false;
     UINT outputWidth = 0;
     void ensureOutputs(ID3D11Device* d, UINT w, UINT h, UINT count) {
         // Cache a single layout. Switching RGB/RGBA keeps all inputs and grids.
@@ -101,10 +107,14 @@ struct Frames {
         return compact ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R16G16_FLOAT;
     }
 
-    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages, int lumaMode) : mode(lumaMode) {
+    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages, int lumaMode, bool half) : mode(lumaMode) {
         if (cpuImages) transfers = std::make_unique<Transfers>(d, w, h);
         for (;;) {
-            levels.emplace_back(d, w, h, lumaFormat(mode, levels.size()));
+            // Keep the original dimensions even when motion starts at level 1.
+            if (half && levels.empty() && std::min(w,h) >= 40)
+                levels.emplace_back(w, h);
+            else
+                levels.emplace_back(d, w, h, lumaFormat(mode, levels.size()));
             if (levels.size() == 6 || std::min(w,h) < 40) break;
             w = (w+1)/2;
             h = (h+1)/2;
@@ -117,12 +127,12 @@ struct Frames {
         std::vector<Texture> replacements;
         for (size_t i = 0; i < levels.size(); ++i) {
             const auto format = lumaFormat(next, i);
-            if (format != lumaFormat(mode, i))
+            if (levels[i].luma.resource && format != lumaFormat(mode, i))
                 replacements.emplace_back(d, levels[i].width, levels[i].height, format, readWrite);
         }
         size_t j = 0;
         for (size_t i = 0; i < levels.size(); ++i)
-            if (lumaFormat(mode, i) != lumaFormat(next, i))
+            if (levels[i].luma.resource && lumaFormat(mode, i) != lumaFormat(next, i))
                 levels[i].luma = std::move(replacements[j++]);
         mode = next;
     }
@@ -332,20 +342,26 @@ struct FxContext {
         ctx->CSSetShaderResources(2, 3, clear);
     }
 
-    void resize(UINT w, UINT h) {
+    void resize(UINT w, UINT h, bool pure) {
         if (std::min(w,h) < 32 || std::max(w,h) > 16384)
             throw std::invalid_argument("Invalid image dimensions");
         if (!frames || frames->levels[0].width != w || frames->levels[0].height != h)
-            frames = std::make_unique<Frames>(device.Get(), w, h, !immediate, lumaMode);
+            frames = std::make_unique<Frames>(device.Get(), w, h, !immediate, lumaMode, useHalf && pure);
         else if (frames->mode != lumaMode)
             frames->updateLuma(device.Get(), lumaMode);
+        auto& full = frames->levels.front();
+        if (!firstLevel(pure) && !full.flow.resource)
+            full = Level(device.Get(), w, h, Frames::lumaFormat(lumaMode, 0));
     }
 
-    void prepare(UINT w, UINT h, const uint8_t* a, const uint8_t* b, bool timed, bool flowOnly) {
-        if (immediate || !a || !b) throw std::invalid_argument("CPU images require fxCreate and valid inputs");
-        resize(w, h);
+    void prepare(const uint8_t* a, const uint8_t* b, bool timed,
+                 bool flowOnly, bool advance = false) {
+        if (immediate || (!a && !advance) || !b) throw std::invalid_argument("CPU images require fxCreate and valid inputs");
         auto& io = *frames->transfers;
-        ctx->UpdateSubresource(io.a.resource.Get(), 0, nullptr, a, w * 4, 0);
+        const UINT w = frames->levels.front().width;
+        io.hasPrevious = false;
+        if (advance) std::swap(io.a, io.b);
+        else ctx->UpdateSubresource(io.a.resource.Get(), 0, nullptr, a, w * 4, 0);
         ctx->UpdateSubresource(io.b.resource.Get(), 0, nullptr, b, w * 4, 0);
         if (timed) {
             ctx->Begin(disjoint.Get());
@@ -356,7 +372,6 @@ struct FxContext {
     }
 
     // Select the same motion grid for estimation and every output phase.
-    // Keeping both levels resident lets model calls and mode switches reuse them.
     size_t firstLevel(bool pure) const {
         return useHalf && pure && frames->levels.size() > 1 ? 1 : 0;
     }
@@ -522,6 +537,10 @@ int fxSetHalfFlow(FxContext* context, int enabled) {
             context->loadShader(fxshader::HalfLuma, context->halfLuma);
         }
 #endif
+        if (enabled && !context->useHalf && context->frames && context->frames->levels.size() > 1) {
+            auto& full = context->frames->levels.front();
+            full = Level(full.width, full.height);
+        }
         context->useHalf = enabled != 0;
         return 0;
     } catch (const std::exception& error) {
@@ -634,7 +653,7 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
         }
         const auto settings = fusionSettings(size.Width, size.Height, weights);
         gpu.ensureBatch(multiplier);
-        gpu.resize(size.Width, size.Height);
+        gpu.resize(size.Width, size.Height, weights == nullptr);
         gpu.estimateFlow(a, b, weights == nullptr);
         gpu.fuse(settings, multiplier, outputs);
         ComPtr<ID3D11CommandList> commands;
@@ -663,11 +682,34 @@ const wchar_t* fxAdapter(FxContext* context) { return context ? context->name.c_
 const char* fxLastError() { return lastError.c_str(); }
 void fxDestroy(FxContext* context) { delete context; }
 
+// Large readbacks have no temporal locality during the transfer. Avoid
+// allocating cache lines for the destination on x64. Write only full rows
+// with aligned stores and finish before exposing the results to callers.
+static void copyFrame(const D3D11_MAPPED_SUBRESOURCE& src, uint8_t* dst, UINT h, size_t bytes) {
+    auto* input = static_cast<const uint8_t*>(src.pData);
+#if defined(_M_X64) || defined(__x86_64__)
+    if (bytes * h >= 4 * 1024 * 1024 && !(reinterpret_cast<uintptr_t>(dst) & 15) && !(bytes & 15)) {
+        for (UINT y = 0; y < h; ++y) {
+            const auto* row = input + size_t(y) * src.RowPitch;
+            for (size_t x = 0; x < bytes; x += 16) {
+                auto pixels = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + x));
+                _mm_stream_si128(reinterpret_cast<__m128i*>(dst + x), pixels);
+            }
+            dst += bytes;
+        }
+        _mm_sfence();
+        return;
+    }
+#endif
+    for (UINT y = 0; y < h; ++y)
+        std::memcpy(dst + size_t(y)*bytes, input + size_t(y)*src.RowPitch, bytes);
+}
+
 static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
                             const float* weights, UINT multiplier, uint8_t* result, size_t capacity,
-                            FxTiming* timing, bool rgb = false) {
+                            FxTiming* timing, bool rgb = false, bool advance = false) {
     try {
-        if (!context || context->immediate || !a || !b || !result)
+        if (!context || context->immediate || (!advance && !a) || !b || !result)
             throw std::invalid_argument("Expected fxCreate and valid image buffers");
         if (multiplier < 2 || multiplier > 4 || std::min(w,h) < 32 || std::max(w,h) > 16384)
             throw std::invalid_argument("Expected 2x to 4x and dimensions from 32 to 16384");
@@ -676,9 +718,12 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
         if (capacity < stride * (multiplier - 1))
             throw std::invalid_argument("Output buffer is too small for this multiplier");
         auto& gpu = *context;
+        if (advance && (!gpu.frames || !gpu.frames->transfers->hasPrevious ||
+                        gpu.frames->levels.front().width != w || gpu.frames->levels.front().height != h))
+            throw std::invalid_argument("Seed the sequence with a full pure-flow pair of this size");
         const auto settings = fusionSettings(w, h, weights);
         gpu.ensureBatch(multiplier);
-        gpu.resize(w, h);
+        gpu.resize(w, h, weights == nullptr);
         auto& io = *gpu.frames->transfers;
         const bool packed = rgb && gpu.bundle;
         if (packed && !gpu.firstLevel(true)) {
@@ -689,7 +734,7 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
         ID3D11UnorderedAccessView* outputs[3]{};
         for (UINT i = 0; i < multiplier - 1; ++i)
             outputs[i] = io.outputs[i].image.uav.Get();
-        gpu.prepare(w, h, a, b, timing != nullptr, weights == nullptr);
+        gpu.prepare(a, b, timing != nullptr, weights == nullptr, advance);
         gpu.fuse(settings, multiplier, outputs, packed);
         if (timing) {
             gpu.ctx->End(gpu.stamps[2].Get());
@@ -702,17 +747,19 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
         }
         for (UINT i = 0; i < multiplier - 1; ++i) {
             Readback data(gpu.ctx.Get(), io.outputs[i].staging.resource.Get());
+            auto* frame = result + i * stride;
+            if (!rgb || packed) {
+                copyFrame(data.mapped, frame, h, rowBytes);
+                continue;
+            }
             for (UINT y = 0; y < h; ++y) {
-                const auto* row = static_cast<uint8_t*>(data.mapped.pData) + size_t(y) * data.mapped.RowPitch;
-                auto* dst = result + i * stride + size_t(y) * rowBytes;
-                if (rgb && !packed) {
-                    for (UINT x = 0; x < w; ++x) std::memcpy(dst + x * 3, row + x * 4, 3);
-                } else {
-                    std::memcpy(dst, row, rowBytes);
-                }
+                const auto* row = static_cast<const uint8_t*>(data.mapped.pData) + size_t(y) * data.mapped.RowPitch;
+                auto* dst = frame + size_t(y) * rowBytes;
+                for (UINT x = 0; x < w; ++x) std::memcpy(dst + x * 3, row + x * 4, 3);
             }
         }
         if (timing) gpu.readTiming(*timing);
+        io.hasPrevious = weights == nullptr;
         return 0;
     } catch (const std::exception& error) {
         lastError = error.what();
@@ -735,6 +782,16 @@ int fxInterpolateRGB(FxContext* context, UINT w, UINT h, const uint8_t* a, const
     return interpolateBatch(context, w, h, a, b, nullptr, multiplier, results, capacity, timing, true);
 }
 
+int fxInterpolateNext(FxContext* context, UINT w, UINT h, const uint8_t* b,
+                      UINT multiplier, uint8_t* results, size_t capacity, FxTiming* timing) {
+    return interpolateBatch(context, w, h, nullptr, b, nullptr, multiplier, results, capacity, timing, false, true);
+}
+
+int fxInterpolateNextRGB(FxContext* context, UINT w, UINT h, const uint8_t* b,
+                         UINT multiplier, uint8_t* results, size_t capacity, FxTiming* timing) {
+    return interpolateBatch(context, w, h, nullptr, b, nullptr, multiplier, results, capacity, timing, true, true);
+}
+
 int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
               const uint32_t* indices, UINT count, float* records) {
     try {
@@ -752,7 +809,8 @@ int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_
         ComPtr<ID3D11UnorderedAccessView> uav;
         check(device->CreateShaderResourceView(input.Get(), nullptr, &srv), "Index buffer SRV");
         check(device->CreateUnorderedAccessView(output.Get(), nullptr, &uav), "Sample buffer UAV");
-        gpu.prepare(w, h, a, b, false, false);
+        gpu.resize(w, h, false);
+        gpu.prepare(a, b, false, false);
         Settings settings{w, h, 0, count, {}};
 #ifdef FX_GATE_TEXTURE
         auto extra = gpu.frames->levels.front().alternative.srv.Get();

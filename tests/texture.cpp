@@ -192,6 +192,24 @@ int wmain(int argc, wchar_t** argv) try {
             for (size_t i = 0; i < bytes / 3; ++i)
                 if (std::memcmp(rgb.data() + 1 + 3*i, packed.data() + 4*i, 3))
                     throw std::runtime_error("RGB and RGBA outputs differ");
+            // RGB calls also seed the RGBA continuation path. A rejected
+            // request must leave the previous endpoint available for retry.
+            if (!fxInterpolateNext(host.memory.get(), w, h, a.data(), multiplier,
+                                   packed.data(), packed.size()-1, nullptr))
+                throw std::runtime_error("Accepted short sequence output");
+            Pixels back(packed.size());
+            if (fxInterpolateNext(host.memory.get(), w, h, a.data(), multiplier,
+                                  back.data(), back.size(), nullptr) ||
+                fxInterpolateNextRGB(host.memory.get(), w, h, b.data(), multiplier,
+                                     rgb.data()+1, bytes, nullptr))
+                throw std::runtime_error(fxLastError());
+            for (size_t i = 0; i < bytes / 3; ++i)
+                if (std::memcmp(rgb.data()+1+3*i, packed.data()+4*i, 3))
+                    throw std::runtime_error("Sequential RGB does not match the original batch");
+            Pixels reverse(back.size());
+            if (fxInterpolate(host.memory.get(), w, h, b.data(), a.data(), multiplier,
+                              reverse.data(), reverse.size(), nullptr) || back != reverse)
+                throw std::runtime_error("Sequential RGBA does not match reversed pair");
             if (bgra)
                 for (size_t i = 0; i < b.size(); i += 4) std::swap(b[i], b[i+2]);
             pair.upload(a, b);

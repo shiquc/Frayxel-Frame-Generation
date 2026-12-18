@@ -60,6 +60,11 @@ def load_library():
         if hasattr(lib, "fxInterpolateRGB"):
             lib.fxInterpolateRGB.argtypes = lib.fxInterpolate.argtypes
             lib.fxInterpolateRGB.restype = ct.c_int
+    if hasattr(lib, "fxInterpolateNextRGB"):
+        for advance in (lib.fxInterpolateNext, lib.fxInterpolateNextRGB):
+            advance.argtypes = [ptr, ct.c_uint, ct.c_uint, ptr, ct.c_uint, ptr,
+                                ct.c_size_t, ct.POINTER(Timing)]
+            advance.restype = ct.c_int
     lib.fxSamples.argtypes = pair + [ptr, ct.c_uint, ptr]
     lib.fxSamples.restype = ct.c_int
     return lib
@@ -183,6 +188,28 @@ class D3D11:
         rgb = np.empty((multiplier - 1, h, w, 3), dtype=np.uint8)
         cv2.cvtColor(result.reshape(-1, w, 4), cv2.COLOR_RGBA2RGB, dst=rgb.reshape(-1, w, 3))
         return rgb
+
+    def interpolate_next(self, b, multiplier):
+        """Continue from the last pure-flow endpoint. Seed with interpolate_batch.
+
+        Only the new endpoint is uploaded. After a seek, dimension change,
+        model call or feature extraction, start again with a full pair.
+        """
+        if not self.handle:
+            raise RuntimeError("D3D11 context is closed")
+        if not hasattr(self.lib, "fxInterpolateNextRGB"):
+            raise RuntimeError("Rebuild frayxel_gpu for sequential interpolation")
+        if not isinstance(multiplier, (int, np.integer)) or multiplier not in (2, 3, 4):
+            raise ValueError("Expected an integer multiplier of 2, 3 or 4")
+        multiplier = int(multiplier)
+        validate(b, b)
+        right = cv2.cvtColor(b, cv2.COLOR_RGB2RGBA)
+        h, w = b.shape[:2]
+        result = np.empty((multiplier - 1, h, w, 3), dtype=np.uint8)
+        if self.lib.fxInterpolateNextRGB(self.handle, w, h, right.ctypes.data, multiplier,
+                                         result.ctypes.data, result.nbytes, ct.byref(self.timing)):
+            self._fail()
+        return result
 
     def samples(self, a, b, indices):
         left, right = self._inputs(a, b)

@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.7-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+**v0.6.8-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -39,6 +39,17 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 ~~~
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+[v0.6.8 内存传输实测](BENCHMARK-v0.6.8.md)覆盖连续插帧、CPU 回读和显存占用。若输入依次为 A、B、C、D，首批传 A 和 B，后续只上传新到的一张。每批仍独立估计两帧之间的运动。
+
+~~~python
+with D3D11(luma8=True, half_flow=True) as gpu:
+    ab = gpu.interpolate_batch(a, b, 4)
+    bc = gpu.interpolate_next(c, 4)
+    cd = gpu.interpolate_next(d, 4)
+~~~
+
+C 接口先用 `fxInterpolate` 或 `fxInterpolateRGB`，再调用 `fxInterpolateNext` 或 `fxInterpolateNextRGB`。输入始终是 RGBA8，新接口只需传入新帧。输出格式由本次调用决定。一个上下文只保留最近一张末帧，允许更改倍率。跳转、换源、尺寸变化、模型调用、特征采样或传输失败后，请重新提交一对原帧。纹理直连仍由宿主管理两张输入。
 
 [v0.6.7 高分辨率实测](BENCHMARK-v0.6.7.md)提供可选的半分辨率光流。1440p 或 4K 下需要降低 GPU 耗时时，可用 `--multiplier 4 --luma8 --half-flow`。运动估计的宽高各减半，合成仍直接读取全分辨率输入。再加 `--performance` 可省去半像素校正。细线、小物体和运动边缘可能出现更多误差，默认关闭。
 
