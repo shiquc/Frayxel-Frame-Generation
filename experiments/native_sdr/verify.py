@@ -78,6 +78,11 @@ def verify(args, work, writer):
             if run.returncode:
                 raise RuntimeError(f"{case} {fmt} {mode} {api} failed {run.returncode} {name}")
             raw = (work / f"{api}.bin").read_bytes()
+            if args.rebind and api != "d3d11":
+                (work / f"{api}.bin").unlink()
+                rebound = subprocess.run(cmd + ["--rebind"], cwd=work, capture_output=True, timeout=90)
+                if rebound.returncode or (work / f"{api}.bin").read_bytes() != raw:
+                    raise RuntimeError(f"{case} {fmt} {mode} {api} rebind mismatch {rebound.stderr!r}")
             if args.timings and case == "game":
                 timed = subprocess.run(cmd + ["--bench"], cwd=work, capture_output=True, timeout=90)
                 if timed.returncode or (work / f"{api}.bin").read_bytes() != raw:
@@ -113,6 +118,7 @@ if __name__ == "__main__":
     parser.add_argument("csv", type=Path)
     parser.add_argument("--vk-adapter", type=int)
     parser.add_argument("--game", nargs=2)
+    parser.add_argument("--rebind", action="store_true", help="Check full outputs after changing inputs and outputs")
     parser.add_argument("--timings", type=Path, help="Compare repeated game outputs and write timestamp samples")
     args = parser.parse_args()
     if args.timings:

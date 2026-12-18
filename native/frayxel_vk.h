@@ -9,6 +9,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+enum { FXVK_SLOT_COUNT = 3 };
 typedef struct FxVulkan FxVulkan;
 // Vulkan 1.1+, enable shaderStorageImageWriteWithoutFormat on the logical
 // device. Ordinary 2D, single mip/layer/sample, optimal tiling, same device.
@@ -16,7 +17,8 @@ typedef struct FxVulkan FxVulkan;
 // RGBA8, A2B10G10R10_PACK32, RGBA16 UNORM or RGBA16_SFLOAT. BGRA8 input
 // requires RGBA8 output. The host guarantees the declared image metadata.
 // Two to four times. Supply multiplier-1 outputs. Optional 121 weights for 2x.
-// Borrowed images and device must outlive the context. Views are created here.
+// The device must outlive the context. Keep images alive while bound.
+// Creates views for the initial binding in slot 0.
 FXVK_API FxVulkan* fxCreateVulkan(VkPhysicalDevice physical, VkDevice device,
                                  unsigned width, unsigned height, VkFormat inputFormat,
                                  VkImage a, VkImage b, unsigned multiplier, const VkImage* outputs,
@@ -25,6 +27,18 @@ FXVK_API FxVulkan* fxCreateVulkan(VkPhysicalDevice physical, VkDevice device,
 // ownership, external hazards and layouts: inputs SHADER_READ_ONLY_OPTIMAL,
 // outputs GENERAL, unchanged on return. Rebind compute state afterwards.
 FXVK_API int fxRecordVulkan(FxVulkan* context, VkCommandBuffer commands);
+// Slots 0..2 use separate scratch, views and descriptor sets. The original
+// record function uses 0. Bind retains the context multiplier and weights.
+// After recording, bind/release requires the fence covering the slot's last
+// submission, BEFORE resetting it. Never replay a previously recorded buffer
+// after a successful rebind/release. Unused slots allow VK_NULL_HANDLE.
+// Returns 0 on success, 1 if pending, -1 on error. Failed calls leave bindings
+// intact. No implicit synchronization. Serialize host calls on one queue.
+FXVK_API int fxBindVulkan(FxVulkan* context, unsigned slot, unsigned width, unsigned height,
+                         VkFormat inputFormat, VkImage a, VkImage b, const VkImage* outputs,
+                         unsigned outputCount, VkFence fence);
+FXVK_API int fxRecordSlotVulkan(FxVulkan* context, unsigned slot, VkCommandBuffer commands);
+FXVK_API int fxReleaseSlotVulkan(FxVulkan* context, unsigned slot, VkFence fence);
 // Destroy after all uses finish. No implicit submission or device wait.
 FXVK_API void fxDestroyVulkan(FxVulkan* context);
 FXVK_API const char* fxErrorVulkan(void);
