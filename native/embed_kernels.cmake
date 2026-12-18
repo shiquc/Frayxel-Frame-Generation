@@ -1,0 +1,11 @@
+# Generate an aligned, read-only lookup table. No runtime file search.
+set(header "#pragma once\n#include <cstring>\n#include <stdexcept>\nnamespace sdr {\nstruct Blob { const unsigned char* data; size_t size; };\n")
+set(body "inline Blob kernel(const char* name) {\n")
+foreach(name luma shrink search coarse sparse fine flow model phase)
+    file(READ "${DIR}/${name}.${KIND}" data HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," data "${data}")
+    string(REGEX REPLACE "(0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,)" "\\1\n" data "${data}")
+    string(APPEND header "alignas(4) static constexpr unsigned char k_${name}[]{\n${data}};\n")
+    string(APPEND body "    if (!std::strcmp(name, \"${name}\")) return {k_${name}, sizeof(k_${name})};\n")
+endforeach()
+file(WRITE "${OUT}" "${header}${body}    throw std::invalid_argument(\"Unknown compute shader\");\n}\n}\n")

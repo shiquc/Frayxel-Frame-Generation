@@ -1,4 +1,6 @@
 #include "plan.h"
+#include "frayxel_d3d12.h"
+#include <memory>
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -18,97 +20,17 @@ static void transition(ID3D12GraphicsCommandList *cmd, ID3D12Resource *texture, 
     cmd->ResourceBarrier(1, &b);
 }
 
-// A single-use descriptor arena. Never rewrite its descriptors or constants
-// until the fence for the recorded commands completes.
-struct Dispatch {
-    ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12DescriptorHeap> heap;
-    Resource constants;
-    std::vector<ComPtr<ID3D12PipelineState>> shaders;
-    U stride;
-
-    Dispatch(ID3D12Device *d, const Plan &p, const std::vector<Resource> &images) {
-        D3D12_DESCRIPTOR_RANGE ranges[]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 0, 0, 0},
-                                        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 0, 0, 4}};
-        D3D12_ROOT_PARAMETER params[2]{};
-        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[1].DescriptorTable = {2, ranges};
-        D3D12_STATIC_SAMPLER_DESC sampler{};
-        sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.MaxLOD = D3D12_FLOAT32_MAX;
-        sampler.MaxAnisotropy = 1;
-        sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-        D3D12_ROOT_SIGNATURE_DESC desc{2, params, 1, &sampler};
-        ComPtr<ID3DBlob> blob;
-        check(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr));
-        check(d->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root)));
-        D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, U(p.passes.size()) * 7,
-                                      D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
-        check(d->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap)));
-        stride = d->GetDescriptorHandleIncrementSize(hd.Type);
-        auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
-        constants = buffer(d, p.passes.size() * sizeof(Settings), false);
-        void *data;
-        check(constants->Map(0, nullptr, &data));
-        for (size_t i = 0; i < p.passes.size(); ++i)
-            std::memcpy(static_cast<uint8_t *>(data) + i * sizeof(Settings), &p.passes[i].data, sizeof(Settings));
-        constants->Unmap(0, nullptr);
-        for (const auto &pass : p.passes) {
-            for (auto id : pass.inputs) {
-                d->CreateShaderResourceView(images[id].Get(), nullptr, cpu);
-                cpu.ptr += stride;
-            }
-            for (U i = 0; i < 3; ++i) {
-                D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-                uav.Format = dxgiFormats[p.images[pass.output].format];
-                uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-                d->CreateUnorderedAccessView(i == pass.slot ? images[pass.output].Get() : nullptr, nullptr, &uav,
-                                             cpu);
-                cpu.ptr += stride;
-            }
-            auto code = read(std::string("shaders/") + pass.name + ".dxil");
-            D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
-            ps.pRootSignature = root.Get();
-            ps.CS = {code.data(), code.size()};
-            ComPtr<ID3D12PipelineState> pipeline;
-            check(d->CreateComputePipelineState(&ps, IID_PPV_ARGS(&pipeline)));
-            shaders.push_back(pipeline);
-        }
-    }
-
-    static Resource buffer(ID3D12Device *d, size_t size, bool readback) {
-        D3D12_HEAP_PROPERTIES heap{readback ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_UPLOAD};
-        D3D12_RESOURCE_DESC desc{D3D12_RESOURCE_DIMENSION_BUFFER, 0, size, 1, 1, 1, DXGI_FORMAT_UNKNOWN, {1, 0},
-                                 D3D12_TEXTURE_LAYOUT_ROW_MAJOR};
-        Resource result;
-        check(d->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                                         readback ? D3D12_RESOURCE_STATE_COPY_DEST
-                                                  : D3D12_RESOURCE_STATE_GENERIC_READ,
-                                         nullptr, IID_PPV_ARGS(&result)));
-        return result;
-    }
-
-    // Inputs in NON_PIXEL_SHADER_RESOURCE. Other images start as UAV.
-    // Intermediate writes become shader reads. Final outputs stay in UAV.
-    void record(ID3D12GraphicsCommandList *cmd, const Plan &p, const std::vector<Resource> &images) {
-        cmd->SetComputeRootSignature(root.Get());
-        cmd->SetDescriptorHeaps(1, heap.GetAddressOf());
-        auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
-        for (size_t i = 0; i < p.passes.size(); ++i) {
-            const auto &pass = p.passes[i];
-            cmd->SetPipelineState(shaders[i].Get());
-            cmd->SetComputeRootConstantBufferView(0, constants->GetGPUVirtualAddress() + i * sizeof(Settings));
-            cmd->SetComputeRootDescriptorTable(1, gpu);
-            cmd->Dispatch(pass.x, pass.y, 1);
-            if (pass.slot != 2)
-                transition(cmd, images[pass.output].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                           D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            gpu.ptr += stride * 7;
-        }
-    }
-};
+static Resource buffer(ID3D12Device *d, size_t size, bool readback) {
+    D3D12_HEAP_PROPERTIES heap{readback ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_UPLOAD};
+    D3D12_RESOURCE_DESC desc{D3D12_RESOURCE_DIMENSION_BUFFER, 0, size, 1, 1, 1, DXGI_FORMAT_UNKNOWN, {1, 0},
+                             D3D12_TEXTURE_LAYOUT_ROW_MAJOR};
+    Resource result;
+    check(
+        d->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                   readback ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_GENERIC_READ,
+                                   nullptr, IID_PPV_ARGS(&result)));
+    return result;
+}
 
 int main(int argc, char **argv) try {
     Plan p(argc, argv);
@@ -128,7 +50,7 @@ int main(int argc, char **argv) try {
     check(d->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)));
     check(d->CreateCommandAllocator(queueDesc.Type, IID_PPV_ARGS(&allocator)));
     check(d->CreateCommandList(0, queueDesc.Type, allocator.Get(), nullptr, IID_PPV_ARGS(&cmd)));
-    std::vector<Resource> images(p.images.size());
+    std::vector<Resource> images(p.n + 1);
     for (U i = 0; i < images.size(); ++i) {
         auto im = p.images[i];
         D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
@@ -151,11 +73,21 @@ int main(int argc, char **argv) try {
                                                : D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                          nullptr, IID_PPV_ARGS(&images[i])));
     }
-    Dispatch work(d.Get(), p, images);
+    ID3D12Resource *outputs[3]{};
+    for (U i = 0; i < p.n - 1; ++i)
+        outputs[i] = images[2 + i].Get();
+    if (fxCreateD3D12(d.Get(), images[0].Get(), images[1].Get(), p.n, outputs, 0, nullptr) ||
+        !fxRecordD3D12(nullptr, cmd.Get()))
+        throw std::runtime_error("Invalid D3D12 arguments accepted");
+    std::unique_ptr<FxD3D12, decltype(&fxDestroyD3D12)> work(fxCreateD3D12(d.Get(), images[0].Get(),
+                                                                           images[1].Get(), p.n, outputs, p.n - 1,
+                                                                           p.model ? p.weights.data() : nullptr),
+                                                             fxDestroyD3D12);
+    if (!work) throw std::runtime_error(fxErrorD3D12());
     const U pitch = (p.pitch + 255) & ~255u;
     const size_t frame = (size_t(pitch) * p.h + 511) & ~size_t(511);
-    auto upload = Dispatch::buffer(d.Get(), 2 * frame, false);
-    auto output = Dispatch::buffer(d.Get(), (p.n - 1) * frame, true);
+    auto upload = buffer(d.Get(), 2 * frame, false);
+    auto output = buffer(d.Get(), (p.n - 1) * frame, true);
     void *data;
     check(upload->Map(0, nullptr, &data));
     for (U i = 0; i < 2; ++i)
@@ -183,7 +115,7 @@ int main(int argc, char **argv) try {
     };
     transfer(0, true);
     transfer(1, true);
-    work.record(cmd.Get(), p, images);
+    if (fxRecordD3D12(work.get(), cmd.Get())) throw std::runtime_error(fxErrorD3D12());
     for (U i = 0; i < p.n - 1; ++i)
         transfer(i, false);
     check(cmd->Close());
