@@ -105,7 +105,7 @@ int process(wchar_t** args, int argc) {
     if (!length || length >= exe.size()) throw std::runtime_error("Cannot locate executable");
     exe.resize(length);
     auto folder = fs::path(exe).parent_path();
-    bool performance = false, flowOnly = false, pixelArt = false;
+    bool performance = false, flowOnly = false, pixelArt = false, wideMotion = false;
     UINT multiplier = 0;
     int lumaMode = FX_LUMA_FLOAT16;
     fs::path modelPath;
@@ -117,6 +117,7 @@ int process(wchar_t** args, int argc) {
                 throw std::invalid_argument("Use --multiplier 2, 3 or 4");
             multiplier = number[0] - L'0';
         }
+        else if (arg == L"--wide-motion" && !wideMotion) wideMotion = true;
         else if (arg == L"--pixel-art" && !pixelArt) pixelArt = true;
         else if (arg == L"--performance" && !performance) performance = true;
         else if (arg == L"--luma8" && lumaMode == FX_LUMA_FLOAT16) lumaMode = FX_LUMA_UNORM8;
@@ -125,8 +126,8 @@ int process(wchar_t** args, int argc) {
         else if (arg.rfind(L"--", 0) != 0 && !flowOnly && modelPath.empty()) modelPath = arg;
         else throw std::invalid_argument("Invalid or duplicate interpolation option");
     }
-    if (pixelArt) {
-        if (!modelPath.empty()) throw std::invalid_argument("--pixel-art requires pure flow");
+    if (pixelArt || wideMotion) {
+        if (!modelPath.empty()) throw std::invalid_argument("Motion options require pure flow");
         flowOnly = true;
     }
     if (multiplier) {
@@ -157,6 +158,7 @@ int process(wchar_t** args, int argc) {
     std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu(fxCreate(source, -1), fxDestroy);
     if (!gpu) throw std::runtime_error(fxLastError());
     if (fxSetLumaMode(gpu.get(), lumaMode)) throw std::runtime_error(fxLastError());
+    if (wideMotion && fxSetWideMotion(gpu.get(), 1)) throw std::runtime_error(fxLastError());
     if (pixelArt && fxSetPixelArt(gpu.get(), 1)) throw std::runtime_error(fxLastError());
     FxTiming time{};
     std::vector<uint8_t> batch(left.rgba.size() * paths.size());
@@ -187,9 +189,9 @@ int process(wchar_t** args, int argc) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 4 || argc > 10) {
+    if (argc < 4 || argc > 11) {
         std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only] "
-                      L"[--performance] [--pixel-art] [--luma8 | --luma-mixed] [--multiplier 2|3|4]\n"
+                      L"[--performance] [--pixel-art] [--wide-motion] [--luma8 | --luma-mixed] [--multiplier 2|3|4]\n"
                       L"Explicit multiplier selects pure flow. 3x/4x write name-1.png, name-2.png, ...\n";
         return 2;
     }

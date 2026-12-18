@@ -137,6 +137,9 @@ int wmain(int argc, wchar_t** argv) try {
                 a[i] = uint8_t(i * 13 + i / 17 + frame);
                 b[i] = uint8_t(i * 7 + i / 31 + frame * 23);
             }
+            const bool wide = fxUsesEmbeddedShaders(host.direct.get()) && (frame & 2);
+            if (fxSetWideMotion(host.direct.get(), wide) || fxSetWideMotion(host.memory.get(), wide))
+                throw std::runtime_error(fxLastError());
             const bool sprite = fxUsesEmbeddedShaders(host.direct.get()) && w >= 253 && frame % 2;
             if (fxSetPixelArt(host.direct.get(), sprite) || fxSetPixelArt(host.memory.get(), sprite))
                 throw std::runtime_error(fxLastError());

@@ -224,7 +224,8 @@ struct FxContext {
     ComPtr<ID3D11Query> disjoint;
     std::array<ComPtr<ID3D11Query>, 3> stamps;
     std::unique_ptr<Frames> frames;
-    ComPtr<ID3D11ComputeShader> sprite;
+    ComPtr<ID3D11ComputeShader> sprite, wideCoarse;
+    bool wideMotion = false;
     bool pixelArt = false;
     int lumaMode = FX_LUMA_FLOAT16;
 
@@ -380,7 +381,7 @@ struct FxContext {
             auto* shader = fine ? refine.Get() : estimate.Get();
             if (bundle && coarse && large && !fine) shader = sparse.Get();
             const bool firstFlow = !coarse && flowOnly;
-            if (firstFlow) shader = coarseFlow.Get();
+            if (firstFlow) shader = wideMotion ? wideCoarse.Get() : coarseFlow.Get();
             // The embedded paired search uses 4x4 threads. Each thread covers 4x4 pixels.
             const UINT tile = firstFlow && bundle ? 16 : 32;
             run(shader, settings, (it->width+tile-1)/tile, (it->height+tile-1)/tile,
@@ -476,6 +477,22 @@ FxContext* fxCreateD3D11(const wchar_t* shader, ID3D11Device* device) {
     } catch (const std::exception& error) {
         lastError = error.what();
         return nullptr;
+    }
+}
+
+int fxSetWideMotion(FxContext* context, int enabled) {
+    try {
+        if (!context || (enabled != 0 && enabled != 1))
+            throw std::invalid_argument("Expected a context and a wide-motion flag of 0 or 1");
+        if (enabled && !context->bundle)
+            throw std::invalid_argument("Wide motion requires embedded shaders");
+        if (enabled && !context->wideCoarse)
+            context->loadShader(fxshader::WideMotion, context->wideCoarse);
+        context->wideMotion = enabled != 0;
+        return 0;
+    } catch (const std::exception& error) {
+        lastError = error.what();
+        return -1;
     }
 }
 

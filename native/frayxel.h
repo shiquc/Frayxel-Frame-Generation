@@ -29,6 +29,9 @@ FX_API FxContext* fxCreate(const wchar_t* shader, int adapter);
 FX_API const wchar_t* fxAdapter(FxContext* context);
 FX_API const char* fxLastError(void);
 FX_API void fxDestroy(FxContext* context);
+// Extend coarse horizontal search for fast pans. Disabled by default.
+// Requires embedded shaders, affects pure flow only. Pass 1 to enable or 0 to disable.
+FX_API int fxSetWideMotion(FxContext* context, int enabled);
 // Optional integer translation of isolated sprites on flat backgrounds.
 // Disabled by default. Requires embedded shaders, affects pure flow only.
 FX_API int fxSetPixelArt(FxContext* context, int enabled);
