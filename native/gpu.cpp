@@ -225,6 +225,8 @@ struct FxContext {
     std::array<ComPtr<ID3D11Query>, 3> stamps;
     std::unique_ptr<Frames> frames;
     ComPtr<ID3D11ComputeShader> sprite, wideCoarse;
+    ComPtr<ID3D11ComputeShader> halfLuma, halfRefine, halfFlow, halfPair, halfRgb, halfRgbPair;
+    bool useHalf = false;
     bool wideMotion = false;
     bool pixelArt = false;
     int lumaMode = FX_LUMA_FLOAT16;
@@ -353,15 +355,30 @@ struct FxContext {
         if (timed) ctx->End(stamps[1].Get());
     }
 
+    // Select the same motion grid for estimation and every output phase.
+    // Keeping both levels resident lets model calls and mode switches reuse them.
+    size_t firstLevel(bool pure) const {
+        return useHalf && pure && frames->levels.size() > 1 ? 1 : 0;
+    }
+
     void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, bool flowOnly) {
         ctx->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
         ctx->CSSetSamplers(0, 1, sampler.GetAddressOf());
         ID3D11ShaderResourceView* images[]{a, b};
         ctx->CSSetShaderResources(0, 2, images);
         ID3D11ShaderResourceView* previous = nullptr;
-        for (auto& level : frames->levels) {
+        const size_t first = firstLevel(flowOnly);
+        const auto& full = frames->levels.front();
+        for (size_t i = first; i < frames->levels.size(); ++i) {
+            auto& level = frames->levels[i];
             Settings settings{level.width, level.height, 0, 0, {}};
-            run(previous ? shrink.Get() : luminance.Get(), settings, (level.width+7)/8,
+            auto* shader = previous ? shrink.Get() : luminance.Get();
+            if (first && !previous) {
+                shader = halfLuma.Get();
+                settings.coarsest = full.width;
+                settings.passValue = full.height;
+            }
+            run(shader, settings, (level.width+7)/8,
                 (level.height+7)/8, previous, nullptr, 0, level.luma.uav.Get());
             previous = level.luma.srv.Get();
         }
@@ -369,7 +386,7 @@ struct FxContext {
 #ifdef FX_GATE_TEXTURE
         ID3D11ShaderResourceView* previousAlt = nullptr;
 #endif
-        for (auto it = frames->levels.rbegin(); it != frames->levels.rend(); ++it) {
+        for (auto it = frames->levels.rbegin(); it != frames->levels.rend() - first; ++it) {
             Settings settings{it->width, it->height, coarse ? 0u : 1u, 0, {}};
             // Only the full-resolution pass uses the local 9-tap refinement.
             bool large = std::max(it->width, it->height) > 400;
@@ -379,7 +396,10 @@ struct FxContext {
             ctx->CSSetUnorderedAccessViews(4, 1, it->alternative.uav.GetAddressOf(), nullptr);
 #endif
             auto* shader = fine ? refine.Get() : estimate.Get();
-            if (bundle && coarse && large && !fine) shader = sparse.Get();
+            if (bundle && coarse && large && !fine) {
+                const bool last = first && &*it == &frames->levels[first];
+                shader = last && halfRefine ? halfRefine.Get() : sparse.Get();
+            }
             const bool firstFlow = !coarse && flowOnly;
             if (firstFlow) shader = wideMotion ? wideCoarse.Get() : coarseFlow.Get();
             // The embedded paired search uses 4x4 threads. Each thread covers 4x4 pixels.
@@ -400,6 +420,7 @@ struct FxContext {
     void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
               bool packed = false) {
         // For 3x and 4x the first and last outputs are symmetric in time.
+        const size_t first = firstLevel(settings.passValue != 0);
         const bool paired = bundle && multiplier > 2;
         const UINT passes = multiplier - 1 - (paired ? 1 : 0);
         for (UINT i = 1; i <= passes; ++i) {
@@ -411,6 +432,10 @@ struct FxContext {
             }
             const bool mirror = paired && i == 1;
             if (packed) shader = mirror ? packRgbPair.Get() : packRgb.Get();
+            if (first) {
+                if (packed) shader = mirror ? halfRgbPair.Get() : halfRgb.Get();
+                else shader = mirror ? halfPair.Get() : halfFlow.Get();
+            }
             const UINT gx = mirror ? 16 : 8, gy = mirror ? 4 : 8;
             if (mirror) {
                 // Only pure flow supports multiple outputs. The model slots
@@ -420,7 +445,7 @@ struct FxContext {
                 ctx->CSSetUnorderedAccessViews(4, 1, &outputs[multiplier-2], nullptr);
             }
             run(shader, settings, (settings.width+gx-1)/gx, (settings.height+gy-1)/gy,
-                nullptr, frames->levels.front().flow.srv.Get(), 2, outputs[i-1]);
+                nullptr, frames->levels[first].flow.srv.Get(), 2, outputs[i-1]);
             if (mirror) {
                 ID3D11UnorderedAccessView* empty = nullptr;
                 ctx->CSSetUnorderedAccessViews(4, 1, &empty, nullptr);
@@ -477,6 +502,31 @@ FxContext* fxCreateD3D11(const wchar_t* shader, ID3D11Device* device) {
     } catch (const std::exception& error) {
         lastError = error.what();
         return nullptr;
+    }
+}
+
+int fxSetHalfFlow(FxContext* context, int enabled) {
+    try {
+        if (!context || (enabled != 0 && enabled != 1))
+            throw std::invalid_argument("Expected a context and a half-flow flag of 0 or 1");
+        if (enabled && !context->bundle)
+            throw std::invalid_argument("Half flow requires embedded shaders");
+#ifdef FX_EMBED_SHADERS
+        if (enabled && !context->halfLuma) {
+            if (context->bundle == &fxshader::standard)
+                context->loadShader(fxshader::HalfRefine, context->halfRefine);
+            context->loadShader(fxshader::HalfFlow, context->halfFlow);
+            context->loadShader(fxshader::HalfPair, context->halfPair);
+            context->loadShader(fxshader::HalfRgb, context->halfRgb);
+            context->loadShader(fxshader::HalfRgbPair, context->halfRgbPair);
+            context->loadShader(fxshader::HalfLuma, context->halfLuma);
+        }
+#endif
+        context->useHalf = enabled != 0;
+        return 0;
+    } catch (const std::exception& error) {
+        lastError = error.what();
+        return -1;
     }
 }
 
@@ -631,7 +681,7 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
         gpu.resize(w, h);
         auto& io = *gpu.frames->transfers;
         const bool packed = rgb && gpu.bundle;
-        if (packed) {
+        if (packed && !gpu.firstLevel(true)) {
             if (multiplier != 3 && !gpu.packRgb) gpu.loadShader(fxshader::Rgb, gpu.packRgb);
             if (multiplier != 2 && !gpu.packRgbPair) gpu.loadShader(fxshader::RgbPair, gpu.packRgbPair);
         }

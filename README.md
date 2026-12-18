@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-**v0.6.6-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
+**v0.6.7-dev1 · D3D11 纯光流 2× / 3× / 4× · Windows x64**
 
 给定两张等大的 SDR 画面，估计一次双向光流，依次生成 1、2 或 3 张中间帧。沿用 v0.5 第 42 轮的纯光流和中点合成。原有 2× 模型、CPU 参考实现和训练接口保留。限帧和呈现仍由宿主负责。
 
@@ -20,7 +20,7 @@
 |3×|1/3、2/3|`triple-1.png`、`triple-2.png`|
 |4×|1/4、1/2、3/4|`quad-1.png`、`quad-2.png`、`quad-3.png`|
 
-显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率时默认使用 2× 融合模型，`--flow-only`、`--pixel-art` 或 `--wide-motion` 会改用纯光流。升级时请同步替换 EXE 和 DLL。标准及性能模式的全部倍率都已预编译，开发包无需外置 HLSL。建议解压到新目录，避免旧版同名 HLSL 覆盖内置版本。
+显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率时默认使用 2× 融合模型，`--flow-only`、`--half-flow`、`--pixel-art` 或 `--wide-motion` 会改用纯光流。升级时请同步替换 EXE 和 DLL。标准及性能模式的全部倍率都已预编译，开发包无需外置 HLSL。建议解压到新目录，避免旧版同名 HLSL 覆盖内置版本。
 
 ~~~python
 from frayxel.gpu import D3D11
@@ -39,6 +39,10 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 ~~~
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](native/frayxel.h)。[首轮测试](BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
+
+[v0.6.7 高分辨率实测](BENCHMARK-v0.6.7.md)提供可选的半分辨率光流。1440p 或 4K 下需要降低 GPU 耗时时，可用 `--multiplier 4 --luma8 --half-flow`。运动估计的宽高各减半，合成仍直接读取全分辨率输入。再加 `--performance` 可省去半像素校正。细线、小物体和运动边缘可能出现更多误差，默认关闭。
+
+Python 使用 `D3D11(luma8=True, half_flow=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetHalfFlow(fx, 1)` 开启，传 `0` 关闭。支持两种内置着色器的 2×、3×、4× 纯光流，模型路径不受影响。短边不足 40 像素时自动使用原光流。
 
 [v0.6.6 快速横移实测](BENCHMARK-v0.6.6.md)针对两个输入帧之间存在大幅水平位移的场景。用 `--multiplier 4 --luma8 --wide-motion` 试用。Python 用 `D3D11(luma8=True, wide_motion=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetWideMotion(fx, 1)` 开启，传 `0` 关闭。支持内置标准和性能着色器的 2×、3× 和 4× 纯光流。重复纹理、透视变化可能造成误匹配，普通游戏建议保持默认关闭。
 

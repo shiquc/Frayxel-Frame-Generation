@@ -27,7 +27,15 @@ RWTexture2D<float4> outputImage : register(u2);
 void luminance(uint2 p : SV_DispatchThreadID) {
     if (any(p >= size)) return;
     const float3 coeff = float3(0.299, 0.587, 0.114);
+#ifdef FX_HALF_FLOW
+    // The first level is already half-size. Use the original dimensions
+    // (including odd edges) and sample the centre of each 2x2 source block.
+    float2 uv = (2.0 * p + 1) / float2(coarsest, passValue);
+    nextLuma[p] = float2(dot(imageA.SampleLevel(linearClamp, uv, 0).rgb, coeff),
+                         dot(imageB.SampleLevel(linearClamp, uv, 0).rgb, coeff));
+#else
     nextLuma[p] = float2(dot(imageA[p].rgb, coeff), dot(imageB[p].rgb, coeff));
+#endif
 }
 
 [numthreads(8,8,1)]
@@ -387,6 +395,21 @@ float2 search(float2 p, float2 prior, bool reverse) {
     if (runnerCost == 1e6) runner = best;
     finalCost = cost;
 #endif
+#ifdef FX_HALF_REFINE
+    // At half resolution a one-pixel change moves the full image by two.
+    // Recheck the local match on each axis without the coarse prior penalty.
+    float2 anchor = best;
+    float score = patchCost(p, anchor, reverse, spacing);
+    [loop] for (int j = 0; j < 4; ++j) {
+        float2 axis = j < 2 ? float2(0.5, 0) : float2(0, 0.5);
+        float2 d = anchor + ((j & 1) ? axis : -axis);
+        float trial = patchCost(p, d, reverse, spacing);
+        if (trial < score) {
+            score = trial;
+            best = d;
+        }
+    }
+#endif
     return best;
 }
 #undef TRACK_RUNNER
@@ -480,7 +503,12 @@ bool outside(float2 p) {
 }
 
 float2 motion(float2 p, bool reverse) {
+#ifdef FX_HALF_FLOW
+    // Interpolate geometry on the half-size grid, in full-size pixel units.
+    float4 v = 2 * atGrid((p + 0.5) * 0.5 - 0.5);
+#else
     float4 v = atGrid(p);
+#endif
     return reverse ? v.zw : v.xy;
 }
 
@@ -512,10 +540,15 @@ Candidate warp(float2 p, bool reverse) {
     float distanceToSource = reverse ? PHASE.y : PHASE.x;
     // The opposite field points towards this source. Start there so an
     // edge moving across p need not start on the same layer in both frames.
-    // Refine twice in the source field to satisfy q + distanceToSource * flow(q) = p.
     float2 start = p + distanceToSource * motion(p, !reverse);
     float2 initial = motion(start, reverse);
     float2 next = p - distanceToSource * initial;
+#ifdef FX_HALF_FLOW
+    // Use a single correction on the coarser grid. The initial forward /
+    // backward discrepancy estimates the miss for the existing fallback.
+    float2 q = next;
+    float miss = length(start - next);
+#else
     float2 q = p - distanceToSource * motion(next, reverse);
     float2 v = motion(q, reverse);
     // Refinement can jump from a fast silhouette to the slower background.
@@ -530,6 +563,7 @@ Candidate warp(float2 p, bool reverse) {
     }
     float2 end = q + v;
     float2 back = motion(end, !reverse);
+#endif
     Candidate c;
     float2 samplePos = q;
 #if defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)
@@ -546,10 +580,16 @@ Candidate warp(float2 p, bool reverse) {
     c.opposite = 2 * p - samplePos;
 #endif
     c.rgb = colorAt(samplePos, reverse);
+#ifdef FX_HALF_FLOW
+    // Only the pure-flow composer consumes these candidates.
+    c.f0 = float4(0, 0, min(miss, 4), 0);
+    c.f1 = float4(0, 0, 0, outside(q));
+#else
     c.f0 = float4(difference(c.rgb, colorAt(end, !reverse)),
                   min(length(v + back) / (1 + 0.1 * length(v)), 4),
                   min(length(q + v * distanceToSource - p), 4), min(length(v) / 16, 4));
     c.f1 = float4(outside(end), 0, 0, outside(q));
+#endif
     return c;
 }
 

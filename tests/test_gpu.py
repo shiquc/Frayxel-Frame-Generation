@@ -57,6 +57,8 @@ class GpuTests(unittest.TestCase):
                     self.assertNotEqual(gpu.lib.fxSetPixelArt(gpu.handle, 1), 0)
                 if hasattr(gpu.lib, "fxSetWideMotion"):
                     self.assertNotEqual(gpu.lib.fxSetWideMotion(gpu.handle, 1), 0)
+                if hasattr(gpu.lib, "fxSetHalfFlow"):
+                    self.assertNotEqual(gpu.lib.fxSetHalfFlow(gpu.handle, 1), 0)
                 path.write_bytes(b"#error source changed after creation")
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, 4),
                                               self.gpu.interpolate_batch(a, b, 4))
@@ -92,6 +94,45 @@ class GpuTests(unittest.TestCase):
                 gpu.interpolate(a, b)  # switch to RGBA model output and back
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, n), expected)
                 self.assertTrue(result.flags.owndata and result.flags.c_contiguous)
+
+    def test_half_flow_geometry_and_switches(self):
+        if not hasattr(self.gpu.lib, "fxSetHalfFlow"):
+            self.skipTest("Requires v0.6.7")
+        # The input displacement is 48 full-size pixels, including in odd
+        # dimensions. Score all phases against the actual translated texture.
+        y, x = np.ogrid[:455, :803]
+        def pattern(offset):
+            u = x + offset
+            return np.stack((126 + 85*np.sin((u+y)/17), 120 + 60*np.cos((u-y)/31),
+                             95 + 75*np.cos(u/11 + y/19)), axis=2).astype(np.uint8)
+
+        a, b = pattern(0), pattern(48)
+        roi = np.s_[64:-64, 96:-96]
+        with D3D11(half_flow=True, luma8=True) as gpu:
+            toggle = gpu.lib.fxSetHalfFlow
+            self.assertNotEqual(toggle(None, 1), 0)
+            self.assertNotEqual(toggle(gpu.handle, 2), 0)
+            np.testing.assert_array_equal(gpu.interpolate(a, a, flow_only=True), a)
+            mid = gpu.interpolate(a, b, flow_only=True)
+            model = gpu.interpolate(a, b)
+            for n in (2, 3, 4):
+                frames = gpu.interpolate_batch(a, b, n)
+                self.assertEqual(frames.shape, (n-1, *a.shape))
+                np.testing.assert_allclose(frames, gpu.interpolate_batch(b, a, n)[::-1], atol=1)
+                if n != 3:
+                    np.testing.assert_array_equal(frames[n//2-1], mid)
+                for i, image in enumerate(frames, 1):
+                    truth = pattern(48*i//n)[roi].astype(np.float32)
+                    self.assertLess(np.abs(image[roi] - truth).mean(), 4.0)
+            self.assertEqual(toggle(gpu.handle, 0), 0)
+            np.testing.assert_array_equal(model, gpu.interpolate(a, b))
+            normal = gpu.interpolate(a, b, flow_only=True)
+            self.assertFalse(np.array_equal(mid, normal))
+            small = [np.ascontiguousarray(im[:39]) for im in (a, b)]
+            fallback = gpu.interpolate_batch(*small, 4)
+            self.assertEqual(toggle(gpu.handle, 1), 0)
+            np.testing.assert_array_equal(fallback, gpu.interpolate_batch(*small, 4))
+            np.testing.assert_array_equal(mid, gpu.interpolate(a, b, flow_only=True))
 
     def test_wide_motion_horizontal_pan(self):
         if not hasattr(self.gpu.lib, "fxSetWideMotion"):

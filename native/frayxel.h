@@ -29,6 +29,10 @@ FX_API FxContext* fxCreate(const wchar_t* shader, int adapter);
 FX_API const wchar_t* fxAdapter(FxContext* context);
 FX_API const char* fxLastError(void);
 FX_API void fxDestroy(FxContext* context);
+// Opt in to half-resolution motion with full-resolution colour sampling.
+// Embedded pure flow only. Use 1 to enable, 0 to disable (default).
+// Inputs with a side below 40 pixels have no second level and use normal flow.
+FX_API int fxSetHalfFlow(FxContext* context, int enabled);
 // Extend coarse horizontal search for fast pans. Disabled by default.
 // Requires embedded shaders, affects pure flow only. Pass 1 to enable or 0 to disable.
 FX_API int fxSetWideMotion(FxContext* context, int enabled);
