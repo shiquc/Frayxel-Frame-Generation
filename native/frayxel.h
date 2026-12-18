@@ -81,6 +81,17 @@ FX_API int fxInterpolate(FxContext* context, unsigned width, unsigned height,
 FX_API int fxInterpolateRGB(FxContext* context, unsigned width, unsigned height,
                             const uint8_t* a, const uint8_t* b, unsigned multiplier,
                             uint8_t* results, size_t capacityBytes, FxTiming* timing);
+// Continue a sequence on an fxCreate context. Use the last successful
+// pure-flow memory batch's B as A, uploading only the new packed RGBA8 B.
+// Output layout and capacity are identical to fxInterpolate / fxInterpolateRGB.
+// Start or restart with a full pair after a seek, resize, model call, sampling
+// or transfer failure. Argument validation errors do not advance the sequence.
+FX_API int fxInterpolateNext(FxContext* context, unsigned width, unsigned height,
+                             const uint8_t* b, unsigned multiplier,
+                             uint8_t* results, size_t capacityBytes, FxTiming* timing);
+FX_API int fxInterpolateNextRGB(FxContext* context, unsigned width, unsigned height,
+                                const uint8_t* b, unsigned multiplier,
+                                uint8_t* results, size_t capacityBytes, FxTiming* timing);
 // Supply multiplier-1 distinct UAVs following the fxMidpointD3D11 contract.
 // No readback. All views are validated before submission.
 FX_API int fxInterpolateD3D11(FxContext* context, struct ID3D11ShaderResourceView* a,

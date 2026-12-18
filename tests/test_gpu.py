@@ -95,6 +95,70 @@ class GpuTests(unittest.TestCase):
                 np.testing.assert_array_equal(gpu.interpolate_batch(a, b, n), expected)
                 self.assertTrue(result.flags.owndata and result.flags.c_contiguous)
 
+    def test_large_readback_alignment_and_guards(self):
+        if not hasattr(self.gpu.lib, "fxInterpolateNextRGB"):
+            self.skipTest("Requires v0.6.8")
+        # Both layouts exceed 4 MiB per output and the row byte counts are
+        # multiples of 16. Offset the second destination by one byte to
+        # exercise the fallback without changing the shader or input frames.
+        h, w = 1025, 1376
+        rng = np.random.default_rng(608)
+        a = rng.integers(0, 256, (h, w, 4), dtype=np.uint8)
+        b = np.roll(a, 31, axis=1)
+        with D3D11(luma8=True, half_flow=True) as gpu:
+            for channels, fn in ((3, gpu.lib.fxInterpolateRGB), (4, gpu.lib.fxInterpolate)):
+                length = 2*h*w*channels
+                outputs = []
+                for offset in (0, 1):
+                    storage = np.full(length + 64, 0xa5, dtype=np.uint8)
+                    start = 16 + (-storage.ctypes.data % 16) + offset
+                    dst = storage[start:start+length]
+                    self.assertEqual(fn(gpu.handle, w, h, a.ctypes.data, b.ctypes.data,
+                                        3, dst.ctypes.data, length, None), 0)
+                    self.assertTrue(np.all(storage[:start] == 0xa5))
+                    self.assertTrue(np.all(storage[start+length:] == 0xa5))
+                    outputs.append(dst)
+                np.testing.assert_array_equal(*outputs)
+
+    def test_sequence_reuses_last_endpoint(self):
+        if not hasattr(self.gpu.lib, "fxInterpolateNextRGB"):
+            self.skipTest("Requires v0.6.8")
+        rng = np.random.default_rng(608)
+        for half, fast in ((False, False), (True, True)):
+            options = dict(half_flow=half, performance=fast, luma8=True)
+            with D3D11(**options) as gpu, D3D11(**options) as reference:
+                images = [rng.integers(0, 256, (255, 805, 3), dtype=np.uint8) for _ in range(5)]
+                a, b, c, d, e = images
+                with self.assertRaisesRegex(RuntimeError, "Seed"):
+                    gpu.interpolate_next(c, 4)
+                gpu.interpolate_batch(a, b, 4)
+                # Changes to the caller's array cannot alter the uploaded B.
+                saved = b.copy()
+                b.fill(0)
+                with self.assertRaises(ValueError):
+                    gpu.interpolate_next(c, 5)
+                with self.assertRaisesRegex(RuntimeError, "Seed"):
+                    gpu.interpolate_next(c[:-1], 2)
+                for left, right, n in [(saved, c, 3), (c, d, 4), (d, e, 2)]:
+                    batch = gpu.interpolate_next(right, n)
+                    self.assertTrue(batch.flags.owndata and batch.flags.c_contiguous)
+                    np.testing.assert_array_equal(batch, reference.interpolate_batch(left, right, n))
+                gpu.interpolate(a, c)
+                with self.assertRaisesRegex(RuntimeError, "Seed"):
+                    gpu.interpolate_next(d, 4)
+                gpu.interpolate(c, a, flow_only=True)
+                np.testing.assert_array_equal(gpu.interpolate_next(e, 4),
+                                              reference.interpolate_batch(a, e, 4))
+                gpu.samples(a, e, [1])
+                with self.assertRaisesRegex(RuntimeError, "Seed"):
+                    gpu.interpolate_next(a, 2)
+                small = [np.ascontiguousarray(x[:39, :257]) for x in (a, c, e)]
+                gpu.interpolate_batch(*small[:2], 3)
+                np.testing.assert_array_equal(gpu.interpolate_next(small[2], 4),
+                                              reference.interpolate_batch(*small[1:], 4))
+            with self.assertRaisesRegex(RuntimeError, "closed"):
+                gpu.interpolate_next(a, 4)
+
     def test_half_flow_geometry_and_switches(self):
         if not hasattr(self.gpu.lib, "fxSetHalfFlow"):
             self.skipTest("Requires v0.6.7")
