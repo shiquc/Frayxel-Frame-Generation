@@ -547,9 +547,17 @@ Candidate warp(float2 p, bool reverse) {
     float distanceToSource = reverse ? PHASE.y : PHASE.x;
     // The opposite field points towards this source. Start there so an
     // edge moving across p need not start on the same layer in both frames.
+#if defined(FX_HALF_FLOW) && defined(FX_TIMED)
+    // Keep the sampled coordinates identical in the single, paired and RGB
+    // variants. A contracted multiply-add can cross a sampler texel boundary.
+    precise float2 start = p + distanceToSource * motion(p, !reverse);
+    float2 initial = motion(start, reverse);
+    precise float2 next = p - distanceToSource * initial;
+#else
     float2 start = p + distanceToSource * motion(p, !reverse);
     float2 initial = motion(start, reverse);
     float2 next = p - distanceToSource * initial;
+#endif
 #ifdef FX_HALF_FLOW
     // Use a single correction on the coarser grid. The initial forward /
     // backward discrepancy estimates the miss for the existing fallback.

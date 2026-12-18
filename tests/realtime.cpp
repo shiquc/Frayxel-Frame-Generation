@@ -1,0 +1,201 @@
+#include "texture_host.h"
+#include "frayxel_rt_d3d11.h"
+#include <array>
+#include <limits>
+
+namespace {
+FxRtApi11 api{sizeof(api)};
+void require(bool ok, const char* why) {
+    if (!ok) throw std::runtime_error(why);
+}
+void expect(int got, int expected) {
+    if (got != expected)
+        throw std::runtime_error("Expected " + std::to_string(expected) + ", got " +
+            std::to_string(got) + ": " + api.lastError());
+}
+using Stream = std::unique_ptr<FxRtStream11, void (*)(FxRtStream11*)>;
+Stream open(Host& host, FxRtConfig11 config) {
+    FxRtStream11* stream = nullptr;
+    expect(api.create(host.device.Get(), &config, &stream), FXRT_OK);
+    return Stream(stream, api.destroy);
+}
+
+void sequence(Host& host, bool performance) {
+    FxRtConfig11 config{sizeof(config)};
+    config.shaderVariant = performance ? FXRT_PERFORMANCE : FXRT_STANDARD;
+    config.options = FXRT_TIMING | FXRT_HALF_FLOW;
+    config.lumaMode = FX_LUMA_MIXED;
+    auto s = open(host, config);
+    unsigned flags = 0;
+    expect(api.queryFormat(s.get(), DXGI_FORMAT_B8G8R8A8_UNORM, &flags), FXRT_OK);
+    require(flags == FX_SDR_INPUT, "BGRA input");
+    FxRtTiming11 t{sizeof(t)};
+    expect(api.pollTiming(s.get(), &t), FXRT_NOT_READY);
+    require(!fxSetLumaMode(host.memory.get(), FX_LUMA_MIXED) &&
+            !fxSetHalfFlow(host.memory.get(), 1), "Configure reference");
+    uint64_t id = 0;
+    for (UINT width : {253u, 255u}) {
+        constexpr UINT h = 141;
+        Pair input(host, width, h), second(host, width, h), third(host, width, h);
+        Pair* targets[]{&input, &second, &third};
+        Pixels a(width*h*4), b(a.size()), blank(a.size());
+        FxRtResult11 result{sizeof(result)};
+        FxRtInput11 in{sizeof(in)};
+        in.current = input.b.Get();
+        auto step = [&](UINT n, UINT mask, int status, UINT reset = 0) {
+            in.flags = reset;
+            in.frameId = ++id;
+            in.timestampNs = id * 100;
+            in.multiplier = n;
+            in.outputMask = mask;
+            for (size_t k = 0; k < b.size(); ++k) b[k] = uint8_t(k * 7 + k / 31 + id * 23);
+            // Same host texture every time; a retained SRV alone would read B twice.
+            host.ctx->UpdateSubresource(input.right.Get(), 0, nullptr, b.data(), width*4, 0);
+            const float clear[4]{};
+            for (UINT i = 0; i < 3; ++i) {
+                auto* uav = targets[i]->output.Get();
+                host.ctx->ClearUnorderedAccessViewFloat(uav, clear);
+                in.outputs[i] = (mask & (1u<<i)) ? uav : nullptr;
+            }
+            expect(api.submit(s.get(), &in, &result), status);
+            require(result.currentId == id && result.previousId == (status == FXRT_WARMUP ? 0 : id-1)
+                && result.validMask == (status == FXRT_OK ? mask : 0), "Frame identity or mask");
+            Pixels ref((n-1)*b.size());
+            if (status == FXRT_OK && fxInterpolate(host.memory.get(), width, h, a.data(), b.data(), n,
+                                                   ref.data(), ref.size(), nullptr))
+                throw std::runtime_error(fxLastError());
+            for (UINT i = 0; i < 3; ++i) {
+                if (result.validMask & (1u<<i)) {
+                    auto start = ref.begin() + i*b.size();
+                    targets[i]->compare(Pixels(start, start+b.size()));
+                } else targets[i]->compare(blank);
+            }
+            a.swap(b);
+        };
+        step(2, 1, FXRT_WARMUP);
+        step(2, 1, FXRT_OK);
+        step(4, 7, FXRT_OK);
+        auto bad = in;
+        bad.outputs[1] = bad.outputs[0];
+        bad.flags = FXRT_RESET_BEFORE;
+        expect(api.submit(s.get(), &bad, &result), FXRT_INVALID);
+        require(result.validMask == 0, "Rejected output was marked valid");
+        bad = in;
+        bad.current = input.alias.Get();
+        expect(api.submit(s.get(), &bad, &result), FXRT_INVALID);
+        bad = in;
+        bad.outputMask = 8;
+        expect(api.submit(s.get(), &bad, &result), FXRT_INVALID);
+        step(4, 6, FXRT_OK);
+        step(2, 0, FXRT_HISTORY_ONLY);
+        step(3, 3, FXRT_OK);
+        step(3, 1, FXRT_OK);
+        step(3, 2, FXRT_OK);
+        step(2, 1, FXRT_WARMUP, FXRT_RESET_BEFORE);
+        api.reset(s.get());
+        step(2, 0, FXRT_WARMUP);
+        step(2, 1, FXRT_OK);
+        in.timestampNs = 1;
+        expect(api.submit(s.get(), &in, &result), FXRT_WARMUP);
+        require(!result.validMask, "Timestamp discontinuity");
+    }
+    // The comparisons above drained the GPU. The full query ring must not
+    // block or overwrite early samples, even when the user stops polling.
+    unsigned samples = 0;
+    uint64_t last = 0;
+    int rc;
+    while ((rc = api.pollTiming(s.get(), &t)) == FXRT_OK) {
+        require(t.currentId > last && t.previousId+1 == t.currentId && t.validMask &&
+                t.flowMs >= 0 && t.fusionMs >= 0, "Invalid GPU sample");
+        last = t.currentId;
+        ++samples;
+    }
+    expect(rc, FXRT_NOT_READY);
+    require(samples > 0 && samples <= 8, "No GPU measurements after readback");
+    std::cout << "GPU samples: " << samples << '\n';
+}
+
+void resizeAndOptions(Host& host) {
+    FxRtConfig11 config{sizeof(config)};
+    config.options = FXRT_PIXEL_ART | FXRT_WIDE_MOTION;
+    auto stream = open(host, config);
+    unsigned flags = 0;
+    expect(api.queryFormat(stream.get(), DXGI_FORMAT_R10G10B10A2_UNORM, &flags), FXRT_OK);
+    uint64_t id = 0;
+    for (UINT h : {720u, 1080u, 1440u, 720u}) {
+        const bool ten = h == 1080 && flags == (FX_SDR_INPUT | FX_SDR_OUTPUT);
+        Pair pair(host, h*16/9, h, false, ten ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM);
+        Pixels pixels(size_t(pair.w)*h*4, 255);
+        pair.upload(pixels, pixels);
+        FxRtInput11 in{sizeof(in), 0, 2, 1, ++id, 0, pair.a.Get(), {pair.output.Get()}};
+        FxRtResult11 result{sizeof(result)};
+        expect(api.submit(stream.get(), &in, &result), FXRT_WARMUP);
+        in.frameId = ++id;
+        in.current = pair.b.Get();
+        expect(api.submit(stream.get(), &in, &result), FXRT_OK);
+        pair.compare(pixels);
+    }
+}
+
+void modelAndFormat(Host& host) {
+    FxRtConfig11 c{sizeof(c), FXRT_MODEL_2X};
+    FxRtStream11* raw = nullptr;
+    expect(api.create(host.device.Get(), &c, &raw), FXRT_INVALID);
+    std::array<float,121> weights{};
+    c.weights = weights.data();
+    c.weightCount = 121;
+    weights[0] = std::numeric_limits<float>::infinity();
+    expect(api.create(host.device.Get(), &c, &raw), FXRT_INVALID);
+    weights[0] = weights[108] = weights[120] = 1;
+    auto s = open(host, c);
+    auto saved = weights;
+    weights.fill(std::numeric_limits<float>::quiet_NaN());
+    Pair bgra(host, 64, 64, true);
+    Pixels a(64*64*4), b(a.size()), ref(a.size());
+    for (size_t k=0; k<a.size(); ++k) { a[k] = uint8_t(k*7); b[k] = uint8_t(k/13); }
+    auto upload = [&](Pixels data) {
+        for (size_t i=0; i<data.size(); i+=4) std::swap(data[i], data[i+2]);
+        host.ctx->UpdateSubresource(bgra.right.Get(), 0, nullptr, data.data(), 64*4, 0);
+    };
+    FxRtInput11 in{sizeof(in), 0, 2, 1, 1, 0, bgra.b.Get(), {bgra.output.Get()}};
+    FxRtResult11 result{sizeof(result)};
+    upload(a);
+    expect(api.submit(s.get(), &in, &result), FXRT_WARMUP);
+    upload(b);
+    in.frameId++;
+    expect(api.submit(s.get(), &in, &result), FXRT_OK);
+    require(!fxMidpoint(host.memory.get(), 64, 64, a.data(), b.data(), saved.data(), ref.data(), nullptr),
+            "Model reference");
+    bgra.compare(ref);
+    in.multiplier = 3;
+    expect(api.submit(s.get(), &in, &result), FXRT_INVALID);
+    in.multiplier = 2;
+    in.current = bgra.a.Get();
+    host.ctx->UpdateSubresource(bgra.left.Get(), 0, nullptr, a.data(), 64*4, 0);
+    expect(api.submit(s.get(), &in, &result), FXRT_WARMUP);
+    FxRtTiming11 timing{sizeof(timing)};
+    expect(api.pollTiming(s.get(), &timing), FXRT_UNSUPPORTED);
+}
+}
+
+int main() try {
+    require(fxGetRealtimeApiD3D11(0, &api) == FXRT_ABI_MISMATCH && !api.submit, "Wrong ABI");
+    api.structSize = 4;
+    require(fxGetRealtimeApiD3D11(FXRT_ABI_V1, &api) == FXRT_INVALID, "Short API");
+    api.structSize = sizeof(api);
+    require(fxGetRealtimeApiD3D11(FXRT_ABI_V1, &api) == FXRT_OK && api.abiVersion == FXRT_ABI_V1,
+            "API unavailable");
+    for (bool performance : {false, true}) {
+        Host host(performance ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD, 0);
+        FxRtCaps11 caps{sizeof(caps)};
+        expect(api.getCaps(host.device.Get(), &caps), FXRT_OK);
+        require(caps.maxFlowMultiplier == 4 && caps.maxModelMultiplier == 2, "Caps");
+        modelAndFormat(host);
+        if (!performance) resizeAndOptions(host);
+        sequence(host, performance);
+    }
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

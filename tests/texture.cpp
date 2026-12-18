@@ -188,6 +188,8 @@ int wmain(int argc, wchar_t** argv) try {
             // Clear every target so a missing dispatch cannot pass with stale data.
             const float clear[4]{};
             const Pixels blank(a.size());
+            // B580 regression: frame 4 uses half flow, mixed luma and 3x.
+            // Check 253x141 mask 1 and 255x141 mask 2 without any tolerance.
             for (UINT mask = 1; mask < (1u << (multiplier - 1)); ++mask) {
                 for (UINT i = 0; i < multiplier - 1; ++i) {
                     host.ctx->ClearUnorderedAccessViewFloat(outputs[i], clear);
@@ -197,8 +199,8 @@ int wmain(int argc, wchar_t** argv) try {
                     throw std::runtime_error(fxLastError());
                 for (UINT i = 0; i < multiplier - 1; ++i) {
                     auto start = packed.begin() + i * a.size();
-                    if (slots[i]) targets[i]->compare(Pixels(start, start + a.size()));
-                    else targets[i]->compare(blank);
+                    if (slots[i]) targets[i]->compare(Pixels(start, start + a.size()), nullptr, frame, mask, i);
+                    else targets[i]->compare(blank, nullptr, frame, mask, i);
                 }
             }
             restored.Reset();

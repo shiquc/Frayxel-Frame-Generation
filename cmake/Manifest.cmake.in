@@ -1,0 +1,15 @@
+set(root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+set(files "{}")
+file(GLOB package_files RELATIVE "${root}" "${root}/lib/cmake/Frayxel/*.cmake")
+foreach(path IN ITEMS bin/x64/frayxel_gpu.dll lib/x64/frayxel_gpu.lib include/frayxel.h
+        include/frayxel_rt_d3d11.h models/motion.json docs/integration.md
+        samples/realtime_d3d11/CMakeLists.txt samples/realtime_d3d11/main.cpp ${package_files})
+    file(SHA256 "${root}/${path}" hash)
+    string(JSON files SET "${files}" "${path}" "\"${hash}\"")
+endforeach()
+file(WRITE "${root}/manifest.json" "{
+  \"version\": \"@PROJECT_VERSION@-dev2\", \"abi\": 65536,
+  \"architecture\": \"x64\", \"backend\": \"D3D11\", \"configuration\": \"${CMAKE_INSTALL_CONFIG_NAME}\",
+  \"model\": \"frayxel-dis-midpoint-v1\",
+  \"sha256\": ${files}
+}\n")

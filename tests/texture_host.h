@@ -82,16 +82,35 @@ struct Pair {
             throw std::runtime_error(fxLastError());
     }
 
-    void compare(const Pixels& expected, ID3D11Texture2D* source = nullptr) {
+    void compare(const Pixels& expected, ID3D11Texture2D* source = nullptr,
+                 int frame = -1, UINT mask = 0, UINT slot = 0) {
         host.ctx->CopyResource(staging.Get(), source ? source : target.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
         check(host.ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &data));
-        bool same = true;
+        size_t differences = 0;
+        UINT worst = 0, x = 0, y = 0, channel = 0;
         for (UINT i = 0; i < h; ++i) {
             auto* row = static_cast<uint8_t*>(data.pData) + i * data.RowPitch;
-            same &= std::memcmp(row, expected.data() + i * w * 4, w * 4) == 0;
+            auto* ref = expected.data() + i * w * 4;
+            if (!std::memcmp(row, ref, w * 4)) continue;
+            for (UINT j = 0; j < w*4; ++j) {
+                if (row[j] == ref[j]) continue;
+                ++differences;
+                UINT delta = row[j] > ref[j] ? row[j] - ref[j] : ref[j] - row[j];
+                if (delta > worst) {
+                    worst = delta;
+                    x = j/4;
+                    y = i;
+                    channel = j%4;
+                }
+            }
         }
         host.ctx->Unmap(staging.Get(), 0);
-        if (!same) throw std::runtime_error("Textures and packed RGBA differ");
+        if (differences) {
+            std::cerr << w << "x" << h << " frame=" << frame << " mask=" << mask << " slot=" << slot
+                      << " differing bytes=" << differences << " max=" << worst << " at "
+                      << x << "," << y << " channel=" << channel << '\n';
+            throw std::runtime_error("Textures and packed RGBA differ");
+        }
     }
 };

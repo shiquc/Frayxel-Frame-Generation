@@ -1,0 +1,16 @@
+#pragma once
+#include "frayxel.h"
+#include <d3d11.h>
+#include <wrl/client.h>
+
+// Private to frayxel_gpu. Validation is shared by both C APIs, including
+// warmup requests that must reject invalid outputs without changing history.
+namespace fx11 {
+struct Queries {
+    Microsoft::WRL::ComPtr<ID3D11Query> disjoint, start, flowEnd, end;
+};
+int submitBatch(FxContext*, ID3D11ShaderResourceView*, ID3D11ShaderResourceView*,
+                const float*, UINT, ID3D11UnorderedAccessView* const*, UINT,
+                bool allowOmissions = false, bool validateOnly = false, Queries* timing = nullptr);
+constexpr int invalidBatch = -2;
+}
