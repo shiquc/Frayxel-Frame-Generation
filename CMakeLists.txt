@@ -51,6 +51,10 @@ add_custom_target(frayxel_assets ALL
     VERBATIM)
 add_dependencies(frayxel frayxel_assets)
 include(CTest)
+option(FRAYXEL_NATIVE_SDR "Build experimental native D3D12 and Vulkan SDR probes" OFF)
+if(FRAYXEL_NATIVE_SDR)
+    add_subdirectory(experiments/native_sdr)
+endif()
 if(BUILD_TESTING)
     # Run each layout in a fresh process to separate driver allocation pools.
     add_executable(frayxel_memory_test EXCLUDE_FROM_ALL tests/memory.cpp)

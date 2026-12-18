@@ -47,20 +47,21 @@ struct Pair {
     ComPtr<ID3D11ShaderResourceView> a, b, alias;
     ComPtr<ID3D11UnorderedAccessView> output;
 
-    Pair(Host& host, UINT w, UINT h, bool bgra = false) : host(host), w(w), h(h) {
+    Pair(Host& host, UINT w, UINT h, bool bgra = false,
+         DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM) : host(host), w(w), h(h) {
         auto* device = host.device.Get();
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = w;
         desc.Height = h;
         desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.Format = format; // The test upload and comparison use four bytes per pixel.
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         check(device->CreateTexture2D(&desc, nullptr, &left));
         check(device->CreateShaderResourceView(left.Get(), nullptr, &a));
         if (bgra) desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         check(device->CreateTexture2D(&desc, nullptr, &right));
         check(device->CreateShaderResourceView(right.Get(), nullptr, &b));
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.Format = format;
         desc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
         check(device->CreateTexture2D(&desc, nullptr, &target));
         check(device->CreateUnorderedAccessView(target.Get(), nullptr, &output));

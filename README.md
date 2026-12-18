@@ -30,7 +30,9 @@ with D3D11(luma8=True) as gpu:
     print(gpu.embedded_shaders, gpu.timing.flow_ms, gpu.timing.fusion_ms)
 ~~~
 
-在 D3D11 宿主中，为每个中间帧准备一张独立的 RGBA8 UNORM 输出纹理。使用下方的 `fxCreateD3D11` 建立上下文后，可按以下方式提交整批。返回成功表示已提交命令，按 A、三个输出、B 的顺序使用画面。
+在 D3D11 宿主中，为每个中间帧准备一张独立的输出纹理。使用下方的 `fxCreateD3D11` 建立上下文后，可按以下方式提交整批。返回成功表示已提交命令，按 A、三个输出、B 的顺序使用画面。
+
+当前源码新增 [10 位 SDR 和原生 D3D12、Vulkan 实验](experiments/native_sdr/README.md)。D3D11 可直接传入 RGB10A2 纹理。D3D12 和 Vulkan 提供独立验证程序，尚未接入公共 DLL。已发布的旧开发包需重新构建才能使用新格式。
 
 ~~~cpp
 ID3D11UnorderedAccessView* outputs[] = {quarter, middle, threeQuarters};
@@ -171,7 +173,8 @@ if (fxMidpointD3D11(fx, frameA_SRV, frameB_SRV, weights, midpoint_UAV)) {
 fxDestroy(fx);
 ~~~
 
-- 三个视图属于同一设备，均为同尺寸、非 MSAA、非数组的 Texture2D，起始 mip 为 0。输入 SRV 使用 RGBA8 或 BGRA8 UNORM。输出 UAV 使用独立的 RGBA8 UNORM 纹理。后续采样时，创建输出纹理需同时指定 `D3D11_BIND_SHADER_RESOURCE`。暂不接受 sRGB 视图或 HDR 格式。
+- 三个视图属于同一设备，均为同尺寸、非 MSAA、非数组的 Texture2D，起始 mip 为 0。输入 SRV 和独立输出 UAV 支持 RGBA8、RGB10A2、RGBA16 UNORM 及 RGBA16_FLOAT。输入还可用 BGRA8 UNORM。需要设备支持相应的过滤采样或 UAV 写入。后续采样时，创建输出纹理需同时指定 `D3D11_BIND_SHADER_RESOURCE`。
+- 两张输入应使用相同的 SDR 编码，颜色值在 0 到 1 之间。10 位输出建议使用 RGB10A2 和默认浮点亮度。接口不转换色域、传递函数或范围，不接受 sRGB 视图。HDR10 和扩展范围 scRGB 暂未支持。
 - 设备需能创建延迟上下文。DLL 在延迟上下文记录命令，再由即时上下文执行并恢复管线状态。调用返回 0 代表已提交。可在同一即时上下文继续排队读取结果。跨设备、CPU 读取或外部消费者需要宿主另行同步。分辨率变化时内部资源会重新分配。
 - 纹理上下文用于 `fxMidpointD3D11` 和 `fxInterpolateD3D11`。内存输入和训练采样仍用 `fxCreate`。建议在加载阶段创建上下文。
 - 运行 `ctest --test-dir build -C Release --output-on-failure` 检查默认编号 0 的显卡。也可用 `.\build\Release\frayxel_texture_test.exe .\build\Release\midpoint.hlsl 1` 指定 DXGI 编号 1。完整的资源创建和逐字节对比见 [tests/texture.cpp](tests/texture.cpp)。
