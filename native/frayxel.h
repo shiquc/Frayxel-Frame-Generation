@@ -54,7 +54,10 @@ struct ID3D11Device;
 struct ID3D11ShaderResourceView;
 struct ID3D11UnorderedAccessView;
 FX_API FxContext* fxCreateD3D11(const wchar_t* shader, struct ID3D11Device* device);
-// A/B: RGBA8 or BGRA8 UNORM SRVs. Output: distinct RGBA8 UNORM UAV.
+// SDR input SRVs and distinct output UAVs: RGBA8, RGB10A2 or RGBA16 UNORM,
+// or RGBA16_FLOAT. BGRA8 UNORM is also accepted for input. Hardware must
+// support filtered sampling / typed stores respectively. Use matching SDR
+// encodings in [0,1]. No transfer conversion or HDR handling. Alpha ignored.
 // All views must be ordinary, equally sized 2D textures at mip 0.
 // Use the same weight layout as fxMidpoint. Zero means submitted, not completed.
 FX_API int fxMidpointD3D11(FxContext* context, struct ID3D11ShaderResourceView* a,

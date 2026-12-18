@@ -58,6 +58,13 @@ struct Texture {
 
 constexpr UINT readWrite = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 constexpr DXGI_FORMAT rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
+
+// Float shader views convert UNORM at the texture boundary. The host must
+// supply SDR values in the same encoding for both images (no HDR conversion).
+bool sdrOutput(DXGI_FORMAT format) {
+    return format == rgba || format == DXGI_FORMAT_R10G10B10A2_UNORM ||
+           format == DXGI_FORMAT_R16G16B16A16_FLOAT || format == DXGI_FORMAT_R16G16B16A16_UNORM;
+}
 struct Level {
     UINT width, height;
     Texture luma, flow;
@@ -630,8 +637,8 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
             if (!outputs[i]) throw std::invalid_argument("Missing output UAV");
             D3D11_UNORDERED_ACCESS_VIEW_DESC dst{};
             outputs[i]->GetDesc(&dst);
-            if (dst.ViewDimension != D3D11_UAV_DIMENSION_TEXTURE2D || dst.Texture2D.MipSlice || dst.Format != rgba)
-                throw std::invalid_argument("Output must be an RGBA8 UNORM mip-0 Texture2D UAV");
+            if (dst.ViewDimension != D3D11_UAV_DIMENSION_TEXTURE2D || dst.Texture2D.MipSlice || !sdrOutput(dst.Format))
+                throw std::invalid_argument("Expected a mip-0 RGBA8, RGB10A2, RGBA16 UNORM or RGBA16F UAV");
             targets[i] = textureOf(outputs[i], gpu.device.Get());
             D3D11_TEXTURE2D_DESC desc{};
             targets[i]->GetDesc(&desc);
@@ -647,8 +654,8 @@ static int submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sh
             D3D11_SHADER_RESOURCE_VIEW_DESC src{};
             view->GetDesc(&src);
             if (src.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2D || src.Texture2D.MostDetailedMip ||
-                (src.Format != rgba && src.Format != DXGI_FORMAT_B8G8R8A8_UNORM))
-                throw std::invalid_argument("Inputs must be RGBA8/BGRA8 UNORM mip-0 Texture2D SRVs");
+                (!sdrOutput(src.Format) && src.Format != DXGI_FORMAT_B8G8R8A8_UNORM))
+                throw std::invalid_argument("Expected mip-0 RGBA8/BGRA8, RGB10A2, RGBA16 UNORM or RGBA16F SRVs");
             auto texture = textureOf(view, gpu.device.Get());
             D3D11_TEXTURE2D_DESC source{};
             texture->GetDesc(&source);

@@ -19,9 +19,16 @@ Texture2D<float2> luma : register(t2);
 Texture2D<float4> vectors : register(t3);
 StructuredBuffer<uint> indices : register(t4);
 SamplerState linearClamp : register(s0);
-RWTexture2D<float2> nextLuma : register(u0);
-RWTexture2D<float4> nextVectors : register(u1);
-RWTexture2D<float4> outputImage : register(u2);
+#ifdef __spirv__
+// The native Vulkan experiment binds several storage formats to these
+// write-only images. The host enables shaderStorageImageWriteWithoutFormat.
+#define FX_STORE [[vk::image_format("unknown")]]
+#else
+#define FX_STORE
+#endif
+FX_STORE RWTexture2D<float2> nextLuma : register(u0);
+FX_STORE RWTexture2D<float4> nextVectors : register(u1);
+FX_STORE RWTexture2D<float4> outputImage : register(u2);
 
 [numthreads(8,8,1)]
 void luminance(uint2 p : SV_DispatchThreadID) {

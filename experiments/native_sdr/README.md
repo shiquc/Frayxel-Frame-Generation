@@ -1,0 +1,62 @@
+# Frayxel 原生 D3D12、Vulkan 与 10 位 SDR 验证
+
+2026-12-18，Windows x64，基于 v0.6.9-dev1。D3D11 的公共纹理接口已放宽格式限制。D3D12 和 Vulkan 目前是两个独立的单批验证程序，暂未导出给宿主使用的 DLL 接口。普通构建保留原来的依赖。
+
+## 数据路径
+
+三条路径共用 [midpoint.hlsl](../../frayxel/midpoint.hlsl)。[plan.h](plan.h) 描述标准全分辨率、浮点亮度的计算顺序。每一批先建亮度金字塔，再从粗到细估计双向位移，最后读取原图合成。纯光流支持 2×、3×、4×，对称时刻分开调度。另测 2× 的 [motion.json](../../frayxel/motion.json) 融合模型，沿用原有 121 个权重，无需重新训练。实验不含半分辨率、像素画、扩展横移或按需输出。
+
+- [D3D12](d3d12.cpp) 将 DXIL 计算管线录入原生计算命令列表。输入为可供非像素着色器读取的资源，输出为 UAV。每个步骤有独立的常量和描述符，写完的中间纹理切换到读取状态。
+- [Vulkan](vk.cpp) 使用 SPIR-V、VkImageView、描述符集和计算队列。输入布局为 SHADER_READ_ONLY_OPTIMAL，核函数写入 GENERAL。要求设备启用 shaderStorageImageWriteWithoutFormat，具体格式需要支持过滤采样或存储写入。实验使用同一队列族。
+- 两个程序均直接使用各自的纹理。通过导入表确认二者均不依赖 D3D11 或 frayxel_gpu.dll。输入上传和结果读回只在测试程序的 record 调用外，用于喂入文件和比对。插帧计算内部没有跨 API 共享、整图格式转换或 CPU 中转。测试程序每次创建资源并等待完成，不能用进程耗时评估实时性能。
+
+宿主接入时需要在同一设备保留可采样的两张原帧，并准备独立可写输出。游戏若立即覆盖前一帧、交换链图像不可采样或目标不允许存储写入，仍可能需要同设备复制或单独的呈现步骤。不能保证任意游戏从渲染到显示全程零拷贝。
+
+## 测试格式
+
+|输入|D3D 视图|Vulkan 视图|输出|
+|---|---|---|---|
+|RGBA8|R8G8B8A8_UNORM|R8G8B8A8_UNORM|同输入|
+|BGRA8|B8G8R8A8_UNORM|B8G8R8A8_UNORM|RGBA8|
+|RGB10A2|R10G10B10A2_UNORM|A2B10G10R10_UNORM_PACK32|同输入|
+|RGBA16|R16G16B16A16_UNORM|R16G16B16A16_UNORM|同输入|
+|RGBA16F|R16G16B16A16_FLOAT|R16G16B16A16_SFLOAT|同输入|
+
+两张图必须使用同一 SDR 编码、全范围 0 到 1。输入 alpha 忽略，输出不透明。10 位打包时 R 占最低 10 位。浮点格式也只验证 SDR 值。没有根据纹理格式猜测颜色空间，不做 PQ、HLG、广色域、色调映射、限幅视频范围、YUV 或 sRGB 视图转换。CPU 图像接口和 PNG 命令行保持 8 位。验证 10 位时建议保留默认浮点亮度。
+
+## 实测
+
+AMD Radeon 核显和 NVIDIA T600 Laptop，三个 API，每个设备和 API 运行 16 组、生成 39 张，共 234 张。静态渐变按预期原始字节核对，RGB10A2 的 1,024 个等级在三条路径均完整保留。其余格式静态结果同样通过。运动测试以同设备 D3D11 输出为参照，统计各通道误差，单位为满量程的 1/1023。没有真实中间帧标签，不能据此判定画质优劣。
+
+下表为 forest/2 的 00001 和 00009 目录中 a.png 的 1080p 结果。源图只有 8 位，按归一化值打包进 10 位纹理。4× 累计三张输出共 6,220,800 个像素。大偏差指某个 RGB 通道的绝对差值超过 8 个 10 位色阶。
+
+|设备|原生路径|4× 平均绝对差|4× 最大差|4× 大偏差像素|融合中点最大差|
+|---|---|---:|---:|---:|---:|
+|T600|D3D12|0.00002904|115|5|1|
+|T600|Vulkan|0.00002535|115|5|1|
+|AMD 核显|D3D12|0.00000038|1|0|1|
+|AMD 核显|Vulkan|0.00000075|1|0|0|
+
+在原生 10 位数值构造的 513×259 平移图中，T600 上 3× 的两条新路径各有 76 个大偏差像素，最大差 97。跨编译器和不同调度方式的输出尚未逐位一致，具体原因待定位。建议先保存中间运动场定位偏差，接着实现可复用的宿主命令录制接口，再测连续多批、队列同步、资源重建与 GPU 时间。
+
+## 复现
+
+使用支持 SPIR-V 和 DXIL 的 DXC、Vulkan 开发头文件和导入库。部分 Windows SDK 内置 DXC 缺少 SPIR-V 生成器。可通过 CMake 的 FX_DXC 指定编译器，Vulkan_INCLUDE_DIR 与 Vulkan_LIBRARY 指定本地依赖。运行验证脚本使用项目的 Python 依赖。
+
+~~~powershell
+cmake -S . -B build-sdr -A x64 -DFRAYXEL_NATIVE_SDR=ON
+cmake --build build-sdr --config Release --parallel
+ctest --test-dir build-sdr -C Release --output-on-failure
+python -m experiments.native_sdr.verify build-sdr 0 result.csv --game A.png B.png
+~~~
+
+省略 --game 时只跑渐变和人工平移。若适配器顺序不同，用 --vk-adapter 指定对应的 Vulkan 序号，并核对日志里的设备名。
+
+单独使用验证包时，在解压根目录运行下列命令。末尾输出文件为连续三张无头 RGB10A2 图像。输入文件包含两张紧密排列的 1024×64 静态渐变。把 4 改为 model 可测试融合中点。根据本机适配器顺序修改序号。
+
+~~~powershell
+.\sdr_d3d11.exe 0 1024 64 rgb10 4 ramp.bin out11.bin
+.\sdr_d3d12.exe 0 1024 64 rgb10 4 ramp.bin out12.bin
+.\sdr_vk.exe 0 1024 64 rgb10 4 ramp.bin outvk.bin
+Get-FileHash out11.bin,out12.bin,outvk.bin
+~~~

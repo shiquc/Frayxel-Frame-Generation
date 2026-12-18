@@ -1,9 +1,34 @@
 #include "texture_host.h"
 
+static void checkTenBit(Host& host) {
+    constexpr auto format = DXGI_FORMAT_R10G10B10A2_UNORM;
+    UINT support = 0;
+    check(host.device->CheckFormatSupport(format, &support));
+    constexpr UINT required = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE |
+                              D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
+    if ((support & required) != required) {
+        std::wcout << L"RGB10A2 texture sampling or UAV unsupported, skipping ramp\n";
+        return;
+    }
+    Pair ramp(host, 1024, 64, false, format);
+    Pixels pixels(1024*64*4);
+    for (UINT i = 0; i < 1024*64; ++i) {
+        UINT x = i % 1024;
+        UINT value = x | ((1023-x) << 10) | (((17*x) % 1024) << 20) | (3u << 30);
+        std::memcpy(pixels.data() + i*4, &value, 4);
+    }
+    ramp.upload(pixels, pixels);
+    ID3D11UnorderedAccessView* slots[]{nullptr, nullptr, ramp.output.Get()};
+    if (fxInterpolateSelectedD3D11(host.direct.get(), ramp.a.Get(), ramp.b.Get(), 4, slots, 3))
+        throw std::runtime_error(fxLastError());
+    ramp.compare(pixels);
+}
+
 int wmain(int argc, wchar_t** argv) try {
     if (argc < 2) return 2;
     Host host(argv[1], argc > 2 ? std::stoul(argv[2]) : 0);
     std::wcout << fxAdapter(host.direct.get()) << L'\n';
+    checkTenBit(host);
     Pair other(host, 64, 64);
     host.ctx->CSSetShaderResources(0, 1, other.a.GetAddressOf());
     float weights[121]{};
