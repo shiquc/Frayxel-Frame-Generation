@@ -11,10 +11,11 @@ namespace fxshader {
 using Microsoft::WRL::ComPtr;
 
 // Common shader entry points. The packer specializes two passes below.
-enum Pass { Luma, Shrink, Estimate, Coarse, Fine, Compose, Flow, Gather, Timed, Sparse, Rgb, RgbPair, PixelArt, WideMotion, Count };
+enum Pass { Luma, Shrink, Estimate, Coarse, Fine, Compose, Flow, Gather, Timed, Sparse, Rgb, RgbPair, PixelArt, WideMotion,
+            HalfLuma, HalfRefine, HalfFlow, HalfPair, HalfRgb, HalfRgbPair, Count };
 struct Variant {
     const char* entry;
-    D3D_SHADER_MACRO defines[5];
+    D3D_SHADER_MACRO defines[6];
 };
 inline constexpr Variant variants[] = {
     {"luminance", {}},
@@ -32,6 +33,14 @@ inline constexpr Variant variants[] = {
                  {"FX_PACK_RGB", "1"}}},
     {"sprite", {{"FX_PIXEL_ART", "1"}}},
     {"estimate", {{"FX_FLOW_COARSE", "1"}, {"FX_PAIRED_COARSE", "1"}, {"FX_WIDE_MOTION", "1"}}},
+    {"luminance", {{"FX_HALF_FLOW", "1"}}},
+    {"estimate", {{"FX_SPARSE_GRID", "1"}, {"FX_HALF_REFINE", "1"}}},
+    {"compose", {{"FX_FLOW_ONLY", "1"}, {"FX_HALF_FLOW", "1"}}},
+    {"composeAt", {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}, {"FX_TIMED_PAIR", "1"},
+                   {"FX_HALF_FLOW", "1"}}},
+    {"packRgb", {{"FX_FLOW_ONLY", "1"}, {"FX_PACK_RGB", "1"}, {"FX_HALF_FLOW", "1"}}},
+    {"packRgb", {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}, {"FX_TIMED_PAIR", "1"},
+                 {"FX_PACK_RGB", "1"}, {"FX_HALF_FLOW", "1"}}},
 };
 static_assert(sizeof(variants) / sizeof(variants[0]) == Count);
 

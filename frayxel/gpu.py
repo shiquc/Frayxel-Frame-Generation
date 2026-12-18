@@ -36,6 +36,9 @@ def load_library():
     if hasattr(lib, "fxUsesEmbeddedShaders"):
         lib.fxUsesEmbeddedShaders.argtypes = [ptr]
         lib.fxUsesEmbeddedShaders.restype = ct.c_int
+    if hasattr(lib, "fxSetHalfFlow"):
+        lib.fxSetHalfFlow.argtypes = [ptr, ct.c_int]
+        lib.fxSetHalfFlow.restype = ct.c_int
     if hasattr(lib, "fxSetWideMotion"):
         lib.fxSetWideMotion.argtypes = [ptr, ct.c_int]
         lib.fxSetWideMotion.restype = ct.c_int
@@ -66,7 +69,7 @@ class D3D11:
     """Reuse one instance per worker, on a single thread."""
 
     def __init__(self, adapter=-1, *, shader=None, performance=False, luma8=False, luma_mixed=False,
-                 pixel_art=False, wide_motion=False):
+                 pixel_art=False, wide_motion=False, half_flow=False):
         if luma8 and luma_mixed:
             raise ValueError("Choose either 8-bit or mixed luminance")
         if performance and shader is not None:
@@ -80,6 +83,9 @@ class D3D11:
             raise RuntimeError("Rebuild frayxel_gpu for --pixel-art")
         if wide_motion and not hasattr(self.lib, "fxSetWideMotion"):
             raise RuntimeError("Rebuild frayxel_gpu for --wide-motion")
+        if half_flow and not hasattr(self.lib, "fxSetHalfFlow"):
+            raise RuntimeError("Rebuild frayxel_gpu for --half-flow")
+        self.half_flow = half_flow
         self.wide_motion = wide_motion
         self.pixel_art = pixel_art
         self.luma8 = luma8
@@ -100,7 +106,8 @@ class D3D11:
         self.handle = self.lib.fxCreate(source, adapter)
         if not self.handle:
             self._fail()
-        if ((wide_motion and self.lib.fxSetWideMotion(self.handle, 1)) or
+        if ((half_flow and self.lib.fxSetHalfFlow(self.handle, 1)) or
+                (wide_motion and self.lib.fxSetWideMotion(self.handle, 1)) or
                 (pixel_art and self.lib.fxSetPixelArt(self.handle, 1)) or
                 (luma8 and self.lib.fxSetLuma8(self.handle, 1)) or
                 (luma_mixed and self.lib.fxSetLumaMode(self.handle, 2))):
