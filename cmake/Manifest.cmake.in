@@ -1,4 +1,6 @@
 set(root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+# GLOB RELATIVE needs an absolute base even for cmake --install --prefix build/sdk.
+get_filename_component(root "${root}" ABSOLUTE)
 set(files "{}")
 set(backends "[]")
 set(index 0)
@@ -8,7 +10,7 @@ foreach(name D3D11 D3D12 Vulkan)
         math(EXPR index "${index}+1")
     endif()
 endforeach()
-file(GLOB paths RELATIVE "${root}" "${root}/lib/cmake/Frayxel/Frayxel*.cmake"
+file(GLOB paths RELATIVE "${root}" "${root}/LICENSE" "${root}/lib/cmake/Frayxel/Frayxel*.cmake"
     "${root}/bin/x64/frayxel_*.dll" "${root}/lib/x64/frayxel_*.lib"
     "${root}/include/frayxel*.h" "${root}/models/motion.json" "${root}/docs/integration.md"
     "${root}/samples/realtime_*/CMakeLists.txt" "${root}/samples/realtime_*/main.cpp"

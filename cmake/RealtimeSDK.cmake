@@ -22,6 +22,7 @@ function(frayxel_component backend target)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/FrayxelConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/FrayxelConfigVersion.cmake" DESTINATION ${sdk_config} COMPONENT ${backend})
     install(FILES native/frayxel.h native/frayxel_rt.h ${ARGN} DESTINATION include COMPONENT ${backend})
+    install(FILES LICENSE DESTINATION . COMPONENT ${backend})
     install(FILES docs/integration.md DESTINATION docs COMPONENT ${backend})
     if(backend STREQUAL "D3D11")
         install(FILES frayxel/motion.json DESTINATION models COMPONENT ${backend})

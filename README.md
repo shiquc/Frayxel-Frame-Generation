@@ -1,5 +1,7 @@
 # Frayxel Frame Generation
 
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [最新光流实验](docs/benchmarks/BENCHMARK-v0.7.0-dev14.md)
+
 ![FXFG 标准版 4× 帧生成：山路过弯合成场景中，路标在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-mountain-road.webp)
 
 ![FXFG 标准版 4× 帧生成：山寺突进合成场景中，人物发髻在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-temple.webp)
@@ -32,3 +34,9 @@ cmake --build build --config Release
 输出 `mid-1.png`、`mid-2.png`、`mid-3.png`，分别对应两帧之间的 1/4、1/2、3/4 时刻。构建全部后端需安装 Vulkan SDK 和支持 SPIR-V 的 DXC，并在首条命令追加 `-DFRAYXEL_NATIVE_SDR=ON`。
 
 [转场实测](docs/benchmarks/BENCHMARK-v0.7.0-dev13.md) · [命令行与训练手册](docs/reference.md) · [开发路线](ROADMAP.md) · [全部评测](docs/benchmarks/) · [代码与权重来源](PROVENANCE.md)
+
+## 许可证
+
+除另有标注外，Frayxel 的源代码采用 [Mozilla Public License 2.0](LICENSE)（SPDX 标识 `MPL-2.0`）。个人和企业均可商用，允许闭源软件集成。对外分发时，请向接收者提供受 MPL 保护的文件及其修改版本的对应源码，并说明获取方式。仅供个人自用或组织内部使用的修改无需公开。
+
+第三方组件和素材的授权范围见[来源说明](PROVENANCE.md)。

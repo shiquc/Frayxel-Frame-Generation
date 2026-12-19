@@ -8,6 +8,8 @@ v0.7.0-dev13 支持 Windows x64，沿用 dev5 的 V1 函数表。SDK 保存上�
 | D3D12 | `frayxel_d3d12.dll` | `frayxel_rt_d3d12.h` | `fxGetRealtimeApiD3D12` | `Frayxel::D3D12` |
 | Vulkan | `frayxel_vk.dll` | `frayxel_rt_vk.h` | `fxGetRealtimeApiVulkan` | `Frayxel::Vulkan` |
 
+Frayxel 源代码采用 [MPL 2.0](../LICENSE)。可从 [GitHub 仓库](https://github.com/shiquc/Frayxel-Frame-Generation)获取源码。随应用分发 SDK 时，请向接收者说明如何获取与该构建对应的受许可源码。若修改了受许可文件，请一并提供修改后的版本。
+
 结构体清零，设置 `structSize` 并使用默认对齐。请求 `FXRT_ABI_V1`，检查返回值、表大小、版本及所需函数指针。三个接口共用 `FxRtConfig`、`FxRtCaps`、`FxRtResult`、`FxRtTiming` 与状态码。D3D11 的原类型名及 V1 布局保持兼容。用 `getCaps` 查询能力，再用 `queryFormat` 检查输入与输出。设备或格式不支持时直通原帧。
 
 ## 自动转场检测
