@@ -21,6 +21,12 @@
 
 D3D11、D3D12 和 Vulkan 的标准版默认在 720p、1080p 和 1440p 下启用[快速横移优化](docs/integration.md#快速横移)。两个档位均保留[自动转场检测](docs/integration.md#自动转场检测)。已有 V1 接入可直接替换对应 DLL。
 
+## 应用集成案例
+
+**[FluxScale](https://github.com/kldhsh123/FluxScale)** 是一款 Windows 实时插帧与超分辨率工具，已集成 Frayxel，可用于游戏、视频和其他窗口应用。
+
+[下载 FluxScale](https://github.com/kldhsh123/FluxScale/releases) · [中文使用指南](https://github.com/kldhsh123/FluxScale/blob/main/readme/README.zh-CN.md)
+
 ## 从源码快速试用
 
 安装 Visual Studio C++ 桌面工具、Windows SDK 和 CMake 3.20+。在项目根目录构建 D3D11 命令行工具，用两张同尺寸图片试一次 4× 帧生成。
