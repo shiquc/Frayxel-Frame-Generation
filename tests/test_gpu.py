@@ -78,6 +78,30 @@ class GpuTests(unittest.TestCase):
                             np.testing.assert_array_equal(gpu.interpolate_batch(left, right, n),
                                                           self.gpu.interpolate_batch(left, right, n))
 
+    def test_static_shortcut_matches_unmodified_packed_path(self):
+        gpu = self.gpu
+        if not gpu.embedded_shaders or not hasattr(gpu.lib, "fxInterpolateRGB"):
+            self.skipTest("Requires embedded packed RGB")
+        # A moving object can cross a pixel with the same background at A and B.
+        h, w = 143, 517
+        a = np.full((h, w, 3), 32, np.uint8)
+        b = a.copy()
+        stripe = np.random.default_rng(706).integers(80, 255, (80, 18, 3), dtype=np.uint8)
+        a[30:110, 200:218] = stripe
+        b[30:110, 224:242] = stripe
+        for end in (a, b):
+            left, right = gpu._inputs(a, end)
+            for n in (2, 3, 4):
+                with self.subTest(static=end is a, multiplier=n):
+                    ref = gpu.interpolate_batch(a, end, n)
+                    rgba = np.empty((n-1, h, w, 4), dtype=np.uint8)
+                    self.assertEqual(gpu.lib.fxInterpolate(gpu.handle, w, h, left.ctypes.data,
+                                     right.ctypes.data, n, rgba.ctypes.data, rgba.nbytes, None), 0)
+                    np.testing.assert_array_equal(rgba[..., :3], ref)
+                    self.assertTrue(np.all(rgba[..., 3] == 255))
+                    if end is a:
+                        self.assertTrue(np.all(ref == a))
+
     def test_packed_rgb_layout_and_precision_switches(self):
         if not hasattr(self.gpu.lib, "fxInterpolateRGB"):
             self.skipTest("Requires v0.6.4 packed output")

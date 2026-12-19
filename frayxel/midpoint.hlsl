@@ -715,6 +715,20 @@ float4 composeColor(uint2 id) {
 void compose(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;
 #endif
+#if defined(FX_FLOW_ONLY) && !defined(FX_HALF_FLOW) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK)
+    // With both sampled vectors zero, every refinement stays at this pixel.
+    // Equal endpoint colors then make repair, HUD protection and fallback
+    // identical for every phase. Do not infer stillness from color alone.
+    float3 fixedColor = imageA[id].rgb;
+    [branch] if (all(atGrid(id) == 0) && all(fixedColor == imageB[id].rgb)) {
+#ifdef FX_TIMED_PAIR
+        return float4(fixedColor, 1);
+#else
+        outputImage[id] = float4(fixedColor, 1);
+        return;
+#endif
+    }
+#endif
     Candidate a, b;
     float3 raw;
     float2 residual = candidates(id, a, b, raw);

@@ -861,6 +861,31 @@ int fxInterpolateNextRGB(FxContext* context, UINT w, UINT h, const uint8_t* b,
     return interpolateBatch(context, w, h, nullptr, b, nullptr, multiplier, results, capacity, timing, true, true);
 }
 
+#ifdef FX_FLOW_READBACK
+// Only in the offline probe DLL. Read the grid from the most recent pure-flow
+// batch, without recomputing motion through the model's sample extraction path.
+extern "C" FX_API int fxReadFlowGrid(FxContext* context, UINT level, UINT w, UINT h,
+                                    uint8_t* dst, size_t capacity) {
+    try {
+        if (!context || context->immediate || !context->frames || !context->frames->transfers ||
+            !context->frames->transfers->hasPrevious || level >= context->frames->levels.size())
+            throw std::invalid_argument("Expected a completed flow batch and a valid level");
+        auto& grid = context->frames->levels[level];
+        if (!dst || !grid.flow.resource || level < context->firstLevel(true) ||
+            w != (grid.width+3)/4 || h != (grid.height+3)/4 || capacity < size_t(w)*h*8)
+            throw std::invalid_argument("Invalid flow grid or FP16 buffer");
+        Texture staging(context->device.Get(), w, h, DXGI_FORMAT_R16G16B16A16_FLOAT, 0);
+        context->ctx->CopyResource(staging.resource.Get(), grid.flow.resource.Get());
+        Readback data(context->ctx.Get(), staging.resource.Get());
+        copyFrame(data.mapped, dst, h, size_t(w)*8);
+        return 0;
+    } catch (const std::exception& error) {
+        lastError = error.what();
+        return -1;
+    }
+}
+#endif
+
 int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_t* b,
               const uint32_t* indices, UINT count, float* records) {
     try {

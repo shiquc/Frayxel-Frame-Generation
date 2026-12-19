@@ -639,4 +639,4 @@ HLSL 的 `repairPair` 比较两条轨迹各自两端的颜色差，以及原先�
 
 ## 开发顺序
 
-详见[版本规划与验收标准](ROADMAP.md)。GameFrame 沿用 D3D11 实时 SDK。下一步在 OptiScaler 验证三后端的原生呈现路径。
+OptiScaler 接入已在独立项目完成。Frayxel 近期优先优化光流，重点检查前景与背景交界处的运动估计和粗层搜索。模型训练保留为长期方向。近期结果见 [dev12 光流搜索与运动边界](docs/benchmarks/BENCHMARK-v0.7.0-dev12.md)和 [dev11 单侧取色 GPU 实测](docs/benchmarks/BENCHMARK-v0.7.0-dev11.md)。[开发路线](ROADMAP.md)收录了早期评测与后续计划。当前开发包仍为 v0.7.0-dev5。
