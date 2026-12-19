@@ -12,7 +12,7 @@ using Microsoft::WRL::ComPtr;
 
 // Common shader entry points. The packer specializes two passes below.
 enum Pass { Luma, Shrink, Estimate, Coarse, Fine, Compose, Flow, Gather, Timed, Sparse, Rgb, RgbPair, PixelArt, WideMotion,
-            HalfLuma, HalfRefine, HalfFlow, HalfPair, HalfRgb, HalfRgbPair, SingleTime, HalfSingleTime, Count };
+            HalfLuma, HalfRefine, HalfFlow, HalfPair, HalfRgb, HalfRgbPair, SingleTime, HalfSingleTime, DetectCut, Count };
 struct Variant {
     const char* entry;
     D3D_SHADER_MACRO defines[6];
@@ -43,6 +43,7 @@ inline constexpr Variant variants[] = {
                  {"FX_PACK_RGB", "1"}, {"FX_HALF_FLOW", "1"}}},
     {"composeAt", {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}}},
     {"composeAt", {{"FX_FLOW_ONLY", "1"}, {"FX_TIMED", "1"}, {"FX_HALF_FLOW", "1"}}},
+    {"detectCut", {}},
 };
 static_assert(sizeof(variants) / sizeof(variants[0]) == Count);
 

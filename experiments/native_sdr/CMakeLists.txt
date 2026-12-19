@@ -24,7 +24,7 @@ function(kernel name entry)
         endif()
         set(file "${blobs}/${name}.${kind}")
         add_custom_command(OUTPUT "${file}"
-            COMMAND "${FX_DXC}" -T cs_6_0 -E ${entry} ${ARGN} ${opts} -Fo "${file}" "${source}"
+            COMMAND "${FX_DXC}" -T cs_6_0 -DFX_AUTO_CUT=1 -E ${entry} ${ARGN} ${opts} -Fo "${file}" "${source}"
             DEPENDS "${source}" VERBATIM)
         list(APPEND kernels "${file}")
     endforeach()
@@ -32,6 +32,7 @@ function(kernel name entry)
 endfunction()
 kernel(luma luminance)
 kernel(shrink shrink)
+kernel(cut detectCut)
 kernel(search estimate)
 kernel(coarse estimate -DFX_FLOW_COARSE=1 -DFX_PAIRED_COARSE=1)
 kernel(sparse estimate -DFX_SPARSE_GRID=1)

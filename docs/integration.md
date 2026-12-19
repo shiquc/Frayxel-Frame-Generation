@@ -1,6 +1,6 @@
 # Frayxel 三后端实时接入指南
 
-v0.7.0-dev5 和 dev6 均支持 Windows x64，沿用同一套 V1 函数表。dev6 在全分辨率纯光流合成中增加静止像素快速处理，无须调整宿主配置。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
+v0.7.0-dev13 支持 Windows x64，沿用 dev5 的 V1 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
 
 | 后端 | DLL | 头文件 | V1 入口 | CMake 目标 |
 | --- | --- | --- | --- | --- |
@@ -9,6 +9,16 @@ v0.7.0-dev5 和 dev6 均支持 Windows x64，沿用同一套 V1 函数表。dev6
 | Vulkan | `frayxel_vk.dll` | `frayxel_rt_vk.h` | `fxGetRealtimeApiVulkan` | `Frayxel::Vulkan` |
 
 结构体清零，设置 `structSize` 并使用默认对齐。请求 `FXRT_ABI_V1`，检查返回值、表大小、版本及所需函数指针。三个接口共用 `FxRtConfig`、`FxRtCaps`、`FxRtResult`、`FxRtTiming` 与状态码。D3D11 的原类型名及 V1 布局保持兼容。用 `getCaps` 查询能力，再用 `queryFormat` 检查输入与输出。设备或格式不支持时直通原帧。
+
+## 自动转场检测
+
+dev13 起，三个后端的内置着色器默认检测硬切。沿用现有接口和配置即可。已接入的宿主可替换对应后端的 DLL。D3D11 建议使用内置着色器标识符，加载内容不同的外置 HLSL 会走自定义路径，无法启用此功能。
+
+检测到硬切时，GPU 跳过运动匹配，按时间选取较近的原帧，正中间沿用前帧 A。输入为 A、B 时，2× 生成 A，3× 生成 A、B，4× 生成 A、A、B。各输出保持原有时间位置与不透明 Alpha。只请求部分输出时，选择规则不变。下一对仍以 B 为历史帧。
+
+检测每对输入执行一次，计入 `flowMs`。每个工作槽增加一张 1×1 的内部纹理，实际显存占用受设备对齐影响。若限制了临时显存预算，升级后请复核用量。无需 CPU 回读，`validMask` 仍表示已提交的输出，V1 不单独返回转场信号。
+
+检测依据亮度分布、变化范围和色彩差异。全屏闪光或强烈变色可能触发回退，颜色和布局接近的硬切、渐变与叠化可能漏检。已知跳转、换源或长时间暂停后，仍建议显式重置历史。
 
 ## 合成档位
 
@@ -85,7 +95,7 @@ cmake --build demo-vk --config Release
 
 1. 在 `src/common/types.h` 的 `FrameGenerationModel` 新增独立值，保留原编号。在控制器、配置读写、QML 及 `FramePlayback` 工厂中注册。新建继承 `FrameInterpolator` 的适配器。要启用零队列低延迟策略，需同步检查 `lowLatencyOpticalFlow()` 及相关调度分支。
 2. 在拥有即时上下文的线程，给每个视频源创建一个流。传入 `graphics.device.Get()`，禁用 D3D11_CREATE_DEVICE_SINGLETHREADED，因为内部需录制延迟上下文。所有操作串行执行。用 `getCaps` 确认支持 `FXRT_CAP_FLOW`，按上方合成档位填写配置，调用 `create` 创建流，再用 `queryFormat` 验证输入输出格式。
-3. 用 `GpuFrame.view.Get()` 作为 `current`，本地递增 `frameId`。若适配器没有采集时间戳，填 0 并沿用 `FramePlayback` 的重置逻辑。提供时间时应使用同源、递增的纳秒值，连续两个非零时间戳停止递增会重新预热。帧号仅作标识。切镜、跳转、暂停恢复、长间隔由宿主调用 `reset` 或设置 `FXRT_RESET_BEFORE`。切换设备须销毁重建。
+3. 用 `GpuFrame.view.Get()` 作为 `current`，本地递增 `frameId`。若适配器没有采集时间戳，填 0 并沿用 `FramePlayback` 的重置逻辑。提供时间时应使用同源、递增的纳秒值，连续两个非零时间戳停止递增会重新预热。帧号仅作标识。跳转、暂停恢复、长间隔时调用 `reset` 或设置 `FXRT_RESET_BEFORE`。切换设备须销毁重建。
 4. 使用 `d3d::ComputeTexture` 备好带 SRV 和 UAV 的独立输出，最多三张。按下表填写输入。成功时按槽号递增将相应 SRV 交给 `InterpolatedFrames.generated`，原帧 B 放在 `real`。每个批次都保留原帧。预热或仅更新历史时生成数为零。宿主若已提前调用 reset 并跳过提交，下次会预热。
 5. 在宿主释放或改写输入前提交。SDK 会在同一即时上下文内先读取历史 A 和当前 B，再复制 B 覆盖私有历史。宿主需另行保证待呈现的 B 一直有效，必要时用 `d3d::CopyTexture` 留存。按在途批次数分配输出池，避免覆盖尚未消费的生成帧。提交成功只表示命令已排队。
 6. 退出时先停止提交，销毁流，再释放 DLL。设备失效时废弃所有相关资源并由宿主重建设备。缺 DLL、ABI 不符或持续失败时停用 Frayxel，保留宿主的原帧路径。

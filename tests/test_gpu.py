@@ -78,6 +78,31 @@ class GpuTests(unittest.TestCase):
                             np.testing.assert_array_equal(gpu.interpolate_batch(left, right, n),
                                                           self.gpu.interpolate_batch(left, right, n))
 
+    def test_cut_endpoints_and_history(self):
+        y, x = np.indices((213, 817))
+        a = np.repeat(((x + y) % 32).astype(np.uint8)[..., None], 3, axis=2)
+        b = 255 - a
+        # Red and dim green have almost equal luma but very different chroma.
+        red = np.full_like(a, [255, 0, 0])
+        green = np.full_like(a, [0, 130, 0])
+        for fast in (False, True):
+            with D3D11(performance=fast, half_flow=fast, luma8=fast) as gpu:
+                for left, right in ((a, b), (b, a), (red, green)):
+                    for n in (2, 3, 4):
+                        expected = [left if 2*i <= n else right for i in range(1, n)]
+                        np.testing.assert_array_equal(gpu.interpolate_batch(left, right, n), expected)
+                np.testing.assert_array_equal(gpu.interpolate(a, b), a)
+                gpu.interpolate_batch(a, b, 4)
+                c = b - 16
+                after = gpu.interpolate_next(c, 2)
+                np.testing.assert_array_equal(after, gpu.interpolate_batch(b, c, 2))
+                self.assertTrue(np.any(after != b) and np.any(after != c))
+                # A large local change should not freeze a whole frame.
+                overlay = a.copy()
+                overlay[30:150, 90:240] = 240
+                mid = gpu.interpolate_batch(a, overlay, 2)[0]
+                self.assertTrue(np.any(mid != a) and np.any(mid != overlay))
+
     def test_static_shortcut_matches_unmodified_packed_path(self):
         gpu = self.gpu
         if not gpu.embedded_shaders or not hasattr(gpu.lib, "fxInterpolateRGB"):
