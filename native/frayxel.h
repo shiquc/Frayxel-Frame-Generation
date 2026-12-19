@@ -33,8 +33,9 @@ FX_API void fxDestroy(FxContext* context);
 // Embedded pure flow only. Use 1 to enable, 0 to disable (default).
 // Inputs with a side below 40 pixels have no second level and use normal flow.
 FX_API int fxSetHalfFlow(FxContext* context, int enabled);
-// Extend coarse horizontal search for fast pans. Disabled by default.
-// Requires embedded shaders, affects pure flow only. Pass 1 to enable or 0 to disable.
+// Override automatic horizontal pan search for pure flow. Standard embedded
+// full-resolution flow uses it on six-level pyramids. Pass 1 to force it on
+// (requires embedded shaders) or 0 to force local search for this context.
 FX_API int fxSetWideMotion(FxContext* context, int enabled);
 // Optional integer translation of isolated sprites on flat backgrounds.
 // Disabled by default. Requires embedded shaders, affects pure flow only.

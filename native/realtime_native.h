@@ -35,10 +35,11 @@ template <class T> bool fits(const T *p) {
 inline int32_t configure(const FxRtConfig *c, Variants &v) {
     if (!fits(c) || c->shaderVariant > FXRT_PERFORMANCE || c->algorithm > FXRT_MODEL_2X)
         return fail(FXRT_INVALID, "Invalid realtime configuration");
-    if (c->algorithm != FXRT_FLOW || c->lumaMode || (c->options & ~(FXRT_HALF_FLOW | FXRT_TIMING)))
-        return fail(FXRT_UNSUPPORTED, "Native streams support flow, half flow and timing");
+    if (c->algorithm != FXRT_FLOW || c->lumaMode || (c->options & ~(FXRT_HALF_FLOW | FXRT_WIDE_MOTION | FXRT_TIMING)))
+        return fail(FXRT_UNSUPPORTED, "Native streams support flow, half flow, wide motion and timing");
     if (c->weights || c->weightCount) return fail(FXRT_INVALID, "Flow takes no weights");
-    v = {true, c->shaderVariant == FXRT_PERFORMANCE, !!(c->options & FXRT_HALF_FLOW)};
+    v = {true, c->shaderVariant == FXRT_PERFORMANCE, !!(c->options & FXRT_HALF_FLOW),
+         !!(c->options & FXRT_WIDE_MOTION)};
     return FXRT_OK;
 }
 

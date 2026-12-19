@@ -33,11 +33,8 @@ def specialize(source, name):
     if name == "relative":
         # Keep the default coarse search. Only an explicitly requested wide
         # pass can visit the additional horizontal candidates.
-        source = edit(source, "if (any(cost > 1))", "if (any(cost > 0.35))")
-        for axis in ("x", "y"):
-            source = edit(source, f"if (cost.{axis} > 1 && trial.{axis} < wideCost.{axis})",
-                          f"if (cost.{axis} > 0.35 && trial.{axis} < wideCost.{axis})")
-        return edit(source, "strength * length(d) + 0.12;", "strength * length(d) + 0.05;")
+        return edit(source, "const float trigger = 1.0, penalty = 0.12;",
+                    "const float trigger = 0.35, penalty = 0.05;")
     raise ValueError(name)
 
 

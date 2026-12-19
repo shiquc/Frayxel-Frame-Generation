@@ -1,6 +1,8 @@
 #include "plan.h"
 #include "frayxel_d3d12.h"
+#include <filesystem>
 #include <memory>
+#include <type_traits>
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -60,7 +62,10 @@ int main(int argc, char **argv) try {
         return 0;
     }
     bool rebind = argc == 9 && std::string(argv[8]) == "--rebind";
-    Plan p(argc - int(rebind), argv);
+    // Optional final argument after --bench: a baseline DLL. Alternate both
+    // versions on one device and queue so clock changes affect them equally.
+    const bool compare = argc == 10 && std::string(argv[8]) == "--bench";
+    Plan p(argc - int(rebind) - int(compare), argv);
     std::vector<Resource> images(p.n + 1);
     for (U i = 0; i < images.size(); ++i) {
         auto im = p.images[i];
@@ -95,6 +100,24 @@ int main(int argc, char **argv) try {
                                                                            p.model ? p.weights.data() : nullptr),
                                                              fxDestroyD3D12);
     if (!work) throw std::runtime_error(fxErrorD3D12());
+    std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> module(nullptr, FreeLibrary);
+    decltype(work) baseline(nullptr, fxDestroyD3D12);
+    decltype(&fxRecordD3D12) recordBase = nullptr;
+    if (compare) {
+        auto path = std::filesystem::absolute(argv[9]);
+        auto current = GetModuleHandleW(L"frayxel_d3d12.dll");
+        module.reset(LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
+                                                          LOAD_LIBRARY_SEARCH_SYSTEM32));
+        if (!module || module.get() == current)
+            throw std::runtime_error("Expected a separate D3D12 baseline DLL");
+        auto create = reinterpret_cast<decltype(&fxCreateD3D12)>(GetProcAddress(module.get(), "fxCreateD3D12"));
+        auto destroy = reinterpret_cast<decltype(&fxDestroyD3D12)>(GetProcAddress(module.get(), "fxDestroyD3D12"));
+        recordBase = reinterpret_cast<decltype(recordBase)>(GetProcAddress(module.get(), "fxRecordD3D12"));
+        if (!create || !destroy || !recordBase) throw std::runtime_error("Missing D3D12 baseline entry points");
+        baseline = decltype(work)(create(d.Get(), images[0].Get(), images[1].Get(), p.n, outputs,
+                                         p.n - 1, p.model ? p.weights.data() : nullptr), destroy);
+        if (!baseline) throw std::runtime_error("Baseline context creation failed");
+    }
     const U pitch = (p.pitch + 255) & ~255u;
     const size_t frame = (size_t(pitch) * p.h + 511) & ~size_t(511);
     auto upload = buffer(d.Get(), 2 * frame, false);
@@ -176,7 +199,12 @@ int main(int argc, char **argv) try {
             D3D12_RESOURCE_BARRIER order{};
             order.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
             cmd->ResourceBarrier(1, &order);
-            record();
+            // New, base, base, new. The last batch is always the current DLL.
+            if (baseline && (i % 4 == 1 || i % 4 == 2)) {
+                if (recordBase(baseline.get(), cmd.Get())) throw std::runtime_error("Baseline recording failed");
+            } else {
+                record();
+            }
             cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, i + 1);
         }
         cmd->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, count, timestamps.Get(), 0);

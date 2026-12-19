@@ -18,11 +18,12 @@ struct Test : Host {
     ~Test() {
         if (stream) api.destroy(stream);
     }
-    void start(bool fast = false, uint64_t limit = 0) {
+    void start(bool fast = false, uint64_t limit = 0, bool wide = false) {
         if (stream) api.destroy(stream);
         stream = nullptr;
         FxRtConfig c{sizeof(c)};
         c.options = FXRT_TIMING;
+        if (wide) c.options |= FXRT_WIDE_MOTION;
         if (fast) {
             c.shaderVariant = FXRT_PERFORMANCE;
             c.options |= FXRT_HALF_FLOW;
@@ -334,6 +335,20 @@ struct Test : Host {
                 }
             }
         }
+        // Odd dimensions leave inactive lanes in the last coarse group.
+        // Compare automatic and explicit selection, including a sparse slot.
+        resize(1281, 721, rgba);
+        start();
+        frame(0, 1, 3, 0, FXRT_RESET_BEFORE);
+        auto automatic = frame(1, 2, 3, 3);
+        compare(automatic, baseline(1, 2, 3), 3);
+        start(false, 0, true);
+        frame(0, 1, 3, 0, FXRT_RESET_BEFORE);
+        auto manual = frame(1, 2, 3, 2);
+#ifdef FX_AUTO_PAN
+        compare(manual, automatic, 2);
+#endif
+        cuts();
         std::cout << "Realtime parity passed; timing=" << timed << " image bytes=" << api.imageBytes(stream)
                   << '\n';
     }

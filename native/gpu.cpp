@@ -258,7 +258,8 @@ struct FxContext {
     ComPtr<ID3D11ComputeShader> sprite, wideCoarse;
     ComPtr<ID3D11ComputeShader> halfLuma, halfRefine, halfFlow, halfPair, halfRgb, halfRgbPair;
     bool useHalf = false;
-    bool wideMotion = false;
+    enum class PanMode { Automatic, Local, Wide };
+    PanMode panMode = PanMode::Automatic;
     bool pixelArt = false;
     int lumaMode = FX_LUMA_FLOAT16;
     std::array<UINT, sdr::Luma> usages{};
@@ -342,6 +343,9 @@ struct FxContext {
         loadShader(fxshader::Gather, gather);
         if (bundle) {
             loadShader(fxshader::DetectCut, detectCut);
+#if defined(FX_EMBED_SHADERS) && defined(FX_AUTO_PAN)
+            if (bundle == &fxshader::standard) loadShader(fxshader::WideMotion, wideCoarse);
+#endif
             cut = Texture(device.Get(), 1, 1, DXGI_FORMAT_R16G16_FLOAT, readWrite);
             loadShader(fxshader::Timed, composeAt);
             loadShader(fxshader::Sparse, sparse);
@@ -455,7 +459,15 @@ struct FxContext {
                 shader = last && halfRefine ? halfRefine.Get() : sparse.Get();
             }
             const bool firstFlow = !coarse && flowOnly;
-            if (firstFlow) shader = wideMotion ? wideCoarse.Get() : coarseFlow.Get();
+            if (firstFlow) {
+                bool wide = panMode == PanMode::Wide;
+#if defined(FX_EMBED_SHADERS) && defined(FX_AUTO_PAN)
+                // The tested horizontal range assumes a 32-pixel coarse step.
+                if (panMode == PanMode::Automatic)
+                    wide = bundle == &fxshader::standard && !useHalf && frames->levels.size() == 6;
+#endif
+                shader = wide ? wideCoarse.Get() : coarseFlow.Get();
+            }
             // The embedded paired search uses 4x4 threads. Each thread covers 4x4 pixels.
             const UINT tile = firstFlow && bundle ? 16 : 32;
             run(shader, settings, (it->width+tile-1)/tile, (it->height+tile-1)/tile,
@@ -601,7 +613,7 @@ int fxSetWideMotion(FxContext* context, int enabled) {
             throw std::invalid_argument("Wide motion requires embedded shaders");
         if (enabled && !context->wideCoarse)
             context->loadShader(fxshader::WideMotion, context->wideCoarse);
-        context->wideMotion = enabled != 0;
+        context->panMode = enabled ? FxContext::PanMode::Wide : FxContext::PanMode::Local;
         return 0;
     } catch (const std::exception& error) {
         lastError = error.what();

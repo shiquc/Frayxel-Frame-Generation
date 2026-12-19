@@ -73,7 +73,7 @@ C 接口先用 `fxInterpolate` 或 `fxInterpolateRGB`，再调用 `fxInterpolate
 
 Python 使用 `D3D11(luma8=True, half_flow=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetHalfFlow(fx, 1)` 开启，传 `0` 关闭。支持两种内置着色器的 2×、3×、4× 纯光流，模型路径不受影响。短边不足 40 像素时自动使用原光流。
 
-[v0.6.6 快速横移实测](benchmarks/BENCHMARK-v0.6.6.md)针对两个输入帧之间存在大幅水平位移的场景。用 `--multiplier 4 --luma8 --wide-motion` 试用。Python 用 `D3D11(luma8=True, wide_motion=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetWideMotion(fx, 1)` 开启，传 `0` 关闭。支持内置标准和性能着色器的 2×、3× 和 4× 纯光流。重复纹理、透视变化可能造成误匹配，普通游戏建议保持默认关闭。
+[dev19 快速横移实测](benchmarks/BENCHMARK-v0.7.0-dev19.md)覆盖三个后端。内置标准版的全分辨率纯光流在六层金字塔下自动使用带方向检查的宽搜索，适用于 2×、3×、4×。性能版和半分辨率光流默认只做局部搜索。D3D11 用 `--wide-motion`、Python 的 `wide_motion=True` 或 C 的 `fxSetWideMotion(fx, 1)` 显式开启，C 接口传 `0` 可强制关闭。Python 省略该选项或传 `False` 都沿用 DLL 的默认选择。重复纹理与透视变化可能引起误匹配，详见[接入指南](integration.md#快速横移)。
 
 [v0.6.5 像素画实测](benchmarks/BENCHMARK-v0.6.5.md)针对纯色背景上独立移动的小图案。用 `--multiplier 4 --luma8 --pixel-art` 试用，支持 2×、3× 和 4×。Python 用 `D3D11(luma8=True, pixel_art=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetPixelArt(fx, 1)` 开启，传 `0` 关闭。仅支持内置着色器的纯光流路径。默认关闭，3D 游戏建议保持关闭。角色落地、突然转向或中途被遮挡时仍可能错位。
 

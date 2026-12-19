@@ -25,6 +25,9 @@ int wmain(int argc, wchar_t** argv) try {
         emit(out, prefix + "Source", source.data(), source.size());
         // Only built-in shaders use the extra dispatch and its SRV bindings.
         source.insert(0, "#define FX_AUTO_CUT 1\n");
+#ifdef FX_AUTO_PAN
+        source.insert(0, "#define FX_PAN_SUPPORT 5u\n");
+#endif
         for (int j = 0; j < fxshader::Count; ++j) {
             auto code = fxshader::compile(source, static_cast<fxshader::Pass>(j), true);
             emit(out, prefix + std::to_string(j), code->GetBufferPointer(), code->GetBufferSize());

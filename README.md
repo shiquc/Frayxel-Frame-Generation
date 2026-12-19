@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [最新光流实验](docs/benchmarks/BENCHMARK-v0.7.0-dev18.md)
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [快速横移实测](docs/benchmarks/BENCHMARK-v0.7.0-dev19.md)
 
 ![FXFG 标准版 4× 帧生成：山路过弯合成场景中，路标在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-mountain-road.webp)
 
@@ -10,7 +10,7 @@
 
 ## 下载与接入
 
-**[下载 v0.7.0-dev13 完整 SDK](packages/Frayxel-SDK-0.7.0-dev13-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.0-dev13-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.0-dev13-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.0-dev13-Vulkan-win64.zip)
+**[下载 v0.7.0-dev19 完整 SDK](packages/Frayxel-SDK-0.7.0-dev19-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.0-dev19-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.0-dev19-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.0-dev19-Vulkan-win64.zip)
 
 开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
@@ -19,7 +19,7 @@
 | 标准版（默认） | 优先保留运动细节 | 全分辨率 |
 | 性能版 | 高分辨率或 GPU 预算有限 | 半分辨率，输出保持原尺寸 |
 
-三个后端默认开启[自动转场检测](docs/integration.md#自动转场检测)。检测到硬切时，直接选用时间更近的原帧，避免把两个场景混在一起。已有 V1 接入无需修改接口。
+D3D11、D3D12 和 Vulkan 的标准版默认在 720p、1080p 和 1440p 下启用[快速横移优化](docs/integration.md#快速横移)。两个档位均保留[自动转场检测](docs/integration.md#自动转场检测)。已有 V1 接入可直接替换对应 DLL。
 
 ## 从源码快速试用
 

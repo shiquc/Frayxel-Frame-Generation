@@ -93,7 +93,7 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
     auto* gpu = s->gpu.get();
     if (!gpu || fxSetLumaMode(gpu, c->lumaMode) ||
         fxSetHalfFlow(gpu, !!(c->options & FXRT_HALF_FLOW)) ||
-        fxSetWideMotion(gpu, !!(c->options & FXRT_WIDE_MOTION)) ||
+        ((c->options & FXRT_WIDE_MOTION) && fxSetWideMotion(gpu, 1)) ||
         fxSetPixelArt(gpu, !!(c->options & FXRT_PIXEL_ART)))
         return failure(d, fxLastError());
     s->timed = (c->options & FXRT_TIMING) != 0;

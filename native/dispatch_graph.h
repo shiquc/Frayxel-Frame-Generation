@@ -23,7 +23,7 @@ struct Settings {
 };
 static_assert(sizeof(Settings) == 512);
 struct Variants {
-    bool realtime = false, performance = false, half = false;
+    bool realtime = false, performance = false, half = false, wide = false;
 };
 struct Pass {
     const char *name;
@@ -97,13 +97,17 @@ struct Graph {
         images.push_back({1, 1, Luma});
         passes.push_back({"cut", "detectCut", {w, h, 0, 0}, 1, 1, {0, 1, levels.back(), 0}, 0, cut});
         U prior = 0;
+        bool wide = v.wide;
+#ifdef FX_AUTO_PAN
+        wide |= !v.performance && !v.half && levels.size() == 6;
+#endif
         for (auto it = levels.rbegin(); it != levels.rend(); ++it) {
             U id = *it;
             auto dim = images[id];
             bool large = std::max(dim.w, dim.h) > 400;
             bool paired = !prior && !model;
             U tile = paired ? 16 : 32;
-            const char *name = paired ? "coarse" : "search";
+            const char *name = paired ? (wide ? "wide" : "coarse") : "search";
             if (prior && large) {
                 name = "sparse";
                 if (id == levels.front()) {

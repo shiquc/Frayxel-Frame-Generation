@@ -202,10 +202,14 @@ void refineCoarse(float2 p, bool reverse, float spacing, float strength,
 #endif
 
 #ifdef FX_PAIRED_COARSE
+#if defined(FX_WIDE_MOTION) && defined(FX_PAN_SUPPORT) && defined(FX_AUTO_CUT)
+#define FX_GUARDED_PAN 1
+#endif
 // Both directions start at zero and visit the same 9x9 offsets in the same
 // order. Read each pair of patches once, but keep independent winners and
 // half-pixel refinements. Strict comparisons preserve ties, including zero.
-float4 pairedCoarse(float2 p) {
+float4 pairedCoarse(float2 p, out float4 local) {
+    local = 0;
     float spacing = max(size.x, size.y) > 100 ? 1.85 : 1.5;
     const float strength = 0.003;
     float2 staticCost = patchCosts(p, 0, spacing);
@@ -232,16 +236,22 @@ float4 pairedCoarse(float2 p) {
     // Rapid horizontal pans can exceed the +/-4 coarse search radius.
     // Keep each direction's refined local answer unless a distant match
     // beats it by at least 20% after paying a separate long-range penalty.
-    [branch] if (any(cost > 1)) {
+    local = best;
+#ifdef FX_GUARDED_PAN
+    const float trigger = 0.35, penalty = 0.05;
+#else
+    const float trigger = 1.0, penalty = 0.12;
+#endif
+    [branch] if (any(cost > trigger)) {
         float2 limit = cost * 0.8;
         float2 wideCost = limit;
         [loop] for (int row = -1; row <= 1; ++row) {
             [loop] for (int step = 5; step <= 10; ++step) {
                 [loop] for (int side = -1; side <= 1; side += 2) {
                     float2 d = float2(step * side, row);
-                    float2 trial = patchCosts(p, d, spacing) + strength * length(d) + 0.12;
-                    if (cost.x > 1 && trial.x < wideCost.x) best.xy = d;
-                    if (cost.y > 1 && trial.y < wideCost.y) best.zw = d;
+                    float2 trial = patchCosts(p, d, spacing) + strength * length(d) + penalty;
+                    if (cost.x > trigger && trial.x < wideCost.x) best.xy = d;
+                    if (cost.y > trigger && trial.y < wideCost.y) best.zw = d;
                     wideCost = min(wideCost, trial);
                 }
             }
@@ -508,6 +518,41 @@ RWTexture2D<float4> nextAlternatives : register(u4);
 void gateEstimate(uint2 id, float2 p, float4 prior);
 #endif
 
+#ifdef FX_GUARDED_PAN
+// At most 32 votes in a 4x4 group. Pack the two directions in separate
+// bytes and count reverse matches in the forward convention.
+groupshared uint directionVotes;
+uint panVote(float x) {
+    return x >= 5 ? 1u : (x <= -5 ? 256u : 0u);
+}
+
+[numthreads(4,4,1)]
+void estimate(uint2 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
+    if (lane == 0) directionVotes = 0;
+    GroupMemoryBarrierWithGroupSync();
+    bool valid = all(id < (size + 3) / 4);
+    bool cut = imageA[uint2(0, 0)].x != 0;
+    float4 local = 0, trial = 0;
+    uint a = 0, b = 0;
+    if (valid && !cut) {
+        float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
+        trial = pairedCoarse(p, local);
+        a = panVote(trial.x);
+        b = panVote(-trial.z);
+        if (a + b != 0) InterlockedAdd(directionVotes, a + b);
+    }
+    // No lane may exit before both barriers, including partial edge groups.
+    GroupMemoryBarrierWithGroupSync();
+    if (!valid) return;
+    uint plus = directionVotes & 255u, minus = directionVotes >> 8;
+    uint winner = plus > minus ? 1u : 256u;
+    // Reject ties symmetrically when the frame order is reversed.
+    if (plus == minus || max(plus, minus) < FX_PAN_SUPPORT) winner = 0;
+    if (a != winner) trial.xy = local.xy;
+    if (b != winner) trial.zw = local.zw;
+    nextVectors[id] = cut ? CUT_MOTION.xxxx : trial;
+}
+#else
 #ifdef FX_PAIRED_COARSE
 [numthreads(4,4,1)]
 #else
@@ -526,7 +571,8 @@ void estimate(uint2 id : SV_DispatchThreadID) {
     float4 prior = 0;
     if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
 #ifdef FX_PAIRED_COARSE
-    nextVectors[id] = pairedCoarse(p);
+    float4 local;
+    nextVectors[id] = pairedCoarse(p, local);
 #elif defined(FX_PROBE_GATES)
     gateEstimate(id, p, prior);
 #elif defined(FX_PROBE_DUAL)
@@ -552,6 +598,8 @@ void estimate(uint2 id : SV_DispatchThreadID) {
     nextVectors[id] = float4(search(p, prior.xy, false), search(p, prior.zw, true));
 #endif
 }
+
+#endif
 
 float difference(float3 a, float3 b) {
     float3 d = abs(a - b);

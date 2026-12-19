@@ -58,7 +58,9 @@ def build(output, names, runtime=False, transform=specialize, prepare_variant=No
                 shader.write_text(transform(original, name), encoding="utf8")
             else:
                 shutil.copy2(HERE.parents[1] / "frayxel/midpoint.hlsl", shader)
-            subprocess.run(["cmake", "-S", src, "-B", dest, "-A", "x64", "-DBUILD_TESTING=ON"], check=True)
+            # Keep the dev13 baseline for historical comparisons, including legacy wide search.
+            subprocess.run(["cmake", "-S", src, "-B", dest, "-A", "x64", "-DBUILD_TESTING=ON",
+                            "-DFRAYXEL_AUTO_PAN=OFF"], check=True)
             subprocess.run(["cmake", "--build", dest, "--config", "Release", "--target",
                             "frayxel_flow_probe", "--parallel", "4"], check=True)
             shutil.copy2(dest / "Release/frayxel_flow_probe.dll", output / f"{name}.dll")

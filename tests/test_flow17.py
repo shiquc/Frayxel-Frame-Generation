@@ -17,7 +17,8 @@ class Flow17Tests(unittest.TestCase):
         relative = specialize(source, "relative")
         self.assertTrue(relative.startswith(before))
         self.assertTrue(relative.endswith(wide.split("#endif", 1)[1]))
-        self.assertEqual(relative.count("0.35 && trial."), 2)
+        self.assertEqual(relative.count("const float trigger = 0.35, penalty = 0.05;"), 2)
+        self.assertNotIn("#define FX_PAN_SUPPORT", relative)
         self.assertIn("missVisible", specialize(source, "side"))
         with self.assertRaises(ValueError):
             specialize(source, "unknown")
