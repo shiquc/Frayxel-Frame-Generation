@@ -18,6 +18,13 @@ COLUMNS = ("shot", "start", "multiplier", "step", "transition", "pixels",
            "flow_l1", "blend_l1", "channels", "flow_sse", "blend_sse")
 
 
+def moving_edges(end, target, band):
+    current = contours(target)[1]
+    still = cv2.inRange(cv2.absdiff(target, end), (0, 0, 0), (12, 12, 12))
+    mask = cv2.bitwise_and(cv2.bitwise_not(still), cv2.bitwise_or(band, current))
+    return current, mask
+
+
 def stream(shot):
     """Reconstruct consecutive frames without duplicating shared endpoints."""
     last = end = band = None
@@ -30,20 +37,22 @@ def stream(shot):
         elif index != last + 2 or not np.array_equal(a, end):
             raise ValueError(f"Discontinuous triplets at {shot}/{name}")
         for i, target in ((index, mid), (index + 1, b)):
-            current = contours(target)[1]
-            still = cv2.inRange(cv2.absdiff(target, end), (0, 0, 0), (12, 12, 12))
-            mask = cv2.bitwise_and(cv2.bitwise_not(still), cv2.bitwise_or(band, current))
+            current, mask = moving_edges(end, target, band)
             yield i, target, mask
             end, band = target, current
         last = index
 
 
 def transitions(gpu, window):
+    frames = gpu.interpolate_batch(window[0][1], window[-1][1], len(window)-1)
+    yield from frame_errors(window, frames)
+
+
+def frame_errors(window, frames):
     """The first and last frames are real, so their signed residuals are zero."""
     n = len(window) - 1
     start, a, _ = window[0]
     b = window[-1][1]
-    frames = gpu.interpolate_batch(a, b, n)
     zero = np.zeros_like(a, dtype=np.int16)
     previous = previous_blend = zero
     for i in range(1, n + 1):
@@ -102,10 +111,15 @@ def main():
     parser.add_argument("--pixel-art", action="store_true", help="verify isolated sprite translations")
     parser.add_argument("--wide-motion", action="store_true", help="extend horizontal motion search")
     parser.add_argument("--half-flow", action="store_true", help="estimate motion at half resolution")
+    parser.add_argument("--performance", action="store_true",
+                        help="use four candidates (add --half-flow for the SDK performance preset)")
+    parser.add_argument("--luma-float16", action="store_true",
+                        help="use the SDK default FP16 luminance instead of the historical 8-bit baseline")
     args = parser.parse_args()
     if args.csv.suffix.lower() != ".csv":
         parser.error("Use a .csv output path")
-    with D3D11(args.adapter, luma8=True, pixel_art=args.pixel_art,
+    with D3D11(args.adapter, luma8=not args.luma_float16, performance=args.performance,
+               pixel_art=args.pixel_art,
                wide_motion=args.wide_motion, half_flow=args.half_flow) as gpu:
         rows = list(evaluate(args.root, gpu))
     if not rows:

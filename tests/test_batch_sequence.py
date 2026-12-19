@@ -1,10 +1,11 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
-from frayxel.batch_sequence import evaluate, summarize, transitions
+from frayxel.batch_sequence import evaluate, main, summarize, transitions
 from frayxel.data import write_rgb
 
 
@@ -14,6 +15,22 @@ class Linear:
 
 
 class BatchSequenceTests(unittest.TestCase):
+    def test_benchmark_options_preserve_baseline_and_separate_search_from_scale(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("frayxel.batch_sequence.D3D11") as gpu:
+            frame = np.zeros((32, 32, 3), dtype=np.uint8)
+            for name in ("a", "mid", "b"):
+                write_rgb(Path(tmp) / "game/shot/1" / (name + ".png"), frame)
+            gpu.return_value.__enter__.return_value = Linear()
+            for flags in ([], ["--performance"], ["--half-flow", "--luma-float16"],
+                          ["--luma-float16", "--performance", "--half-flow"]):
+                argv = ["batch_sequence", tmp, str(Path(tmp) / "scores.csv"), *flags]
+                with self.subTest(flags=flags), patch("sys.argv", argv), patch("builtins.print"):
+                    main()
+                    options = gpu.call_args.kwargs
+                    self.assertEqual(options["luma8"], "--luma-float16" not in flags)
+                    self.assertEqual(options["performance"], "--performance" in flags)
+                    self.assertEqual(options["half_flow"], "--half-flow" in flags)
+
     def test_changes_of_signed_error_and_real_endpoints(self):
         class Perturbed:
             def interpolate_batch(self, a, b, n):

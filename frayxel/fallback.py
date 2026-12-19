@@ -123,7 +123,8 @@ def export_shader(source, model):
     code += "    fallback = .5 * (fallback + 1 / (1 + exp(-clamp(score, -20, 20))));\n"
     # All lanes must reach the barrier, including those outside a partial tile.
     start = "[numthreads(8,8,1)]\nvoid compose(uint2 id : SV_DispatchThreadID) {\n    if (any(id >= size)) return;"
-    head = """#ifdef FX_FLOW_ONLY
+    head = """#define FX_GROUP_FALLBACK 1
+#ifdef FX_FLOW_ONLY
 groupshared float4 pooled[64];
 #endif
 [numthreads(8,8,1)]
