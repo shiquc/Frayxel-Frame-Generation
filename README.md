@@ -1,8 +1,8 @@
 # Frayxel Frame Generation
 
-![FXFG 标准版 4× 帧生成：山路过弯合成场景中，路标在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-mountain-road.png)
+![FXFG 标准版 4× 帧生成：山路过弯合成场景中，路标在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-mountain-road.webp)
 
-![FXFG 标准版 4× 帧生成：山寺突进合成场景中，人物发髻在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-temple.png)
+![FXFG 标准版 4× 帧生成：山寺突进合成场景中，人物发髻在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-temple.webp)
 
 **v0.7.0-dev5 · D3D11 / D3D12 / Vulkan 实时 SDK 和双帧接口 · Windows x64**
 
