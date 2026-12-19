@@ -102,12 +102,12 @@ struct Host {
         check(allocator->Reset());
         check(cmd->Reset(allocator.Get(), nullptr));
     }
-    void fill(U id, U i = 0) {
+    void fill(U id, U i = 0, decltype(&fillRow) writeRow = fillRow) {
         void *data;
         check(upload->Map(0, nullptr, &data));
         U offset = i * pitch * h;
         for (U y = 0; y < h; ++y)
-            fillRow(static_cast<U *>(data) + (offset + y * pitch) / 4, w, y, id, bpp, format == float16);
+            writeRow(static_cast<U *>(data) + (offset + y * pitch) / 4, w, y, id, bpp, format == float16);
         upload->Unmap(0, nullptr);
         D3D12_TEXTURE_COPY_LOCATION src{upload.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
         src.PlacedFootprint = {offset, {format, w, h, 1, pitch}};

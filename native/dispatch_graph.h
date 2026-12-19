@@ -91,6 +91,11 @@ struct Graph {
             x = (x + 1) / 2;
             y = (y + 1) / 2;
         }
+        // The flag is scratch owned by this slot. The search reads it via
+        // the otherwise unused t0 without changing either root layout.
+        U cut = U(images.size());
+        images.push_back({1, 1, Luma});
+        passes.push_back({"cut", "detectCut", {w, h, 0, 0}, 1, 1, {0, 1, levels.back(), 0}, 0, cut});
         U prior = 0;
         for (auto it = levels.rbegin(); it != levels.rend(); ++it) {
             U id = *it;
@@ -113,7 +118,7 @@ struct Graph {
                               {dim.w, dim.h, prior ? 0u : 1u, 0},
                               (dim.w + tile - 1) / tile,
                               (dim.h + tile - 1) / tile,
-                              {0, 1, id, prior},
+                              {cut, 1, id, prior},
                               1,
                               id + 1});
             prior = id + 1;

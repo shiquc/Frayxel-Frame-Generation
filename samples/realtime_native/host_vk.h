@@ -183,11 +183,11 @@ struct Host {
             barrier(i, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                     compute, 0, VK_ACCESS_SHADER_WRITE_BIT);
     }
-    void fill(U id, U i = 0) {
+    void fill(U id, U i = 0, decltype(&fillRow) writeRow = fillRow) {
         void *ptr;
         check(vkMapMemory(d, staging, 0, VK_WHOLE_SIZE, 0, &ptr));
         for (U y = 0; y < h; ++y)
-            fillRow(static_cast<U *>(ptr) + (i * h + y) * w * bpp / 4, w, y, id, bpp, format == float16);
+            writeRow(static_cast<U *>(ptr) + (i * h + y) * w * bpp / 4, w, y, id, bpp, format == float16);
         vkUnmapMemory(d, staging);
         VkBufferImageCopy region{};
         region.bufferOffset = i * w * h * bpp;

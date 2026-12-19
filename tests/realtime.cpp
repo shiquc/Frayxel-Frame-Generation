@@ -72,6 +72,25 @@ void sequence(Host& host, bool performance) {
             }
             a.swap(b);
         };
+        // An abrupt dark/light cut must choose endpoints even when only the
+        // final phase is requested. Reuse the same input resource throughout.
+        for (auto mask : {0u, 7u, 4u, 3u}) {
+            in.frameId = ++id;
+            in.flags = mask ? 0 : FXRT_RESET_BEFORE;
+            in.multiplier = 4;
+            in.outputMask = mask;
+            for (size_t k = 0; k < b.size(); ++k)
+                b[k] = k % 4 == 3 ? 255 : uint8_t((k + id) % 32 + (id % 2 ? 0 : 200));
+            host.ctx->UpdateSubresource(input.right.Get(), 0, nullptr, b.data(), width*4, 0);
+            for (UINT i = 0; i < 3; ++i)
+                in.outputs[i] = mask & (1u << i) ? targets[i]->output.Get() : nullptr;
+            expect(api.submit(s.get(), &in, &result), mask ? FXRT_OK : FXRT_WARMUP);
+            require(result.validMask == mask, "Scene cut changed output mask");
+            for (UINT i = 0; i < 3; ++i)
+                if (mask & (1u << i)) targets[i]->compare(i == 2 ? b : a);
+            a.swap(b);
+        }
+        api.reset(s.get());
         step(2, 1, FXRT_WARMUP);
         step(2, 1, FXRT_OK);
         step(4, 7, FXRT_OK);

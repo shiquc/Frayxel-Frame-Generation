@@ -40,7 +40,7 @@ def rgba(gpu, a, b, n, output):
     return gpu.timing.flow_ms, gpu.timing.fusion_ms
 
 
-def measure(gpus, pairs, rounds, target):
+def measure(gpus, pairs, rounds, target, warmup=6):
     names = list(gpus)
     with target.open("w", newline="") as out:
         writer = csv.writer(out)
@@ -50,7 +50,7 @@ def measure(gpus, pairs, rounds, target):
             for n in (2, 4):
                 output = np.empty((n-1, *a.shape), np.uint8)
                 times = {key: [] for key in names}
-                for i in range(-6, rounds):
+                for i in range(-warmup, rounds):
                     for j in range(len(names)):
                         name = names[(i+j) % len(names)]
                         flow, fusion = rgba(gpus[name], a, b, n, output)

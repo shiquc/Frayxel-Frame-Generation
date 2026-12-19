@@ -147,9 +147,10 @@ struct Test : Host {
 #endif
         return finish(in.outputMask);
     }
-    Batch frame(U previous, U id, U rate, U mask, U flags = 0, bool cancel = false) {
+    Batch frame(U previous, U id, U rate, U mask, U flags = 0, bool cancel = false,
+                decltype(&fillRow) writeRow = fillRow) {
         begin();
-        fill(id);
+        fill(id, 0, writeRow);
         auto in = input(id, rate, mask);
         in.slot = id % 3;
         in.flags = flags;
@@ -179,6 +180,29 @@ struct Test : Host {
                         t.flowMs >= 0 && t.fusionMs >= 0 && t.flowMs + t.fusionMs > 0,
                     "invalid timestamps");
         return batch;
+    }
+    void cuts() {
+        // Endpoints have distinct spatial detail so a stale, blended or
+        // incorrectly mirrored result fails even on a single selected phase.
+        auto row = [](U *dst, U width, U y, U id, U, bool) {
+            for (U x = 0; x < width; ++x) {
+                U value = ((x + y + id) % 32) + (id % 2 ? 0 : 200);
+                dst[x] = 0xff000000u | (value * 0x010101u);
+            }
+        };
+        frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, row);
+        U id = 1;
+        for (auto [rate, mask] : {std::pair{4u, 7u}, {3u, 2u}, {2u, 1u}, {4u, 3u}, {4u, 4u}}) {
+            auto batch = frame(id, id + 1, rate, mask, 0, false, row);
+            for (U j = 0; j < rate - 1; ++j) {
+                if (!(mask & (1u << j))) continue;
+                Pixels expected(w * h);
+                U source = 2 * (j + 1) <= rate ? id : id + 1;
+                for (U y = 0; y < h; ++y) row(expected.data() + y * w, w, y, source, 4, false);
+                require(batch[j] == expected, "Wrong endpoint on a scene cut");
+            }
+            ++id;
+        }
     }
     static void compare(const Batch &actual, const Batch &expected, U mask) {
         for (U j = 0; j < 3; ++j)
@@ -299,6 +323,7 @@ struct Test : Host {
         resize(813, 183, rgba);
         for (bool fast : {false, true}) {
             start(fast);
+            cuts();
             for (U rate : {3u, 4u}) {
                 frame(0, 1, rate, 0, FXRT_RESET_BEFORE);
                 auto all = frame(1, 2, rate, (1u << (rate - 1)) - 1);

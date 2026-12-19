@@ -53,6 +53,52 @@ void shrink(uint2 p : SV_DispatchThreadID) {
     nextLuma[p] = luma.SampleLevel(linearClamp, (2.0 * p + 1) / float2(w,h), 0);
 }
 
+#ifdef FX_AUTO_CUT
+// Outside the reachable displacement of a six-level search (and exactly
+// representable in FP16). All grid cells carry the same marker on a cut.
+static const float CUT_MOTION = 16384.0;
+// One group per pair. Compare spatial change with distribution change: a
+// fast pan can move every pixel while retaining the same luminance histogram.
+groupshared int cutBins[16];
+groupshared float4 cutStats[256];
+groupshared uint cutCount[256];
+[numthreads(16,16,1)]
+void detectCut(uint2 p : SV_GroupThreadID, uint lane : SV_GroupIndex) {
+    if (passValue) {
+        if (!lane) nextLuma[uint2(0, 0)] = 0;
+        return;
+    }
+    if (lane < 16) cutBins[lane] = 0;
+    float2 uv = (p + 0.5) / 16.0;
+    float2 light = saturate(luma.SampleLevel(linearClamp, uv, 0));
+    float3 a = imageA.SampleLevel(linearClamp, uv, 0).rgb;
+    float3 b = imageB.SampleLevel(linearClamp, uv, 0).rgb;
+    float delta = abs(light.x - light.y);
+    cutStats[lane] = float4(a - b, delta);
+    cutCount[lane] = delta > 0.08 ? 1 : 0;
+    GroupMemoryBarrierWithGroupSync();
+    uint2 bins = min(uint2(light * 16), 15);
+    InterlockedAdd(cutBins[bins.x], 1);
+    InterlockedAdd(cutBins[bins.y], -1);
+    [unroll] for (uint stride = 128; stride > 0; stride >>= 1) {
+        if (lane < stride) {
+            cutStats[lane] += cutStats[lane + stride];
+            cutCount[lane] += cutCount[lane + stride];
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (!lane) {
+        int distance = 0;
+        [unroll] for (uint j = 0; j < 16; ++j) distance += abs(cutBins[j]);
+        float4 avg = cutStats[0] / 256;
+        // A strong hue change can leave luminance almost unchanged.
+        float tint = max(avg.r, max(avg.g, avg.b)) - min(avg.r, min(avg.g, avg.b));
+        bool cut = (avg.w > 0.115 && cutCount[0] >= 140 && distance >= 108) || tint > 0.32;
+        nextLuma[uint2(0, 0)] = float2(cut ? 1 : 0, 0);
+    }
+}
+#endif
+
 // A compact vector grid with one vector pair per 4x4 block. Grid spacing stays
 // exactly four pixels even when the image has a partial block at the edge.
 float4 atGrid(float2 p) {
@@ -469,6 +515,13 @@ void gateEstimate(uint2 id, float2 p, float4 prior);
 #endif
 void estimate(uint2 id : SV_DispatchThreadID) {
     if (any(id >= (size + 3) / 4)) return;
+#ifdef FX_AUTO_CUT
+    // The search does not need input RGB. Slot t0 holds the per-pair flag.
+    [branch] if (imageA[uint2(0, 0)].x != 0) {
+        nextVectors[id] = CUT_MOTION;
+        return;
+    }
+#endif
     float2 p = min(id * 4.0 + 1.5, float2(size) - 1);
     float4 prior = 0;
     if (!coarsest) prior = 2 * consistentPrior((p + 0.5) * 0.5 - 0.5);
@@ -715,6 +768,19 @@ float4 composeColor(uint2 id) {
 void compose(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;
 #endif
+#if defined(FX_AUTO_CUT) && (!defined(FX_TIMED_PAIR) || defined(FX_PACK_RGB))
+    // Reuse the initial warp sample. Half flow doubles the marker.
+    // Hold A at the tie and choose the nearer endpoint otherwise.
+    [branch] if (motion(id, false).x >= CUT_MOTION) {
+        float4 endpoint = float4(PHASE.x <= 0.5 ? imageA[id].rgb : imageB[id].rgb, 1);
+#if defined(FX_TIMED_PAIR) || defined(FX_PACK_RGB)
+        return endpoint;
+#else
+        outputImage[id] = endpoint;
+        return;
+#endif
+    }
+#endif
 #if defined(FX_FLOW_ONLY) && !defined(FX_HALF_FLOW) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK)
     // With both sampled vectors zero, every refinement stays at this pixel.
     // Equal endpoint colors then make repair, HUD protection and fallback
@@ -784,6 +850,14 @@ FX_STORE RWTexture2D<float4> mirroredImage : register(u4);
 [numthreads(16,4,1)]
 void composeAt(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;
+#ifdef FX_AUTO_CUT
+    // The paired dispatch always writes the earlier phase first.
+    [branch] if (motion(id, false).x >= CUT_MOTION) {
+        outputImage[id] = float4(imageA[id].rgb, 1);
+        mirroredImage[id] = float4(imageB[id].rgb, 1);
+        return;
+    }
+#endif
     PHASE = weights[30].yz;
     outputImage[id] = composeColor(id);
     // Supply the other phase as an independent constant, as in two
@@ -897,6 +971,9 @@ void putSprite(uint i, uint2 dst, float4 color) {
 
 [numthreads(16,16,1)]
 void sprite(uint2 tile : SV_GroupID, uint2 local : SV_GroupThreadID, uint lane : SV_GroupIndex) {
+#ifdef FX_AUTO_CUT
+    if (vectors[uint2(0, 0)].x != 0) return;
+#endif
     if (!lane) {
         hintLo = changeLo = loA = loB = int2(size);
         hintHi = changeHi = hiA = hiB = -1;

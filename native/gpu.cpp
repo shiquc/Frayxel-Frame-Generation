@@ -245,6 +245,8 @@ struct FxContext {
     ComPtr<ID3D11DeviceContext> immediate;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
     ComPtr<ID3D11ComputeShader> composeAt, sparse, packRgb, packRgbPair;
+    ComPtr<ID3D11ComputeShader> detectCut;
+    Texture cut;
     ComPtr<ID3D11ComputeShader> singleTime, halfSingleTime;
     const fxshader::Bundle* bundle = nullptr;
     std::string customSource;
@@ -339,6 +341,8 @@ struct FxContext {
         loadShader(fxshader::Flow, composeFlow);
         loadShader(fxshader::Gather, gather);
         if (bundle) {
+            loadShader(fxshader::DetectCut, detectCut);
+            cut = Texture(device.Get(), 1, 1, DXGI_FORMAT_R16G16_FLOAT, readWrite);
             loadShader(fxshader::Timed, composeAt);
             loadShader(fxshader::Sparse, sparse);
         }
@@ -383,7 +387,7 @@ struct FxContext {
     }
 
     void prepare(const uint8_t* a, const uint8_t* b, bool timed,
-                 bool flowOnly, bool advance = false) {
+                 bool flowOnly, bool advance = false, bool training = false) {
         if (immediate || (!a && !advance) || !b) throw std::invalid_argument("CPU images require fxCreate and valid inputs");
         auto& io = *frames->transfers;
         const UINT w = frames->levels.front().width;
@@ -395,7 +399,7 @@ struct FxContext {
             ctx->Begin(disjoint.Get());
             ctx->End(stamps[0].Get());
         }
-        estimateFlow(io.a.srv.Get(), io.b.srv.Get(), flowOnly);
+        estimateFlow(io.a.srv.Get(), io.b.srv.Get(), flowOnly, training);
         if (timed) ctx->End(stamps[1].Get());
     }
 
@@ -404,7 +408,8 @@ struct FxContext {
         return useHalf && pure && frames->levels.size() > 1 ? 1 : 0;
     }
 
-    void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, bool flowOnly) {
+    void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, bool flowOnly,
+                      bool training = false) {
         ctx->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
         ctx->CSSetSamplers(0, 1, sampler.GetAddressOf());
         ID3D11ShaderResourceView* images[]{a, b};
@@ -424,6 +429,12 @@ struct FxContext {
             run(shader, settings, (level.width+7)/8,
                 (level.height+7)/8, previous, nullptr, 0, level.luma.uav.Get());
             previous = level.luma.srv.Get();
+        }
+        if (detectCut) {
+            // Gather must see the unmodified motion features for training.
+            Settings settings{full.width, full.height, 0, training ? 1u : 0u, {}};
+            run(detectCut.Get(), settings, 1, 1, previous, nullptr, 0, cut.uav.Get());
+            ctx->CSSetShaderResources(0, 1, cut.srv.GetAddressOf());
         }
         ID3D11ShaderResourceView* coarse = nullptr;
 #ifdef FX_GATE_TEXTURE
@@ -458,6 +469,7 @@ struct FxContext {
 #endif
             coarse = it->flow.srv.Get();
         }
+        if (detectCut) ctx->CSSetShaderResources(0, 1, images);
     }
 
     void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
@@ -507,7 +519,7 @@ struct FxContext {
             if (multiplier > 2)
                 ctx->CSSetUnorderedAccessViews(4, multiplier - 2, outputs + 1, nullptr);
             run(sprite.Get(), art, (art.width + 127)/128, (art.height + 127)/128,
-                frames->levels[level].luma.srv.Get(), nullptr, 2, outputs[0]);
+                frames->levels[level].luma.srv.Get(), cut.srv.Get(), 2, outputs[0]);
             if (multiplier > 2) {
                 ID3D11UnorderedAccessView* empty[2]{};
                 ctx->CSSetUnorderedAccessViews(4, multiplier - 2, empty, nullptr);
@@ -904,7 +916,7 @@ int fxSamples(FxContext* context, UINT w, UINT h, const uint8_t* a, const uint8_
         check(device->CreateShaderResourceView(input.Get(), nullptr, &srv), "Index buffer SRV");
         check(device->CreateUnorderedAccessView(output.Get(), nullptr, &uav), "Sample buffer UAV");
         gpu.resize(w, h, false);
-        gpu.prepare(a, b, false, false);
+        gpu.prepare(a, b, false, false, false, true);
         Settings settings{w, h, 0, count, {}};
 #ifdef FX_GATE_TEXTURE
         auto extra = gpu.frames->levels.front().alternative.srv.Get();
