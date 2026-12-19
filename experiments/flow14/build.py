@@ -43,7 +43,7 @@ def specialize(source, name):
 #endif{end}""")
 
 
-def build(output, names, runtime=False):
+def build(output, names, runtime=False, transform=specialize, prepare_variant=None):
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as folder:
         src = Path(folder)
@@ -52,8 +52,10 @@ def build(output, names, runtime=False):
         original = shader.read_text(encoding="utf8")
         dest = src / "build"
         for name in names:
+            if prepare_variant:
+                prepare_variant(src, name)
             if name != "base":
-                shader.write_text(specialize(original, name), encoding="utf8")
+                shader.write_text(transform(original, name), encoding="utf8")
             else:
                 shutil.copy2(HERE.parents[1] / "frayxel/midpoint.hlsl", shader)
             subprocess.run(["cmake", "-S", src, "-B", dest, "-A", "x64", "-DBUILD_TESTING=ON"], check=True)
