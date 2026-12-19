@@ -61,7 +61,7 @@
 
 ## 复测
 
-按 [README](../../README.md#复测第-44-轮轻量-ai) 训练并导出独立着色器。fallback.npz 保存训练参数，fallback.hlsl 可直接交给现有 DLL。以下代码复测已按游戏、镜头和帧号组织的连续集。每组三帧的编号依次加 2，相邻两组共享端点。实验着色器通过 `flow_only=True` 执行内嵌的 57 参数模型。
+按 [评测手册](../reference.md#复测第-44-轮轻量-ai) 训练并导出独立着色器。fallback.npz 保存训练参数，fallback.hlsl 可直接交给现有 DLL。以下代码复测已按游戏、镜头和帧号组织的连续集。每组三帧的编号依次加 2，相邻两组共享端点。实验着色器通过 `flow_only=True` 执行内嵌的 57 参数模型。
 
 ~~~python
 from frayxel.gpu import D3D11
