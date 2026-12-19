@@ -1,5 +1,9 @@
 # Frayxel Frame Generation
 
+![FXFG 标准版 4× 帧生成：山路过弯合成场景中，路标在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-mountain-road.png)
+
+![FXFG 标准版 4× 帧生成：山寺突进合成场景中，人物发髻在两张输入帧和三张中间帧中的变化](docs/images/fxfg-4x-temple.png)
+
 **v0.7.0-dev5 · D3D11 / D3D12 / Vulkan 实时 SDK 和双帧接口 · Windows x64**
 
 Frayxel Frame Generation（FXFG，帧跃）的 [Windows x64 开发包](packages/Frayxel-SDK-0.7.0-dev5-win64.zip) 包含三个后端的 DLL、头文件、导入库、CMake 配置、独立示例和 SHA-256 清单。解压后按[接入指南](docs/integration.md)验证。可按游戏图形 API 单独分发对应后端。
