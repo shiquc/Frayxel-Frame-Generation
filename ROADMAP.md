@@ -25,6 +25,8 @@ DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成�
 
 [v0.7.3 开发包](packages/Frayxel-SDK-0.7.3-win64.zip) 将纯光流扩展到 5×、6×。三个后端统一使用五输出槽 V2，保留按需生成、历史更新和原有的 2× 模型限制。见[接入指南](docs/integration.md)和[多倍率实测](docs/benchmarks/BENCHMARK-v0.7.3.md)。高倍率转镜连续性、丢帧和输入延迟留待宿主验证。
 
+[v0.7.5 开发包](packages/Frayxel-SDK-0.7.5-win64.zip) 增加任意时刻合成，保留五槽 V2。见[接入指南](docs/integration.md#任意时刻插帧)和[位置与耗时验证](docs/benchmarks/BENCHMARK-v0.7.5.md)。目标刷新率、原帧选择和呈现调度由宿主决定。
+
 [v0.7.4 开发包](packages/Frayxel-SDK-0.7.4-win64.zip) 支持三后端 scRGB 与 HDR10 PQ，沿用 V2。已完成[像素回读与 GPU 耗时验证](docs/benchmarks/BENCHMARK-v0.7.4.md)。后续需在 HDR 显示器上联调采集、交换链颜色空间与呈现。
 
 [v0.7.2 开发包](packages/Frayxel-SDK-0.7.2-win64.zip) 改进了标准版的遮挡边缘取色，保留亮色 HUD 保护、快速横移优化和自动转场检测。三个后端可独立安装，沿用 V1 接口。见[接入指南](docs/integration.md)和[实测记录](docs/benchmarks/BENCHMARK-v0.7.2.md)。
@@ -52,8 +54,14 @@ DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成�
 | v0.7.2 · 已实现 | [遮挡边缘取色](docs/benchmarks/BENCHMARK-v0.7.2.md) | 三后端标准版采用 guard。D3D11 的 156 组实录中，多余轮廓减少 3.22%，遗漏增加 0.40%。保留[早期取色](experiments/occlusion/README.md)、[细小前景](experiments/thin/README.md)和[其他候选](experiments/visibility/README.md)的实验记录。 |
 | v0.7.3 · 已完成 | 纯光流 5×、6× | 复用一次运动估计，扩展成对合成和按需输出。实时接口升级为五槽 V2，旧双帧入口继续可用。 |
 | v0.7.4 · 已完成 | [HDR 纹理接入](docs/integration.md#hdr-接入) | 显式选择线性 scRGB 或 HDR10 PQ，保留高光并在线性光下混合。 |
+| v0.7.5 · 已实现 | [任意时刻插帧](docs/benchmarks/BENCHMARK-v0.7.5.md) | 为三个实时后端新增可选入口。复用一次光流，每批按宿主时间表生成 0～5 张。 |
 | v0.8.0 · 历史光流首轮完成 | [历史候选与连续转镜](experiments/history/README.md) · [前景运动](experiments/layers/README.md) | 方案 31 在连续实录中降低时序误差 0.089%，多余轮廓增加 0.604%，突然反向仍受历史影响。 |
 | v0.8.0 · 方向稳定性首轮完成 | [孤立向量与速度突变](experiments/direction/README.md) | 4 像素网格修正使原帧交界处疑似反向次数减少 3.45%，连续实录时序误差只下降 0.009%。暂缓验证，后续检查 3×、4× 局部步长和前景成片偏移。 |
+| v0.8.0 · 可信度与运动分层首轮完成 | [风险地图、前景找回与 GPU 实验](experiments/confidence/README.md) | 取色风险最高的 20% 区域覆盖约 58% 的大误差像素。GPU 候选减少约 3.5% 的多余轮廓，遗漏增加约 0.9%，保留 v0.7.5。 |
+| v0.8.0 · 前景运动复查已暂缓 | [中间层搜索](experiments/ownership/README.md) · [共享原帧验证与结论](experiments/ownership/FINAL.md) | 加入历史判断后，T600 疑似反向从 2334 次降到 2207 次，接近原版 2206 次，但《战神》头部收益消失。两卡连续实录平方误差略增，保留 v0.7.5。 |
+| v0.8.1 · GPU 性能预研 | [成对合成的纹理访问顺序](experiments/fusion081/README.md) | D3D11 两段 4K 实录的整批耗时中位数按组比较，T600 降低 6.53%，AMD 核显降低 38.20%。1,200 张输出一致。T600 在 1080p 和 4K 硬切有回退，保留为独立实验。 |
+| 手部形变反馈 · 初步复查 | [挥手反馈与 2× 轮廓对照](experiments/hand_motion/README.md) | 刚性手形横移出现指尖缺损和指侧残影，竖移较轻。尚未验证真人影视原片及连续播放效果。 |
+| 通用运动轨迹复核 · 暂缓 | [实录、遮挡与 GPU 耗时](experiments/trajectory/README.md) | 实录平方误差仅下降约 0.002%，窄前景未改善。两张卡在 1080p 4× 性能档的整批中位耗时增加约 11%～17%，保留 v0.7.5。 |
 
 ### 快速转镜实验的取舍
 
