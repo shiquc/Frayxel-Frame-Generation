@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frayxel · 转镜取色对比</title>
+<style>
+*{box-sizing:border-box}body{background:#0a1319;color:#e7f1f5;font:16px/1.6 system-ui,"Microsoft Yahei",sans-serif;margin:0}
+main{max-width:1100px;margin:auto;padding:32px 24px}h1{font-size:clamp(22px,4vw,34px);margin:8px 0}p{color:#a6bbc7;margin:6px 0 18px}
+b{color:#66efd2}nav,.labels{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
+label{display:grid;gap:6px;flex:auto;font-size:14px;color:#b9cbd4}
+select{color:#fff;background:#172933;border:1px solid #42616c;border-radius:6px;padding:10px;font-size:16px}
+.labels{margin-top:18px;font-weight:600}#view{position:relative;aspect-ratio:16/9;overflow:hidden;background:#162630;margin:6px 0}
+img{display:block;width:100%;height:100%;object-fit:contain;position:absolute;inset:0;image-rendering:pixelated}
+#left{clip-path:inset(0 50% 0 0)}#mark{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#75f8de;pointer-events:none}
+input{width:100%;margin:10px 0;accent-color:#66efd2;cursor:ew-resize}small{color:#99b6c5}
+</style>
+<main>
+<b>Frayxel　/　D3D11　1080p　3×</b>
+<h1>快速转镜时的人物轮廓</h1>
+<p>取自《战神》第 68 和 71 帧之间。拖动分界线对比同一时刻的像素，拉到两端可看完整局部。</p>
+<nav>
+<label>区域与时刻<select id="sample"></select></label>
+<label>左侧<select id="a"></select></label>
+<label>右侧<select id="b"></select></label>
+</nav>
+<div class="labels"><span id="la"></span><span id="lb"></span></div>
+<div id="view"><img id="right" alt="右侧对照"><img id="left" alt="左侧对照"><div id="mark"></div></div>
+<input id="split" aria-label="左右画面分界线" type="range" min="0" max="100" value="50" step="0.1">
+<small>每个局部为 512 × 288 原始像素，使用无损 PNG。参考帧来自录像，未参与插帧计算。局部静帧仅用于对比边缘，不能反映播放流畅度。</small>
+</main>
+<script>
+const cases=/*SAMPLES*/[], names={base:"默认版",fit:"轨迹修正 · fit",guard:"保留相近色 · guard",reference:"录像参考帧"};
+const el=id=>document.getElementById(id);
+for (const [i,c] of cases.entries()) el("sample").add(new Option(c.title,i));
+for(const s of ["a","b"]) for(const [v,label] of Object.entries(names)) el(s).add(new Option(label,v));
+el("b").value="guard";
+function render(){
+ const imgs=cases[el("sample").value].images;
+ for(const [side,id] of [["left","a"],["right","b"]]){
+  const key=el(id).value;
+  el(side).src=imgs[key];
+  el("l"+id).textContent=names[key];
+ }
+}
+function slide(){
+ const pct=Number(el("split").value);
+ el("left").style.clipPath="inset(0 "+(100-pct)+"% 0 0)";
+ el("mark").style.left=pct+"%";
+}
+for(const s of ["a","b","sample"]) el(s).onchange=render;
+el("split").oninput=slide;
+el("view").style.touchAction="pan-y";
+function drag(e){
+ const rect=el("view").getBoundingClientRect();
+ el("split").value=100*(e.clientX-rect.left)/rect.width;
+ slide();
+}
+el("view").onpointerdown=e=>{el("view").setPointerCapture(e.pointerId);drag(e)};
+el("view").onpointermove=e=>{if(el("view").hasPointerCapture(e.pointerId))drag(e)};
+el("view").ondragstart=()=>false;
+if(cases.length){render();slide()}
+</script>
+</html>
