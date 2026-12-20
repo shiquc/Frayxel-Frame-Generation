@@ -1,5 +1,6 @@
 #pragma once
 #include "sdr_formats.h"
+#include "frayxel.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -38,9 +39,11 @@ struct Pass {
     bool selected(U multiplier, U mask) const {
         if (!rate) return true;
         if (rate != multiplier || !(mask & (1u << (output - 2)))) return false;
-        if (2 * (output - 1) == rate) return true;
-        const bool both = (mask & 1) && (mask & (1u << (rate - 2)));
-        return both == bool(mirror);
+        // Images 0 and 1 are inputs. Phase i writes image i+1.
+        const U i = output - 1;
+        if (2 * i == rate) return true;
+        const bool other = (mask & (1u << (rate - i - 1))) != 0;
+        return other == bool(mirror);
     }
 };
 
@@ -55,7 +58,7 @@ struct Graph {
     Graph(U width, U height, Format format, U multiplier, const float *params, Variants variants = {})
         : w(width), h(height), n(multiplier), input(format), output(outputFormat(format)),
           model(params != nullptr) {
-        if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > 4 || (model && n != 2))
+        if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || (model && n != 2))
             throw std::invalid_argument("Invalid size, multiplier or model");
         if (model) {
             for (size_t i = 0; i < weights.size(); ++i) {
@@ -147,11 +150,11 @@ struct Graph {
                               {0, 1, 0, prior},
                               2,
                               i + 1,
-                              pair ? rate : 0,
+                              pair ? rate - i + 1 : 0,
                               v.realtime ? rate : 0});
         };
         for (U rate = v.realtime ? 2 : n; rate <= n; ++rate) {
-            if (rate > 2) fusion(rate, 1, true);
+            for (U i = 1; 2 * i < rate; ++i) fusion(rate, i, true);
             for (U i = 1; i < rate; ++i)
                 if (v.realtime || 2 * i == rate) fusion(rate, i, false);
         }

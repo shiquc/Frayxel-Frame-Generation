@@ -44,7 +44,7 @@ struct Host {
     ComPtr<ID3D12GraphicsCommandList> cmd;
     ComPtr<ID3D12Fence> fence;
     UINT64 serial = 0;
-    Resource image[5], upload;
+    Resource image[2 + FX_MAX_OUTPUTS], upload;
     U w, h, pitch, bpp;
     static constexpr auto unorm16 = DXGI_FORMAT_R16G16B16A16_UNORM;
     static constexpr auto float16 = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -75,7 +75,7 @@ struct Host {
         bpp = fmt == unorm16 || fmt == float16 ? 8 : 4;
         pitch = (w * bpp + 511) & ~511u;
         upload = buffer(d.Get(), pitch * h * 2, false);
-        for (U i = 0; i < 5; ++i) {
+        for (U i = 0; i < 2 + FX_MAX_OUTPUTS; ++i) {
             D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
             D3D12_RESOURCE_DESC desc{D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                                      0,
@@ -122,7 +122,7 @@ struct Host {
         Input in{sizeof(in), 0, rate, mask, id, id};
         in.commands = cmd.Get();
         in.current = image[0].Get();
-        for (U j = 0; j < 3; ++j)
+        for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
             if (mask & (1u << j)) in.outputs[j] = image[j + 2].Get();
         return in;
     }

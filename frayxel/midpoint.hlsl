@@ -940,7 +940,7 @@ void compose(uint2 id : SV_DispatchThreadID) {
 
 #ifdef FX_TIMED_PAIR
 // Evaluate t and 1-t together so the compiler can reuse both source pixels
-// and the initial flow sample. Keep the dedicated midpoint path for 4x.
+// and the initial flow sample. Keep the dedicated midpoint path for even rates.
 FX_STORE RWTexture2D<float4> mirroredImage : register(u4);
 [numthreads(16,4,1)]
 void composeAt(uint2 id : SV_DispatchThreadID) {
@@ -1044,6 +1044,8 @@ void gather(uint index : SV_DispatchThreadID) {
 // extends beyond the tile. Rejected tiles keep the normal flow output.
 RWTexture2D<float4> secondFrame : register(u4);
 RWTexture2D<float4> thirdFrame : register(u5);
+RWTexture2D<float4> fourthFrame : register(u6);
+RWTexture2D<float4> fifthFrame : register(u7);
 groupshared int2 hintLo, hintHi, changeLo, changeHi;
 groupshared int2 loA, hiA, loB, hiB;
 groupshared uint invalid;
@@ -1061,7 +1063,9 @@ float3 spritePixel(int2 p, int2 offset, int2 first, int2 last, float3 bg) {
 void putSprite(uint i, uint2 dst, float4 color) {
     if (i == 1) outputImage[dst] = color;
     else if (i == 2) secondFrame[dst] = color;
-    else thirdFrame[dst] = color;
+    else if (i == 3) thirdFrame[dst] = color;
+    else if (i == 4) fourthFrame[dst] = color;
+    else fifthFrame[dst] = color;
 }
 
 [numthreads(16,16,1)]
@@ -1156,7 +1160,7 @@ void sprite(uint2 tile : SV_GroupID, uint2 local : SV_GroupThreadID, uint lane :
     end = min(end, int2(size)-1);
     if (any(begin > end) || any(begin < start) || any(end >= stop)) return;
     for (int k = 1; k < n; ++k) {
-        // Bits 4..6 suppress writes to omitted output slots.
+        // Bits 4..8 suppress writes to omitted output slots.
         if (passValue & (1u << (k + 3))) continue;
         int2 shift = int2(round(float2((n-k)*loA + k*loB) / n)) - loA;
         for (int yy = begin.y + local.y; yy <= end.y; yy += 16) {

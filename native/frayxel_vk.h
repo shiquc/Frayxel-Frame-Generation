@@ -16,7 +16,7 @@ typedef struct FxVulkan FxVulkan;
 // Both inputs sampled. Outputs storage, distinct and disjoint from inputs.
 // RGBA8, A2B10G10R10_PACK32, RGBA16 UNORM or RGBA16_SFLOAT. BGRA8 input
 // requires RGBA8 output. The host guarantees the declared image metadata.
-// Two to four times. Supply multiplier-1 outputs. Optional 121 weights for 2x.
+// Two to six times. Supply multiplier-1 outputs. Optional 121 weights for 2x.
 // The device must outlive the context. Keep images alive while bound.
 // Creates views for the initial binding in slot 0.
 FXVK_API FxVulkan* fxCreateVulkan(VkPhysicalDevice physical, VkDevice device,

@@ -21,9 +21,9 @@ int main(int argc, char **argv) try {
     }
     d.Format = dxgiFormats[p.output];
     d.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
-    ComPtr<ID3D11Texture2D> out[3], staging;
-    ComPtr<ID3D11UnorderedAccessView> views[3];
-    ID3D11UnorderedAccessView *slots[3]{};
+    ComPtr<ID3D11Texture2D> out[FX_MAX_OUTPUTS], staging;
+    ComPtr<ID3D11UnorderedAccessView> views[FX_MAX_OUTPUTS];
+    ID3D11UnorderedAccessView *slots[FX_MAX_OUTPUTS]{};
     for (U i = 0; i < p.n - 1; ++i) {
         check(host.device->CreateTexture2D(&d, nullptr, &out[i]));
         check(host.device->CreateUnorderedAccessView(out[i].Get(), nullptr, &views[i]));

@@ -60,7 +60,7 @@ int32_t getCaps(ID3D11Device* d, FxRtCaps11* caps) {
         desc.Query = D3D11_QUERY_TIMESTAMP;
         if (SUCCEEDED(d->CreateQuery(&desc, &stamp))) caps->flags |= FXRT_CAP_TIMING;
     }
-    caps->maxFlowMultiplier = 4;
+    caps->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     caps->maxModelMultiplier = 2;
     return FXRT_OK;
 }
@@ -125,10 +125,10 @@ int32_t submit(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out) try {
     if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult11");
     *out = {sizeof(*out), 0, 0, 0};
     if (!s || !fits(in) || !in->current || (in->flags & ~FXRT_RESET_BEFORE) ||
-        in->multiplier < 2 || in->multiplier > (s->model ? 2u : 4u) ||
+        in->multiplier < 2 || in->multiplier > (s->model ? 2u : FX_MAX_FLOW_MULTIPLIER) ||
         in->outputMask >= (1u << (in->multiplier - 1)))
         return fail(FXRT_INVALID, "Invalid stream, input, flags, multiplier or mask");
-    for (unsigned i = 0; i < 3; ++i)
+    for (unsigned i = 0; i < FX_MAX_OUTPUTS; ++i)
         if (bool(in->outputs[i]) != bool(in->outputMask & (1u << i)))
             return fail(FXRT_INVALID, "Output pointers must match outputMask");
 
@@ -245,10 +245,10 @@ int32_t pollTiming(FxRtStream11* s, FxRtTiming11* out) {
 } // namespace
 
 int32_t fxGetRealtimeApiD3D11(uint32_t abi, FxRtApi11* api) {
-    if (!fits(api)) return fail(FXRT_INVALID, "Expected full V1 API table");
+    if (!fits(api)) return fail(FXRT_INVALID, "Expected full V2 API table");
     *api = {sizeof(*api)};
-    if (abi != FXRT_ABI_V1) return fail(FXRT_ABI_MISMATCH, "Unsupported realtime ABI");
-    *api = {sizeof(*api), FXRT_ABI_V1, getCaps, create, queryFormat, submit,
+    if (abi != FXRT_ABI_V2) return fail(FXRT_ABI_MISMATCH, "Unsupported realtime ABI");
+    *api = {sizeof(*api), FXRT_ABI_V2, getCaps, create, queryFormat, submit,
         [](FxRtStream11* s) { if (s) s->valid = false; },
         [](FxRtStream11* s) { delete s; },
         []() -> const char* { return diagnostic; }, pollTiming};

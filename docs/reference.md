@@ -12,6 +12,8 @@
 .\build\Release\frayxel.exe A.png B.png outputs\mid.png --multiplier 2 --luma8
 .\build\Release\frayxel.exe A.png B.png outputs\triple.png --multiplier 3 --luma8
 .\build\Release\frayxel.exe A.png B.png outputs\quad.png --multiplier 4 --luma8
+.\build\Release\frayxel.exe A.png B.png outputs\five.png --multiplier 5 --luma8
+.\build\Release\frayxel.exe A.png B.png outputs\six.png --multiplier 6 --luma8
 ~~~
 
 |倍率|插值时刻|以上命令的输出|
@@ -19,6 +21,8 @@
 |2×|1/2|`mid.png`|
 |3×|1/3、2/3|`triple-1.png`、`triple-2.png`|
 |4×|1/4、1/2、3/4|`quad-1.png`、`quad-2.png`、`quad-3.png`|
+|5×|1/5、2/5、3/5、4/5|`five-1.png` 至 `five-4.png`|
+|6×|1/6、2/6、3/6、4/6、5/6|`six-1.png` 至 `six-5.png`|
 
 显式指定 `--multiplier` 使用纯光流，可与 `--performance`、`--luma8` 或 `--luma-mixed` 搭配，不能传模型文件。省略倍率时默认使用 2× 融合模型，`--flow-only`、`--half-flow`、`--pixel-art` 或 `--wide-motion` 会改用纯光流。升级时请同步替换 EXE 和 DLL。标准及性能模式的全部倍率都已预编译，开发包无需外置 HLSL。建议解压到新目录，避免旧版同名 HLSL 覆盖内置版本。
 
@@ -71,11 +75,11 @@ C 接口先用 `fxInterpolate` 或 `fxInterpolateRGB`，再调用 `fxInterpolate
 
 [v0.6.7 高分辨率实测](benchmarks/BENCHMARK-v0.6.7.md)提供可选的半分辨率光流。1440p 或 4K 下需要降低 GPU 耗时时，可用 `--multiplier 4 --luma8 --half-flow`。运动估计的宽高各减半，合成仍直接读取全分辨率输入。再加 `--performance` 可省去半像素校正。细线、小物体和运动边缘可能出现更多误差，默认关闭。
 
-Python 使用 `D3D11(luma8=True, half_flow=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetHalfFlow(fx, 1)` 开启，传 `0` 关闭。支持两种内置着色器的 2×、3×、4× 纯光流，模型路径不受影响。短边不足 40 像素时自动使用原光流。
+Python 使用 `D3D11(luma8=True, half_flow=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetHalfFlow(fx, 1)` 开启，传 `0` 关闭。支持两种内置着色器的 2×～6× 纯光流，模型路径不受影响。短边不足 40 像素时自动使用原光流。
 
 [dev19 快速横移实测](benchmarks/BENCHMARK-v0.7.0-dev19.md)覆盖三个后端。内置标准版的全分辨率纯光流在六层金字塔下自动使用带方向检查的宽搜索，适用于 2×、3×、4×。性能版和半分辨率光流默认只做局部搜索。D3D11 用 `--wide-motion`、Python 的 `wide_motion=True` 或 C 的 `fxSetWideMotion(fx, 1)` 显式开启，C 接口传 `0` 可强制关闭。Python 省略该选项或传 `False` 都沿用 DLL 的默认选择。重复纹理与透视变化可能引起误匹配，详见[接入指南](integration.md#快速横移)。
 
-[v0.6.5 像素画实测](benchmarks/BENCHMARK-v0.6.5.md)针对纯色背景上独立移动的小图案。用 `--multiplier 4 --luma8 --pixel-art` 试用，支持 2×、3× 和 4×。Python 用 `D3D11(luma8=True, pixel_art=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetPixelArt(fx, 1)` 开启，传 `0` 关闭。仅支持内置着色器的纯光流路径。默认关闭，3D 游戏建议保持关闭。角色落地、突然转向或中途被遮挡时仍可能错位。
+[v0.6.5 像素画实测](benchmarks/BENCHMARK-v0.6.5.md)针对纯色背景上独立移动的小图案。用 `--multiplier 4 --luma8 --pixel-art` 试用，支持 2×～6×。Python 用 `D3D11(luma8=True, pixel_art=True)` 配合 `interpolate_batch` 或 `interpolate(..., flow_only=True)`。C 接口用 `fxSetPixelArt(fx, 1)` 开启，传 `0` 关闭。仅支持内置着色器的纯光流路径。默认关闭，3D 游戏建议保持关闭。角色落地、突然转向或中途被遮挡时仍可能错位。
 
 [v0.6.4 RGB 回读实测](benchmarks/BENCHMARK-v0.6.4.md)覆盖内存接口和精度切换。只需要 RGB 时可调用 `fxInterpolateRGB`，输入仍为两张 RGBA8，输出缓冲区为连续的 `(倍率 - 1) × 宽 × 高 × 3` 字节。内置着色器在 GPU 上打包，自定义 HLSL 由 CPU 去掉透明通道。Python 纯光流单帧和批量接口使用内置着色器时自动选择新路径。原有 RGBA 与纹理接口保持兼容。
 
@@ -83,7 +87,7 @@ Python 使用 `D3D11(luma8=True, half_flow=True)` 配合 `interpolate_batch` 或
 
 [v0.6.2 实测](benchmarks/BENCHMARK-v0.6.2.md)记录启动耗时、批量回读和 Python 转换开销。C/C++ 可向两个创建函数传入 `FX_SHADER_STANDARD` 或 `FX_SHADER_PERFORMANCE`，通过 `fxUsesEmbeddedShaders(fx)` 检查是否使用内置着色器。
 
-CLI 优先读取 EXE 旁的同名 HLSL。Python 标准模式优先读取包内的 `midpoint.hlsl`，性能模式优先读取 DLL 旁的 `midpoint-performance.hlsl`。文件与内置源码逐字节一致时复用预编译结果，有差异时动态编译。显式指定的路径必须存在。自定义着色器在创建时读取一次，首次 3× / 4× 按需从同一份源码编译额外入口。修改源码后请重建上下文。
+CLI 优先读取 EXE 旁的同名 HLSL。Python 标准模式优先读取包内的 `midpoint.hlsl`，性能模式优先读取 DLL 旁的 `midpoint-performance.hlsl`。文件与内置源码逐字节一致时复用预编译结果，有差异时动态编译。显式指定的路径必须存在。自定义着色器在创建时读取一次，首次 3×～6× 按需从同一份源码编译额外入口。修改源码后请重建上下文。
 
 [连续帧验证](benchmarks/BENCHMARK-v0.6-validation.md)覆盖 15 个镜头、3,454 次过渡。3× 和 4× 在两张插帧之间的运动边缘误差较高，尤其要留意 2D 小物体。使用 `python -m frayxel.batch_sequence data/test runs/temporal.csv` 复测。
 

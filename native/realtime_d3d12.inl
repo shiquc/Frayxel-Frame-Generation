@@ -16,7 +16,7 @@ struct Native12 {
     UINT64 frequency = 0;
     std::array<Slot, FXRT_SLOT_COUNT> jobs;
 
-    Native12(ID3D12Device *d, ID3D12CommandQueue *q) : fx(d, 4, nullptr), type(q->GetDesc().Type) {}
+    Native12(ID3D12Device *d, ID3D12CommandQueue *q) : fx(d, FX_MAX_FLOW_MULTIPLIER, nullptr), type(q->GetDesc().Type) {}
     void timers(ID3D12CommandQueue *q) {
         check(q->GetTimestampFrequency(&frequency));
         D3D12_QUERY_HEAP_DESC desc{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 3};
@@ -79,7 +79,7 @@ struct Native12 {
         return p;
     }
     void bind(const Input &in, Snapshot &p) {
-        if (fxBindD3D12(&fx, in.slot, p.texture.Get(), in.current, in.outputs, 3, nullptr, 0))
+        if (fxBindD3D12(&fx, in.slot, p.texture.Get(), in.current, in.outputs, FX_MAX_OUTPUTS, nullptr, 0))
             throw std::runtime_error(fxErrorD3D12());
     }
     void encode(const Input &in, Snapshot &p, U mask, bool timed) {
@@ -144,7 +144,7 @@ int32_t caps12(ID3D12CommandQueue *q, FxRtCaps *out) try {
     UINT64 hz = 0;
     out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT;
     if (SUCCEEDED(q->GetTimestampFrequency(&hz)) && hz) out->flags |= FXRT_CAP_TIMING;
-    out->maxFlowMultiplier = 4;
+    out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;
 } catch (...) {
     return rt::exception();
@@ -186,7 +186,7 @@ int32_t submitted12(FxRtStream12 *s, U i, ID3D12Fence *fence, uint64_t value) tr
 int32_t fxGetRealtimeApiD3D12(U abi, FxRtApi12 *api) {
     if (!rt::fits(api)) return rt::fail(FXRT_INVALID, "Expected full API table");
     *api = {sizeof(*api)};
-    if (abi != FXRT_ABI_V1) return rt::fail(FXRT_ABI_MISMATCH, "Unsupported ABI");
+    if (abi != FXRT_ABI_V2) return rt::fail(FXRT_ABI_MISMATCH, "Unsupported ABI");
     using A = rt::Api<FxRtStream12>;
     *api = {sizeof(*api), abi,       caps12,   create12,   A::query, A::record, submitted12,
             A::cancel,    A::retire, A::reset, A::destroy, A::error, A::poll,   A::bytes};

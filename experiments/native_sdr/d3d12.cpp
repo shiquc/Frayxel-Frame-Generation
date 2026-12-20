@@ -89,7 +89,7 @@ int main(int argc, char **argv) try {
                                                : D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                          nullptr, IID_PPV_ARGS(&images[i])));
     }
-    ID3D12Resource *outputs[3]{};
+    ID3D12Resource *outputs[FX_MAX_OUTPUTS]{};
     for (U i = 0; i < p.n - 1; ++i)
         outputs[i] = images[2 + i].Get();
     if (fxCreateD3D12(d.Get(), images[0].Get(), images[1].Get(), p.n, outputs, 0, nullptr) ||

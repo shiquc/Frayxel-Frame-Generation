@@ -14,6 +14,7 @@ extern "C" {
 
 // A context holds a D3D11 device reference. Use it on one thread at a time.
 // adapter = -1 selects the hardware adapter with the most dedicated memory.
+enum { FX_MAX_FLOW_MULTIPLIER = 6, FX_MAX_OUTPUTS = FX_MAX_FLOW_MULTIPLIER - 1 };
 typedef struct FxContext FxContext;
 typedef struct FxTiming {
     double flow_ms;
@@ -76,7 +77,7 @@ FX_API int fxMidpoint(FxContext* context, unsigned width, unsigned height,
                       const uint8_t* a, const uint8_t* b, const float* weights,
                       uint8_t* result, FxTiming* timing);
 
-// Pure flow, multiplier 2..4. Estimate once and emit multiplier-1 frames
+// Pure flow, multiplier 2..6. Estimate once and emit multiplier-1 frames
 // at t = 1/multiplier, ..., (multiplier-1)/multiplier, in that order.
 // results: tightly packed consecutive RGBA8 frames. Timing covers the batch.
 FX_API int fxInterpolate(FxContext* context, unsigned width, unsigned height,

@@ -111,12 +111,12 @@ template <class S> struct Api {
         if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
         *out = {sizeof(*out)};
         if (!s || !fits(in) || !in->commands || !in->current || in->slot >= FXRT_SLOT_COUNT ||
-            in->multiplier < 2 || in->multiplier > 4 || (in->flags & ~FXRT_RESET_BEFORE) ||
+            in->multiplier < 2 || in->multiplier > FX_MAX_FLOW_MULTIPLIER || (in->flags & ~FXRT_RESET_BEFORE) ||
             in->outputMask >= (1u << (in->multiplier - 1)))
             return fail(FXRT_INVALID, "Invalid input, slot, flags, multiplier or output mask");
         U i = in->slot;
         if (s->staged != FXRT_SLOT_COUNT || s->frames[i].snapshot) return FXRT_NOT_READY;
-        for (U j = 0; j < 3; ++j) {
+        for (U j = 0; j < FX_MAX_OUTPUTS; ++j) {
             auto dst = in->outputs[j];
             if (bool(dst) != bool(in->outputMask & (1u << j)) || dst == in->current)
                 return fail(FXRT_INVALID, "Output mask or input alias");

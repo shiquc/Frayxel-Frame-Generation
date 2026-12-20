@@ -20,7 +20,7 @@ foreach(path IN LISTS paths)
     string(JSON files SET "${files}" "${path}" "\"${hash}\"")
 endforeach()
 file(WRITE "${root}/manifest.json" "{
-  \"version\": \"@PROJECT_VERSION@\", \"abi\": 65536,
+  \"version\": \"@PROJECT_VERSION@\", \"abi\": 131072,
   \"architecture\": \"x64\", \"backends\": ${backends}, \"configuration\": \"${CMAKE_INSTALL_CONFIG_NAME}\",
   \"sha256\": ${files}
 }\n")

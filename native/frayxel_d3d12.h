@@ -11,7 +11,7 @@ extern "C" {
 #endif
 enum { FX12_SLOT_COUNT = 3 };
 typedef struct FxD3D12 FxD3D12;
-// Initial bindings for slot 0, 2..4x. Two single-mip SDR textures of equal size and format.
+// Initial bindings for slot 0, 2..6x. Two single-mip SDR textures of equal size and format.
 // RGBA8, RGB10A2, RGBA16 UNORM or RGBA16F. BGRA8 input uses RGBA8 output.
 // Supply exactly multiplier-1 distinct matching UAV textures. Optional 121
 // finite weights for 2x only, copied on creation. Context retains resources.

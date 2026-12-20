@@ -28,8 +28,8 @@ int main() try {
 #else
     auto getApi = &fxGetRealtimeApiD3D11;
 #endif
-    const bool loaded = getApi && getApi(FXRT_ABI_V1, &api) == FXRT_OK &&
-        api.abiVersion == FXRT_ABI_V1 && api.structSize >= sizeof(api) &&
+    const bool loaded = getApi && getApi(FXRT_ABI_V2, &api) == FXRT_OK &&
+        api.abiVersion == FXRT_ABI_V2 && api.structSize >= sizeof(api) &&
         api.create && api.destroy && api.queryFormat && api.submit && api.lastError && api.reset;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
@@ -56,10 +56,10 @@ int main() try {
     ComPtr<ID3D11ShaderResourceView> current;
     check(device->CreateTexture2D(&desc, nullptr, &input));
     check(device->CreateShaderResourceView(input.Get(), nullptr, &current));
-    ComPtr<ID3D11UnorderedAccessView> uav[3];
-    ComPtr<ID3D11ShaderResourceView> generated[3];
+    ComPtr<ID3D11UnorderedAccessView> uav[FX_MAX_OUTPUTS];
+    ComPtr<ID3D11ShaderResourceView> generated[FX_MAX_OUTPUTS];
     desc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
-    if (stream) for (int i = 0; i < 3; ++i) {
+    if (stream) for (int i = 0; i < FX_MAX_OUTPUTS; ++i) {
         ComPtr<ID3D11Texture2D> image;
         check(device->CreateTexture2D(&desc, nullptr, &image));
         check(device->CreateUnorderedAccessView(image.Get(), nullptr, &uav[i]));
@@ -69,7 +69,7 @@ int main() try {
     std::vector<uint32_t> pixels(desc.Width * desc.Height);
     uint64_t id = 0;
     unsigned total = 0;
-    for (unsigned count : {1u, 1u, 3u, 0u, 2u, 1u, 1u}) {
+    for (unsigned count : {1u, 1u, 3u, 0u, 2u, 1u, 1u, 4u, 5u}) {
         ++id;
         for (size_t i = 0; i < pixels.size(); ++i)
             pixels[i] = 0xff000000u | uint32_t((i + id * 5) % desc.Width) * 0x8080u;
@@ -99,7 +99,7 @@ int main() try {
         std::cout << "original " << id << '\n';
     }
     std::cout << "generated total: " << total << '\n';
-    return loaded && total != 7 ? 1 : 0;
+    return loaded && total != 16 ? 1 : 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

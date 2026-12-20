@@ -20,7 +20,7 @@ typedef struct FxRtInputVk {
     VkFormat format;
     VkCommandBuffer commands;
     VkImage current;
-    VkImage outputs[3]; // null iff bit i is clear, time (i+1)/multiplier
+    VkImage outputs[FX_MAX_OUTPUTS]; // null iff bit i is clear, time (i+1)/multiplier
 } FxRtInputVk;
 
 typedef struct FxRtApiVk {

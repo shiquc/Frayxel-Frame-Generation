@@ -3,7 +3,7 @@
 #include <algorithm>
 
 using Pixels = std::vector<U>;
-using Batch = std::array<Pixels, 3>;
+using Batch = std::array<Pixels, FX_MAX_OUTPUTS>;
 static void require(bool ok, const char *message) {
     if (!ok) throw std::runtime_error(message);
 }
@@ -33,12 +33,12 @@ struct Test : Host {
     void init(U adapter) {
         open(adapter);
         Api shortTable{sizeof(api) - 1};
-        require(direct(FXRT_ABI_V1, &shortTable) == FXRT_INVALID && direct(0, &api) == FXRT_ABI_MISMATCH,
+        require(direct(FXRT_ABI_V2, &shortTable) == FXRT_INVALID && direct(0x00010000u, &api) == FXRT_ABI_MISMATCH,
                 "Bad ABI accepted");
-        ok(direct(FXRT_ABI_V1, &api), api);
+        ok(direct(FXRT_ABI_V2, &api), api);
         FxRtCaps info{sizeof(info)};
         ok(caps(api, &info), api);
-        require(info.maxFlowMultiplier == 4 && (info.flags & FXRT_CAP_SELECT) && !info.maxModelMultiplier,
+        require(info.maxFlowMultiplier == 6 && (info.flags & FXRT_CAP_SELECT) && !info.maxModelMultiplier,
                 "caps");
         timed = (info.flags & FXRT_CAP_TIMING) != 0;
         start();
@@ -60,8 +60,8 @@ struct Test : Host {
         VkDeviceMemory mem{};
         U bytes = w * h * bpp;
         if (mask) {
-            buffer(readback, mem, bytes * 3, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-            for (U j = 0; j < 3; ++j)
+            buffer(readback, mem, bytes * FX_MAX_OUTPUTS, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
                 if (mask & (1u << j)) {
                     VkBufferImageCopy copy{};
                     copy.bufferOffset = j * bytes;
@@ -78,8 +78,8 @@ struct Test : Host {
             vkCmdPipelineBarrier(cmd, transfer, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
         }
 #else
-        auto readback = buffer(d.Get(), 3 * pitch * h, true);
-        for (U j = 0; j < 3; ++j)
+        auto readback = buffer(d.Get(), FX_MAX_OUTPUTS * pitch * h, true);
+        for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
             if (mask & (1u << j)) {
                 auto *out = image[j + 2].Get();
                 D3D12_TEXTURE_COPY_LOCATION dst{readback.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
@@ -113,7 +113,7 @@ struct Test : Host {
 #else
         check(readback->Map(0, nullptr, &ptr));
 #endif
-        for (U j = 0; j < 3; ++j)
+        for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
             if (mask & (1u << j)) {
                 result[j].resize(w * h * bpp / 4);
                 for (U y = 0; y < h; ++y)
@@ -193,7 +193,8 @@ struct Test : Host {
         };
         frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, row);
         U id = 1;
-        for (auto [rate, mask] : {std::pair{4u, 7u}, {3u, 2u}, {2u, 1u}, {4u, 3u}, {4u, 4u}}) {
+        for (auto [rate, mask] : {std::pair{4u, 7u}, {3u, 2u}, {2u, 1u}, {4u, 3u}, {4u, 4u},
+                                  {5u, 15u}, {6u, 31u}, {6u, 10u}, {5u, 4u}}) {
             auto batch = frame(id, id + 1, rate, mask, 0, false, row);
             for (U j = 0; j < rate - 1; ++j) {
                 if (!(mask & (1u << j))) continue;
@@ -206,7 +207,7 @@ struct Test : Host {
         }
     }
     static void compare(const Batch &actual, const Batch &expected, U mask) {
-        for (U j = 0; j < 3; ++j)
+        for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
             if (mask & (1u << j)) {
                 if (actual[j].empty() || actual[j] != expected[j]) {
                     auto index = std::mismatch(actual[j].begin(), actual[j].end(), expected[j].begin()).first -
@@ -284,6 +285,13 @@ struct Test : Host {
         in = input(2, 4, 7);
         in.outputs[2] = in.outputs[0];
         require(api.record(stream, &in, &r) == FXRT_INVALID, "alias");
+        in = input(2, 6, 31);
+        in.outputs[4] = in.outputs[0];
+        require(api.record(stream, &in, &r) == FXRT_INVALID, "fifth alias");
+        in = input(2, 6, 32);
+        require(api.record(stream, &in, &r) == FXRT_INVALID, "sixth slot");
+        in = input(2, 7, 0);
+        require(api.record(stream, &in, &r) == FXRT_INVALID, "rate");
         in = input(2, 2, 3);
         require(api.record(stream, &in, &r) == FXRT_INVALID, "mask");
         discard();
@@ -325,13 +333,14 @@ struct Test : Host {
         for (bool fast : {false, true}) {
             start(fast);
             cuts();
-            for (U rate : {3u, 4u}) {
+            for (U rate : {3u, 4u, 5u, 6u}) {
                 frame(0, 1, rate, 0, FXRT_RESET_BEFORE);
                 auto all = frame(1, 2, rate, (1u << (rate - 1)) - 1);
-                for (U j = 0; j < rate - 1; ++j) {
+                const U full = (1u << (rate - 1)) - 1;
+                if (!fast) compare(all, baseline(1, 2, rate), full);
+                for (U mask = 1; mask < full; ++mask) {
                     frame(0, 1, rate, 0, FXRT_RESET_BEFORE);
-                    auto single = frame(1, 2, rate, 1u << j);
-                    compare(single, all, 1u << j);
+                    compare(frame(1, 2, rate, mask), all, mask);
                 }
             }
         }

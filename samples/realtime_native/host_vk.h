@@ -25,8 +25,8 @@ struct Host {
     U bpp = 4;
     static constexpr auto unorm16 = VK_FORMAT_R16G16B16A16_UNORM;
     static constexpr auto float16 = VK_FORMAT_R16G16B16A16_SFLOAT;
-    VkImage image[5]{};
-    VkDeviceMemory memory[5]{}, staging{};
+    VkImage image[2 + FX_MAX_OUTPUTS]{};
+    VkDeviceMemory memory[2 + FX_MAX_OUTPUTS]{}, staging{};
     VkBuffer upload{};
     static constexpr auto rgba = VK_FORMAT_R8G8B8A8_UNORM;
     static constexpr auto rgb10 = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -35,7 +35,7 @@ struct Host {
     static constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
     static constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     void release() {
-        for (U i = 0; i < 5; ++i) {
+        for (U i = 0; i < 2 + FX_MAX_OUTPUTS; ++i) {
             vkDestroyImage(d, image[i], nullptr);
             vkFreeMemory(d, memory[i], nullptr);
             image[i] = {};
@@ -154,7 +154,7 @@ struct Host {
         format = fmt;
         bpp = fmt == unorm16 || fmt == float16 ? 8 : 4;
         buffer(upload, staging, w * h * bpp * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        for (U i = 0; i < 5; ++i) {
+        for (U i = 0; i < 2 + FX_MAX_OUTPUTS; ++i) {
             VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
             ci.imageType = VK_IMAGE_TYPE_2D;
             ci.format = i >= 2 && fmt == bgra ? rgba : fmt;
@@ -179,7 +179,7 @@ struct Host {
         check(vkResetCommandPool(d, commands, 0));
         VkCommandBufferBeginInfo ci{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         check(vkBeginCommandBuffer(cmd, &ci));
-        for (U i = 2; i < 5; ++i)
+        for (U i = 2; i < 2 + FX_MAX_OUTPUTS; ++i)
             barrier(i, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                     compute, 0, VK_ACCESS_SHADER_WRITE_BIT);
     }
@@ -206,7 +206,7 @@ struct Host {
         in.width = w;
         in.height = h;
         in.format = format;
-        for (U j = 0; j < 3; ++j)
+        for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
             if (mask & (1u << j)) in.outputs[j] = image[j + 2];
         return in;
     }

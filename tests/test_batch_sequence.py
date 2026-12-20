@@ -65,7 +65,7 @@ class BatchSequenceTests(unittest.TestCase):
                         frame = np.full((32, 32, 3), start + i + offset, dtype=np.uint8)
                         write_rgb(root / "game" / shot / str(start + 1) / (name + ".png"), frame)
             rows = list(evaluate(root, Linear()))
-            self.assertEqual(len(rows), 2 * (6 + 6 + 4))
+            self.assertEqual(len(rows), 2 * (6 + 6 + 4 + 5 + 6))
             self.assertTrue(all(row[-1] is None for row in summarize(rows)))
             self.assertTrue(all(r[5] == r[6] == r[9] == 0 for r in rows))
             self.assertEqual([(r[0], r[1]) for r in rows if r[2:4] == (3, 1)],

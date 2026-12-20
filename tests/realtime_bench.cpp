@@ -25,17 +25,17 @@ int wmain(int argc, wchar_t** argv) try {
     std::wcerr << fxAdapter(host.direct.get()) << L'\n';
     Pair pair(host, w, h);
     pair.upload(a, b);
-    ComPtr<ID3D11UnorderedAccessView> outputs[3]{pair.output};
+    ComPtr<ID3D11UnorderedAccessView> outputs[FX_MAX_OUTPUTS]{pair.output};
     D3D11_TEXTURE2D_DESC desc{};
     pair.target->GetDesc(&desc);
-    for (int i = 1; i < 3; ++i) {
+    for (int i = 1; i < FX_MAX_OUTPUTS; ++i) {
         ComPtr<ID3D11Texture2D> image;
         check(host.device->CreateTexture2D(&desc, nullptr, &image));
         check(host.device->CreateUnorderedAccessView(image.Get(), nullptr, &outputs[i]));
     }
     FxRtApi11 api{sizeof(api)};
-    if (fxGetRealtimeApiD3D11(FXRT_ABI_V1, &api) != FXRT_OK)
-        throw std::runtime_error("Missing realtime V1 API");
+    if (fxGetRealtimeApiD3D11(FXRT_ABI_V2, &api) != FXRT_OK)
+        throw std::runtime_error("Missing realtime V2 API");
     auto expect = [&](int status, int wanted) {
         if (status != wanted)
             throw std::runtime_error("Unexpected status " + std::to_string(status) + ": " + api.lastError());
@@ -51,7 +51,7 @@ int wmain(int argc, wchar_t** argv) try {
         FxRtStream11* s = nullptr;
         expect(api.create(host.device.Get(), &config, &s), FXRT_OK);
         streams.emplace_back(s, api.destroy);
-        for (UINT rate : {2u, 3u, 4u}) cases.push_back({fast, half, rate, s, 0});
+        for (UINT rate : {2u, 3u, 4u, 5u, 6u}) cases.push_back({fast, half, rate, s, 0});
     }
 
     std::mt19937 random(706);
@@ -77,7 +77,7 @@ int wmain(int argc, wchar_t** argv) try {
             if (out.validMask != in.outputMask || out.currentId != c.id || out.previousId != c.id-1)
                 throw std::runtime_error("Incorrect output batch");
         }
-        // Three samples per stream fit in the SDK ring. Wait only in the benchmark.
+        // Five samples per stream fit in the SDK ring. Wait only in the benchmark.
         host.ctx->Flush();
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         for (const auto& c : cases) {

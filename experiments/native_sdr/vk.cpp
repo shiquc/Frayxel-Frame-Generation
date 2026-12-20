@@ -91,7 +91,7 @@ struct Probe : VkResources {
         open(p.adapter);
         Graph graph(p.w, p.h, p.input, p.n, p.model ? p.weights.data() : nullptr);
         images(graph, true);
-        VkImage outputs[3]{};
+        VkImage outputs[FX_MAX_OUTPUTS]{};
         for (U i = 0; i < p.n - 1; ++i)
             outputs[i] = textures[i + 2].image;
         if (fxCreateVulkan(gpu, d, p.w, p.h, vkFormats[p.input], textures[0].image, textures[1].image, p.n,

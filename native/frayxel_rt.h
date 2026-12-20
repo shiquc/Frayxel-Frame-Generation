@@ -1,8 +1,8 @@
 #pragma once
 #include "frayxel.h"
 
-// Windows x64. Preserve the original D3D11 V1 struct tags and layout.
-#define FXRT_ABI_V1 0x00010000u
+// Windows x64. V2 requires five output slots. Rebuild hosts with these headers.
+#define FXRT_ABI_V2 0x00020000u
 enum {
     FXRT_OK = 0, FXRT_WARMUP = 1, FXRT_HISTORY_ONLY = 2, FXRT_NOT_READY = 3,
     FXRT_INVALID = -1, FXRT_UNSUPPORTED = -2, FXRT_DEVICE_LOST = -3,

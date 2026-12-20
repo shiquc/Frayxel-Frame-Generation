@@ -44,7 +44,7 @@ struct Plan {
         bench = argc == 9 && std::string(argv[8]) == "--bench";
         if (!selfTest && argc != 8 && !bench)
             throw std::invalid_argument(
-                "adapter width height rgba8|bgra8|rgb10|rgba16|half 2|3|4|model pair.bin out.bin [--bench]");
+                "adapter width height rgba8|bgra8|rgb10|rgba16|half 2|3|4|5|6|model pair.bin out.bin [--bench]");
         adapter = std::stoul(argv[1]);
         w = selfTest ? 1024 : std::stoul(argv[2]);
         h = selfTest ? 64 : std::stoul(argv[3]);
@@ -64,7 +64,7 @@ struct Plan {
         output = outputFormat(input);
         model = !selfTest && std::string(argv[5]) == "model";
         n = selfTest ? 4 : model ? 2 : std::stoul(argv[5]);
-        if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > 4)
+        if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > FX_MAX_FLOW_MULTIPLIER)
             throw std::invalid_argument("Invalid size or multiplier");
         pitch = w * bytesPerPixel(input);
         if (selfTest) {

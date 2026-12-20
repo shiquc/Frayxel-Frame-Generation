@@ -17,7 +17,7 @@ typedef struct FxRtInput11 {
     ID3D11ShaderResourceView* current;
     // Bit i selects (i+1)/multiplier. Unused slots MUST be NULL.
     // Zero mask still snapshots current for the next pair.
-    ID3D11UnorderedAccessView* outputs[3];
+    ID3D11UnorderedAccessView* outputs[FX_MAX_OUTPUTS];
 } FxRtInput11;
 
 typedef struct FxRtApi11 {

@@ -113,8 +113,8 @@ int process(wchar_t** args, int argc) {
         const std::wstring arg(args[i]);
         if (arg == L"--multiplier" && !multiplier && i + 1 < argc) {
             const std::wstring number(args[++i]);
-            if (number != L"2" && number != L"3" && number != L"4")
-                throw std::invalid_argument("Use --multiplier 2, 3 or 4");
+            if (number.size() != 1 || number[0] < L'2' || number[0] > L'6')
+                throw std::invalid_argument("Use --multiplier 2 through 6");
             multiplier = number[0] - L'0';
         }
         else if (arg == L"--half-flow" && !halfFlow) halfFlow = true;
@@ -193,8 +193,8 @@ int process(wchar_t** args, int argc) {
 int wmain(int argc, wchar_t** argv) {
     if (argc < 4 || argc > 12) {
         std::wcerr << L"Usage: frayxel.exe A.png B.png midpoint.png [model.json | --flow-only] "
-                      L"[--performance] [--pixel-art] [--wide-motion] [--half-flow] [--luma8 | --luma-mixed] [--multiplier 2|3|4]\n"
-                      L"Explicit multiplier selects pure flow. 3x/4x write name-1.png, name-2.png, ...\n";
+                      L"[--performance] [--pixel-art] [--wide-motion] [--half-flow] [--luma8 | --luma-mixed] [--multiplier 2|3|4|5|6]\n"
+                      L"Explicit multiplier selects pure flow. 3x through 6x write name-1.png, name-2.png, ...\n";
         return 2;
     }
     try {

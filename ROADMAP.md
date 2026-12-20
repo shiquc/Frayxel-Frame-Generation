@@ -21,7 +21,9 @@ OptiScaler 接入已在独立项目完成。Frayxel 负责运动估计、帧合�
 
 [v0.7.0-dev2](docs/benchmarks/BENCHMARK-v0.7.0-dev2.md) 已交付 [D3D11 实时 SDK](docs/integration.md)，包含历史纹理、动态倍率、按需输出、异步计时和独立开发包。宿主通过函数表加载 DLL。原双帧接口保留。
 
-DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成小窗口接入快测。提交 FPS 统计交换链接收的帧，真实游戏的呈现节奏、画质和端到端延迟仍待验证。GameFrame 继续使用 D3D11，保留现有 V1 ABI。
+DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成小窗口接入快测。提交 FPS 统计交换链接收的帧，真实游戏的呈现节奏、画质和端到端延迟仍待验证。使用 D3D11 V1 的宿主升级到 v0.7.3 时需要迁移接口。
+
+[v0.7.3 开发包](packages/Frayxel-SDK-0.7.3-win64.zip) 将纯光流扩展到 5×、6×。三个后端统一使用五输出槽 V2，保留按需生成、历史更新和原有的 2× 模型限制。见[接入指南](docs/integration.md)和[多倍率实测](docs/benchmarks/BENCHMARK-v0.7.3.md)。下一步在宿主侧验证高倍率转镜连续性、丢帧和输入延迟。
 
 [v0.7.2 开发包](packages/Frayxel-SDK-0.7.2-win64.zip) 改进了标准版的遮挡边缘取色，保留亮色 HUD 保护、快速横移优化和自动转场检测。三个后端可独立安装，沿用 V1 接口。见[接入指南](docs/integration.md)和[实测记录](docs/benchmarks/BENCHMARK-v0.7.2.md)。
 

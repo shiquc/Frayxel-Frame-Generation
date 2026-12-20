@@ -20,7 +20,7 @@ struct NativeVk {
     NativeVk(VkPhysicalDevice gpu, VkDevice device) {
         fx.gpu = gpu;
         fx.d = device;
-        fx.n = 4;
+        fx.n = FX_MAX_FLOW_MULTIPLIER;
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(gpu, &props);
         fx.maxSize = std::min(16384u, props.limits.maxImageDimension2D);
@@ -85,7 +85,7 @@ struct NativeVk {
         return p;
     }
     void bind(const Input &in, Snapshot &p) {
-        if (fxBindVulkan(&fx, in.slot, in.width, in.height, in.format, p.image, in.current, in.outputs, 3,
+        if (fxBindVulkan(&fx, in.slot, in.width, in.height, in.format, p.image, in.current, in.outputs, FX_MAX_OUTPUTS,
                          VK_NULL_HANDLE))
             throw std::runtime_error(fxErrorVulkan());
     }
@@ -190,7 +190,7 @@ int32_t capsVk(VkPhysicalDevice gpu, VkDevice d, U family, FxRtCaps *out) try {
     U bits = timestampBits(gpu, family);
     out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT;
     if (bits && bits <= 64 && props.limits.timestampPeriod > 0) out->flags |= FXRT_CAP_TIMING;
-    out->maxFlowMultiplier = 4;
+    out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;
 } catch (...) {
     return rt::exception();
@@ -229,7 +229,7 @@ int32_t submittedVk(FxRtStreamVk *s, U i, VkFence fence) {
 int32_t fxGetRealtimeApiVulkan(U abi, FxRtApiVk *api) {
     if (!rt::fits(api)) return rt::fail(FXRT_INVALID, "Expected full API table");
     *api = {sizeof(*api)};
-    if (abi != FXRT_ABI_V1) return rt::fail(FXRT_ABI_MISMATCH, "Unsupported ABI");
+    if (abi != FXRT_ABI_V2) return rt::fail(FXRT_ABI_MISMATCH, "Unsupported ABI");
     using A = rt::Api<FxRtStreamVk>;
     *api = {sizeof(*api), abi,       capsVk,   createVk,   A::query, A::record, submittedVk,
             A::cancel,    A::retire, A::reset, A::destroy, A::error, A::poll,   A::bytes};

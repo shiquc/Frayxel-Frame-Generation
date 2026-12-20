@@ -153,8 +153,8 @@ struct SlotVk : VkResources {
     }
     // Make views before altering the existing set. If creation fails the
     // host can still record using the previous images.
-    void rebind(const std::array<VkImage, 5> &external, VkSampler sampler) {
-        std::array<VkImageView, 5> views{};
+    void rebind(const std::array<VkImage, FX_MAX_FLOW_MULTIPLIER + 1> &external, VkSampler sampler) {
+        std::array<VkImageView, FX_MAX_FLOW_MULTIPLIER + 1> views{};
         for (U i = 0; i <= graph.n; ++i) {
             if (textures[i].image == external[i]) continue;
             VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -246,7 +246,7 @@ int fxBindVulkan(FxVulkan *fx, U slot, U w, U h, VkFormat input, VkImage a, VkIm
     if (it == vkFormats + Luma || std::min(w, h) < 32 || std::max(w, h) > fx->maxSize)
         throw std::invalid_argument("Unsupported Vulkan size or format");
     Format format = Format(it - vkFormats);
-    std::array<VkImage, 5> external{a, b};
+    std::array<VkImage, FX_MAX_FLOW_MULTIPLIER + 1> external{a, b};
     for (U i = 2; i <= fx->n; ++i) {
         if (fx->variants.realtime && !outputs[i-2]) continue;
         if (!outputs[i - 2]) throw std::invalid_argument("Missing Vulkan output");
@@ -297,7 +297,7 @@ FxVulkan *fxCreateVulkan(VkPhysicalDevice physical, VkDevice device, U w, U h, V
 FxVulkan *fxCreateBudgetedVulkan(VkPhysicalDevice physical, VkDevice device, U w, U h, VkFormat input, VkImage a,
                                  VkImage b, U n, const VkImage *outputs, U count, const float *weights,
                                  uint64_t limit) try {
-    if (!physical || !device || !a || !b || !outputs || n < 2 || n > 4 || count != n - 1)
+    if (!physical || !device || !a || !b || !outputs || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || count != n - 1)
         throw std::invalid_argument("Expected a Vulkan device, two inputs and multiplier-1 outputs");
     auto it = std::find(vkFormats, vkFormats + Luma, input);
     if (it == vkFormats + Luma) throw std::invalid_argument("Unsupported Vulkan SDR format");

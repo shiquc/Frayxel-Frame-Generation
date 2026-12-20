@@ -36,8 +36,9 @@ void sequence(Host& host, bool performance) {
     uint64_t id = 0;
     for (UINT width : {253u, 255u}) {
         constexpr UINT h = 141;
-        Pair input(host, width, h), second(host, width, h), third(host, width, h);
-        Pair* targets[]{&input, &second, &third};
+        Pair input(host, width, h), second(host, width, h), third(host, width, h),
+             fourth(host, width, h), fifth(host, width, h);
+        Pair* targets[]{&input, &second, &third, &fourth, &fifth};
         Pixels a(width*h*4), b(a.size()), blank(a.size());
         FxRtResult11 result{sizeof(result)};
         FxRtInput11 in{sizeof(in)};
@@ -52,7 +53,7 @@ void sequence(Host& host, bool performance) {
             // Same host texture every time; a retained SRV alone would read B twice.
             host.ctx->UpdateSubresource(input.right.Get(), 0, nullptr, b.data(), width*4, 0);
             const float clear[4]{};
-            for (UINT i = 0; i < 3; ++i) {
+            for (UINT i = 0; i < FX_MAX_OUTPUTS; ++i) {
                 auto* uav = targets[i]->output.Get();
                 host.ctx->ClearUnorderedAccessViewFloat(uav, clear);
                 in.outputs[i] = (mask & (1u<<i)) ? uav : nullptr;
@@ -64,7 +65,7 @@ void sequence(Host& host, bool performance) {
             if (status == FXRT_OK && fxInterpolate(host.memory.get(), width, h, a.data(), b.data(), n,
                                                    ref.data(), ref.size(), nullptr))
                 throw std::runtime_error(fxLastError());
-            for (UINT i = 0; i < 3; ++i) {
+            for (UINT i = 0; i < FX_MAX_OUTPUTS; ++i) {
                 if (result.validMask & (1u<<i)) {
                     auto start = ref.begin() + i*b.size();
                     targets[i]->compare(Pixels(start, start+b.size()));
@@ -82,11 +83,11 @@ void sequence(Host& host, bool performance) {
             for (size_t k = 0; k < b.size(); ++k)
                 b[k] = k % 4 == 3 ? 255 : uint8_t((k + id) % 32 + (id % 2 ? 0 : 200));
             host.ctx->UpdateSubresource(input.right.Get(), 0, nullptr, b.data(), width*4, 0);
-            for (UINT i = 0; i < 3; ++i)
+            for (UINT i = 0; i < FX_MAX_OUTPUTS; ++i)
                 in.outputs[i] = mask & (1u << i) ? targets[i]->output.Get() : nullptr;
             expect(api.submit(s.get(), &in, &result), mask ? FXRT_OK : FXRT_WARMUP);
             require(result.validMask == mask, "Scene cut changed output mask");
-            for (UINT i = 0; i < 3; ++i)
+            for (UINT i = 0; i < FX_MAX_OUTPUTS; ++i)
                 if (mask & (1u << i)) targets[i]->compare(i == 2 ? b : a);
             a.swap(b);
         }
@@ -110,6 +111,15 @@ void sequence(Host& host, bool performance) {
         step(3, 3, FXRT_OK);
         step(3, 1, FXRT_OK);
         step(3, 2, FXRT_OK);
+        for (UINT n : {5u, 6u})
+            for (UINT mask = 1; mask < (1u << (n-1)); ++mask)
+                step(n, mask, FXRT_OK);
+        bad = in;
+        bad.outputs[4] = bad.outputs[0];
+        expect(api.submit(s.get(), &bad, &result), FXRT_INVALID);
+        bad = in;
+        bad.structSize -= 2 * sizeof(bad.outputs[0]);
+        expect(api.submit(s.get(), &bad, &result), FXRT_INVALID);
         step(2, 1, FXRT_WARMUP, FXRT_RESET_BEFORE);
         api.reset(s.get());
         step(2, 0, FXRT_WARMUP);
@@ -197,18 +207,18 @@ void modelAndFormat(Host& host) {
 }
 }
 
-int main() try {
-    require(fxGetRealtimeApiD3D11(0, &api) == FXRT_ABI_MISMATCH && !api.submit, "Wrong ABI");
+int main(int argc, char** argv) try {
+    require(fxGetRealtimeApiD3D11(0x00010000u, &api) == FXRT_ABI_MISMATCH && !api.submit, "Wrong ABI");
     api.structSize = 4;
-    require(fxGetRealtimeApiD3D11(FXRT_ABI_V1, &api) == FXRT_INVALID, "Short API");
+    require(fxGetRealtimeApiD3D11(FXRT_ABI_V2, &api) == FXRT_INVALID, "Short API");
     api.structSize = sizeof(api);
-    require(fxGetRealtimeApiD3D11(FXRT_ABI_V1, &api) == FXRT_OK && api.abiVersion == FXRT_ABI_V1,
+    require(fxGetRealtimeApiD3D11(FXRT_ABI_V2, &api) == FXRT_OK && api.abiVersion == FXRT_ABI_V2,
             "API unavailable");
     for (bool performance : {false, true}) {
-        Host host(performance ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD, 0);
+        Host host(performance ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD, argc > 1 ? std::stoul(argv[1]) : 0);
         FxRtCaps11 caps{sizeof(caps)};
         expect(api.getCaps(host.device.Get(), &caps), FXRT_OK);
-        require(caps.maxFlowMultiplier == 4 && caps.maxModelMultiplier == 2, "Caps");
+        require(caps.maxFlowMultiplier == 6 && caps.maxModelMultiplier == 2, "Caps");
         modelAndFormat(host);
         if (!performance) resizeAndOptions(host);
         sequence(host, performance);

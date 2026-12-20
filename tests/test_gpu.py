@@ -88,7 +88,7 @@ class GpuTests(unittest.TestCase):
         for fast in (False, True):
             with D3D11(performance=fast, half_flow=fast, luma8=fast) as gpu:
                 for left, right in ((a, b), (b, a), (red, green)):
-                    for n in (2, 3, 4):
+                    for n in range(2, 7):
                         expected = [left if 2*i <= n else right for i in range(1, n)]
                         np.testing.assert_array_equal(gpu.interpolate_batch(left, right, n), expected)
                 np.testing.assert_array_equal(gpu.interpolate(a, b), a)
@@ -116,7 +116,7 @@ class GpuTests(unittest.TestCase):
         b[30:110, 224:242] = stripe
         for end in (a, b):
             left, right = gpu._inputs(a, end)
-            for n in (2, 3, 4):
+            for n in range(2, 7):
                 with self.subTest(static=end is a, multiplier=n):
                     ref = gpu.interpolate_batch(a, end, n)
                     rgba = np.empty((n-1, h, w, 4), dtype=np.uint8)
@@ -185,10 +185,10 @@ class GpuTests(unittest.TestCase):
                 saved = b.copy()
                 b.fill(0)
                 with self.assertRaises(ValueError):
-                    gpu.interpolate_next(c, 5)
+                    gpu.interpolate_next(c, 7)
                 with self.assertRaisesRegex(RuntimeError, "Seed"):
                     gpu.interpolate_next(c[:-1], 2)
-                for left, right, n in [(saved, c, 3), (c, d, 4), (d, e, 2)]:
+                for left, right, n in [(saved, c, 5), (c, d, 6), (d, e, 2)]:
                     batch = gpu.interpolate_next(right, n)
                     self.assertTrue(batch.flags.owndata and batch.flags.c_contiguous)
                     np.testing.assert_array_equal(batch, reference.interpolate_batch(left, right, n))
@@ -228,11 +228,11 @@ class GpuTests(unittest.TestCase):
             np.testing.assert_array_equal(gpu.interpolate(a, a, flow_only=True), a)
             mid = gpu.interpolate(a, b, flow_only=True)
             model = gpu.interpolate(a, b)
-            for n in (2, 3, 4):
+            for n in (2, 3, 4, 6):
                 frames = gpu.interpolate_batch(a, b, n)
                 self.assertEqual(frames.shape, (n-1, *a.shape))
                 np.testing.assert_allclose(frames, gpu.interpolate_batch(b, a, n)[::-1], atol=1)
-                if n != 3:
+                if n % 2 == 0:
                     np.testing.assert_array_equal(frames[n//2-1], mid)
                 for i, image in enumerate(frames, 1):
                     truth = pattern(48*i//n)[roi].astype(np.float32)
@@ -299,13 +299,13 @@ class GpuTests(unittest.TestCase):
                 toggle = gpu.lib.fxSetPixelArt
                 self.assertNotEqual(toggle(None, 1), 0)
                 self.assertNotEqual(toggle(gpu.handle, 2), 0)
-                for n in (2, 3, 4):
+                for n in range(2, 7):
                     batch = gpu.interpolate_batch(a, b, n)
                     for i, im in enumerate(batch, 1):
-                        target = frame(101 + 36*i//n, 99 + 24*i//n)
+                        target = frame(101 + round(36*i/n), 99 + round(24*i/n))
                         np.testing.assert_array_equal(im[99:144, 101:155], target[99:144, 101:155])
                     np.testing.assert_allclose(batch, gpu.interpolate_batch(b, a, n)[::-1], atol=1)
-                    if n != 3:
+                    if n % 2 == 0:
                         np.testing.assert_array_equal(batch[n//2-1], gpu.interpolate(a, b, flow_only=True))
                 changed = b.copy()
                 changed[127, 140] = (7, 83, 123)
@@ -319,24 +319,24 @@ class GpuTests(unittest.TestCase):
                 for result, (x, y) in zip(rejected, cases):
                     np.testing.assert_array_equal(result, gpu.interpolate_batch(x, y, 4))
                 np.testing.assert_array_equal(model, gpu.interpolate(a, b))
-                self.assertFalse(np.array_equal(batch, gpu.interpolate_batch(a, b, 4)))
+                self.assertFalse(np.array_equal(batch, gpu.interpolate_batch(a, b, n)))
 
     def test_batch(self):
         a, _, b = synthetic(39)
         a, b = (np.tile(frame, (2, 2, 1))[:-1, :-1] for frame in (a, b))
         a[141, 240:260] = b[141, 240:260] = 255
-        for invalid in (1, 5, -1, True, 3.0, "4"):
+        for invalid in (1, 7, -1, True, 3.0, "4"):
             with self.assertRaises(ValueError):
                 self.gpu.interpolate_batch(a, b, invalid)
         with D3D11(luma8=True) as gpu:
             reference = gpu.interpolate(a, b, flow_only=True)
-            for n in (2, 3, 4):
+            for n in range(2, 7):
                 result = gpu.interpolate_batch(a, b, n)
                 self.assertEqual(result.shape, (n-1, *a.shape))
                 self.assertEqual(result.dtype, np.uint8)
                 self.assertTrue(result.flags.c_contiguous and result.flags.owndata)
                 self.assertTrue(np.all(result[:, 141, 240:260] == 255))
-                if n != 3:
+                if n % 2 == 0:
                     np.testing.assert_array_equal(result[n//2-1], reference)
                 np.testing.assert_allclose(result, gpu.interpolate_batch(b, a, n)[::-1], atol=1)
                 for frame in gpu.interpolate_batch(a, a, n):
@@ -345,14 +345,15 @@ class GpuTests(unittest.TestCase):
             gpu.interpolate_batch(a, b, 3)
 
     def test_batch_timestamps(self):
-        # A horizontal pan by 12 pixels gives exact integer positions at
+        # A horizontal pan by 10 or 12 pixels gives exact integer positions at
         # every supported timestamp. Ignore the newly exposed border.
         rng = np.random.default_rng(611)
         a = rng.integers(0, 256, (192, 320, 3), dtype=np.uint8)
-        b = np.roll(a, 12, axis=1)
-        for n in (3, 4):
+        for n in range(3, 7):
+            distance = 10 if n == 5 else 12
+            b = np.roll(a, distance, axis=1)
             for i, frame in enumerate(self.gpu.interpolate_batch(a, b, n), 1):
-                target = np.roll(a, 12 * i // n, axis=1)
+                target = np.roll(a, distance * i // n, axis=1)
                 error = np.abs(frame.astype(float) - target)[32:-32, 32:-32]
                 self.assertLess(error.mean(), 8)
 
@@ -798,7 +799,7 @@ class GpuTests(unittest.TestCase):
         strokes[70:75, 126:131] = False
         for color in ((0, 255, 0), (255, 0, 0), (0, 255, 255)):
             a[strokes] = b[strokes] = color
-            for n in (2, 3, 4):
+            for n in range(2, 7):
                 for image in self.gpu.interpolate_batch(a, b, n):
                     np.testing.assert_array_equal(image[strokes], a[strokes])
 

@@ -16,7 +16,7 @@ typedef struct FxRtInput12 {
     uint32_t slot; // 0..2, must have retired before reuse
     ID3D12GraphicsCommandList *commands;
     ID3D12Resource *current;
-    ID3D12Resource *outputs[3]; // null iff bit i is clear, time (i+1)/multiplier
+    ID3D12Resource *outputs[FX_MAX_OUTPUTS]; // null iff bit i is clear, time (i+1)/multiplier
 } FxRtInput12;
 
 typedef struct FxRtApi12 {

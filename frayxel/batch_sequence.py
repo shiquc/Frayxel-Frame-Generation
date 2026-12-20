@@ -75,7 +75,7 @@ def frame_errors(window, frames):
 
 def evaluate(root, gpu):
     for shot in sorted(p for p in Path(root).glob("*/*") if p.is_dir()):
-        pending = {n: [] for n in (2, 3, 4)}
+        pending = {n: [] for n in range(2, 7)}
         for item in stream(shot):
             for n, window in pending.items():
                 window.append(item)
@@ -89,7 +89,7 @@ def evaluate(root, gpu):
 
 def summarize(rows):
     """Pool pixels, never per-frame dB or MAE values."""
-    for n in (2, 3, 4):
+    for n in range(2, 7):
         group = [row for row in rows if row[2] == n]
         if not group:
             continue

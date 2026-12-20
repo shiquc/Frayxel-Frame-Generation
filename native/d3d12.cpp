@@ -217,7 +217,7 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
     auto &current = fx->slots[slot];
     bool resize = !current || current->graph.w != desc.Width || current->graph.h != desc.Height ||
                   current->graph.input != input;
-    std::array<Resource, 5> images;
+    std::array<Resource, FX_MAX_FLOW_MULTIPLIER + 1> images;
     images[0] = a;
     images[1] = b;
     for (U i = 2; i <= n; ++i) {
@@ -316,7 +316,7 @@ FxD3D12 *fxCreateD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U 
 
 FxD3D12 *fxCreateBudgetedD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U n,
                                ID3D12Resource *const *outputs, U count, const float *weights, UINT64 limit) try {
-    if (!d || n < 2 || n > 4 || count != n - 1 || (weights && n != 2))
+    if (!d || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || count != n - 1 || (weights && n != 2))
         throw std::invalid_argument("Invalid D3D12 device, multiplier, model or output count");
     auto fx = std::make_unique<FxD3D12>(d, n, weights);
     fx->limit = limit;

@@ -486,13 +486,13 @@ struct FxContext {
 
     void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
               bool packed = false) {
-        // For 3x and 4x the first and last outputs are symmetric in time.
         const size_t first = firstLevel(settings.passValue != 0);
-        const bool paired = bundle && multiplier > 2 && outputs[0] && outputs[multiplier-2];
-        const UINT passes = multiplier - 1 - (paired ? 1 : 0);
-        for (UINT i = 1; i <= passes; ++i) {
+        for (UINT i = 1; i < multiplier; ++i) {
             if (!outputs[i-1]) continue;
-            const bool mirror = paired && i == 1;
+            // Emit each requested symmetric pair once, at its earlier phase.
+            const UINT other = multiplier - i;
+            const bool mirror = bundle && i != other && outputs[other-1];
+            if (mirror && i > other) continue;
             auto* shader = settings.passValue ? composeFlow.Get() : compose.Get();
             if (2 * i != multiplier) {
                 shader = bundle && !mirror ? singleTime.Get() : composeAt.Get();
@@ -511,7 +511,7 @@ struct FxContext {
                 // are unused, so store the mirrored phase in the same buffer.
                 settings.weights[0] = settings.weights[122];
                 settings.weights[1] = settings.weights[121];
-                ctx->CSSetUnorderedAccessViews(4, 1, &outputs[multiplier-2], nullptr);
+                ctx->CSSetUnorderedAccessViews(4, 1, &outputs[other-1], nullptr);
             }
             run(shader, settings, (settings.width+gx-1)/gx, (settings.height+gy-1)/gy,
                 nullptr, frames->levels[first].flow.srv.Get(), 2, outputs[i-1]);
@@ -533,7 +533,7 @@ struct FxContext {
             run(sprite.Get(), art, (art.width + 127)/128, (art.height + 127)/128,
                 frames->levels[level].luma.srv.Get(), cut.srv.Get(), 2, outputs[0]);
             if (multiplier > 2) {
-                ID3D11UnorderedAccessView* empty[2]{};
+                ID3D11UnorderedAccessView* empty[FX_MAX_OUTPUTS-1]{};
                 ctx->CSSetUnorderedAccessViews(4, multiplier - 2, empty, nullptr);
             }
         }
@@ -681,10 +681,10 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
     try {
         if (!context || !context->immediate || !a || !b || !outputs)
             throw std::invalid_argument("Expected fxCreateD3D11 and valid views");
-        if (multiplier < 2 || multiplier > 4 || count != multiplier - 1)
-            throw std::invalid_argument("Expected 2x to 4x and exactly multiplier-1 outputs");
+        if (multiplier < 2 || multiplier > FX_MAX_FLOW_MULTIPLIER || count != multiplier - 1)
+            throw std::invalid_argument("Expected 2x to 6x and exactly multiplier-1 outputs");
         auto& gpu = *context;
-        std::array<ComPtr<ID3D11Texture2D>, 3> targets;
+        std::array<ComPtr<ID3D11Texture2D>, FX_MAX_OUTPUTS> targets;
         D3D11_TEXTURE2D_DESC size{};
         for (UINT i = 0; i < count; ++i) {
             if (!outputs[i] && allowOmissions) continue;
@@ -722,10 +722,15 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
         }
         const auto settings = fusionSettings(size.Width, size.Height, weights);
         if (validateOnly) return 0;
-        if (outputs[0] || outputs[count-1]) gpu.ensureBatch(multiplier);
+        bool offCentre = false, needSingle = false;
+        for (UINT i = 1; 2*i < multiplier; ++i) {
+            const bool left = outputs[i-1], right = outputs[multiplier-i-1];
+            offCentre |= left || right;
+            needSingle |= left != right;
+        }
+        if (offCentre) gpu.ensureBatch(multiplier);
         gpu.resize(size.Width, size.Height, weights == nullptr);
-        // Create the off-centre single-output shader before recording commands.
-        if (gpu.bundle && bool(outputs[0]) != bool(outputs[count-1])) {
+        if (gpu.bundle && needSingle) {
             if (gpu.firstLevel(true)) {
                 if (!gpu.halfSingleTime) gpu.loadShader(fxshader::HalfSingleTime, gpu.halfSingleTime);
             } else if (!gpu.singleTime) gpu.loadShader(fxshader::SingleTime, gpu.singleTime);
@@ -804,8 +809,8 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
     try {
         if (!context || context->immediate || (!advance && !a) || !b || !result)
             throw std::invalid_argument("Expected fxCreate and valid image buffers");
-        if (multiplier < 2 || multiplier > 4 || std::min(w,h) < 32 || std::max(w,h) > 16384)
-            throw std::invalid_argument("Expected 2x to 4x and dimensions from 32 to 16384");
+        if (multiplier < 2 || multiplier > FX_MAX_FLOW_MULTIPLIER || std::min(w,h) < 32 || std::max(w,h) > 16384)
+            throw std::invalid_argument("Expected 2x to 6x and dimensions from 32 to 16384");
         const size_t rowBytes = size_t(w) * (rgb ? 3 : 4);
         const size_t stride = rowBytes * h;
         if (capacity < stride * (multiplier - 1))
@@ -820,11 +825,11 @@ static int interpolateBatch(FxContext* context, UINT w, UINT h, const uint8_t* a
         auto& io = *gpu.frames->transfers;
         const bool packed = rgb && gpu.bundle;
         if (packed && !gpu.firstLevel(true)) {
-            if (multiplier != 3 && !gpu.packRgb) gpu.loadShader(fxshader::Rgb, gpu.packRgb);
+            if (multiplier % 2 == 0 && !gpu.packRgb) gpu.loadShader(fxshader::Rgb, gpu.packRgb);
             if (multiplier != 2 && !gpu.packRgbPair) gpu.loadShader(fxshader::RgbPair, gpu.packRgbPair);
         }
         io.ensureOutputs(gpu.device.Get(), packed ? (3*w+3)/4 : w, h, multiplier-1);
-        ID3D11UnorderedAccessView* outputs[3]{};
+        ID3D11UnorderedAccessView* outputs[FX_MAX_OUTPUTS]{};
         for (UINT i = 0; i < multiplier - 1; ++i)
             outputs[i] = io.outputs[i].image.uav.Get();
         gpu.prepare(a, b, timing != nullptr, weights == nullptr, advance);

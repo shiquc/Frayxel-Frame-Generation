@@ -55,8 +55,9 @@ int wmain(int argc, wchar_t** argv) try {
             !fxMidpointD3D11(host.direct.get(), other.a.Get(), pair.b.Get(), nullptr, pair.output.Get()) ||
             !fxMidpointD3D11(host.memory.get(), pair.a.Get(), pair.b.Get(), nullptr, pair.output.Get()))
             throw std::runtime_error("Accepted an invalid binding");
-        Pair second(host, w, h), third(host, w, h);
-        ID3D11UnorderedAccessView* outputs[]{pair.output.Get(), second.output.Get(), third.output.Get()};
+        Pair second(host, w, h), third(host, w, h), fourth(host, w, h), fifth(host, w, h);
+        ID3D11UnorderedAccessView* outputs[]{pair.output.Get(), second.output.Get(), third.output.Get(),
+                                             fourth.output.Get(), fifth.output.Get()};
         auto batch = [&](UINT multiplier, UINT count) {
             return fxInterpolateD3D11(host.direct.get(), pair.a.Get(), pair.b.Get(), multiplier,
                                       outputs, count);
@@ -73,7 +74,7 @@ int wmain(int argc, wchar_t** argv) try {
         auto selected = [&](UINT n, ID3D11UnorderedAccessView** slots, UINT count) {
             return fxInterpolateSelectedD3D11(host.direct.get(), pair.a.Get(), pair.b.Get(), n, slots, count);
         };
-        ID3D11UnorderedAccessView* slots[3]{};
+        ID3D11UnorderedAccessView* slots[FX_MAX_OUTPUTS]{};
         if (!selected(4, slots, 3) || !selected(3, nullptr, 2))
             throw std::runtime_error("Accepted empty selection");
         slots[1] = second.output.Get();
@@ -124,7 +125,7 @@ int wmain(int argc, wchar_t** argv) try {
             const float* model = frame % 2 ? nullptr : weights;
             if (fxMidpoint(host.memory.get(), w, h, a.data(), b.data(), model, expected.data(), nullptr))
                 throw std::runtime_error(fxLastError());
-            const UINT multiplier = 2 + (frame % 3);
+            const UINT multiplier = frame == 6 ? 5 : frame == 7 ? 6 : 2 + (frame % 3);
             Pixels packed(a.size() * (multiplier - 1));
             auto interpolate = [&](size_t bytes) {
                 return fxInterpolate(host.memory.get(), w, h, a.data(), b.data(), multiplier,
@@ -180,7 +181,7 @@ int wmain(int argc, wchar_t** argv) try {
             if (restored.Get() != other.a.Get()) throw std::runtime_error("Host SRV changed");
             pair.compare(expected);
             if (batch(multiplier, multiplier - 1)) throw std::runtime_error(fxLastError());
-            Pair* targets[]{&pair, &second, &third};
+            Pair* targets[]{&pair, &second, &third, &fourth, &fifth};
             for (UINT i = 0; i < multiplier - 1; ++i) {
                 auto start = packed.begin() + i * a.size();
                 targets[i]->compare(Pixels(start, start + a.size()));

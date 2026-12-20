@@ -171,8 +171,8 @@ class D3D11:
 
     def interpolate_batch(self, a, b, multiplier):
         """Pure flow, one estimate. Return (multiplier-1, H, W, 3) RGB in time order."""
-        if not isinstance(multiplier, (int, np.integer)) or multiplier not in (2, 3, 4):
-            raise ValueError("Expected an integer multiplier of 2, 3 or 4")
+        if not isinstance(multiplier, (int, np.integer)) or multiplier not in range(2, 7):
+            raise ValueError("Expected an integer multiplier from 2 to 6")
         if not hasattr(self.lib, "fxInterpolate"):
             raise RuntimeError("Rebuild frayxel_gpu and the shaders for v0.6 batch interpolation")
         multiplier = int(multiplier)
@@ -199,8 +199,8 @@ class D3D11:
             raise RuntimeError("D3D11 context is closed")
         if not hasattr(self.lib, "fxInterpolateNextRGB"):
             raise RuntimeError("Rebuild frayxel_gpu for sequential interpolation")
-        if not isinstance(multiplier, (int, np.integer)) or multiplier not in (2, 3, 4):
-            raise ValueError("Expected an integer multiplier of 2, 3 or 4")
+        if not isinstance(multiplier, (int, np.integer)) or multiplier not in range(2, 7):
+            raise ValueError("Expected an integer multiplier from 2 to 6")
         multiplier = int(multiplier)
         validate(b, b)
         right = cv2.cvtColor(b, cv2.COLOR_RGB2RGBA)

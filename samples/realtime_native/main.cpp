@@ -21,16 +21,17 @@ int main(int argc, char **argv) try {
     FxRtCaps caps{sizeof(caps)};
     FxRtConfig c{sizeof(c)};
     Stream *raw = nullptr;
-    if (get && get(FXRT_ABI_V1, &api) == FXRT_OK && api.abiVersion == FXRT_ABI_V1 && api.getCaps &&
+    if (get && get(FXRT_ABI_V2, &api) == FXRT_OK && api.abiVersion == FXRT_ABI_V2 &&
+        api.structSize >= sizeof(api) && api.getCaps &&
         api.create && api.destroy && api.record && api.submitted && api.retire && api.cancel && api.lastError &&
-        host.caps(api, &caps) == FXRT_OK) {
+        host.caps(api, &caps) == FXRT_OK && caps.maxFlowMultiplier >= 6) {
         if (caps.flags & FXRT_CAP_TIMING) c.options |= FXRT_TIMING;
         if (host.create(api, c, &raw)) std::cerr << api.lastError() << '\n';
     }
     std::unique_ptr<Stream, decltype(api.destroy)> stream(raw, api.destroy);
     if (!raw) std::cerr << "Missing or incompatible SDK: originals only\n";
     U id = 0, total = 0;
-    for (U count : {1u, 1u, 3u, 0u, 2u, 1u, 1u}) {
+    for (U count : {1u, 1u, 3u, 0u, 2u, 1u, 1u, 4u, 5u}) {
         host.begin();
         host.fill(++id);
         auto in = host.input(id, count ? count + 1 : 2, (1u << count) - 1);
@@ -55,7 +56,7 @@ int main(int argc, char **argv) try {
         std::cout << "original " << id << '\n';
     }
     std::cout << "generated total: " << total << '\n';
-    return raw && total != 7 ? 1 : 0;
+    return raw && total != 16 ? 1 : 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
     return 1;
