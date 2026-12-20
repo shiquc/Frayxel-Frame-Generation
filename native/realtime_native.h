@@ -112,7 +112,21 @@ template <class S> struct Api {
         return exception();
     }
 
-    static int32_t record(S *s, const Input *in, FxRtResult *out) try {
+    static int32_t record(S *s, const Input *in, FxRtResult *out) {
+        return recordBatch(s, in, out, nullptr);
+    }
+
+    static int32_t recordPhases(S *s, const Input *in, const FxRtPhases *phases, FxRtResult *out) {
+        if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
+        *out = {sizeof(*out)};
+        Input batch;
+        const float *times;
+        if (!fxphase::prepare(in, phases, batch, times))
+            return fail(FXRT_INVALID, "Expected zero multiplier/mask and up to five increasing times in (0,1)");
+        return recordBatch(s, &batch, out, times);
+    }
+
+    static int32_t recordBatch(S *s, const Input *in, FxRtResult *out, const float *times) try {
         if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
         *out = {sizeof(*out)};
         if (!s || !fits(in) || !in->commands || !in->current || in->slot >= FXRT_SLOT_COUNT ||
@@ -150,7 +164,7 @@ template <class S> struct Api {
             // Generation only happens at unchanged resolution.
             gpu.fx.limit = s->budget ? usage(&gpu.fx) + available : 0;
             if (s->budget && !gpu.fx.limit) throw std::runtime_error("No scratch budget left");
-            gpu.bind(*in, *snapshot);
+            gpu.bind(*in, *snapshot, times);
         }
         // Nothing below this point allocates or can fail.
         gpu.encode(*in, *snapshot, result.validMask, s->timed);

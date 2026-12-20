@@ -86,10 +86,19 @@ struct NativeVk {
         check(vkBindImageMemory(fx.d, p->image, p->memory, 0));
         return p;
     }
-    void bind(const Input &in, Snapshot &p) {
+    void bind(const Input &in, Snapshot &p, const float *times) {
         if (fxBindVulkan(&fx, in.slot, in.width, in.height, in.format, p.image, in.current, in.outputs, FX_MAX_OUTPUTS,
                          VK_NULL_HANDLE))
             throw std::runtime_error(fxErrorVulkan());
+        auto &slot = *fx.slots[in.slot];
+        if (times)
+            slot.phases.prepare(slot.graph, in.multiplier - 1, [&](const Pass &p) { return fx.get(p); });
+        if (times || slot.graph.phaseRate) {
+            void *ptr;
+            check(vkMapMemory(fx.d, slot.constants.memory, 0, VK_WHOLE_SIZE, 0, &ptr));
+            slot.graph.updatePhases(ptr, in.multiplier, times);
+            vkUnmapMemory(fx.d, slot.constants.memory);
+        }
     }
     void encode(const Input &in, Snapshot &p, U mask, bool timed) {
         auto cmd = in.commands;
@@ -190,7 +199,7 @@ int32_t capsVk(VkPhysicalDevice gpu, VkDevice d, U family, FxRtCaps *out) try {
         sizeof(Settings) % props.limits.minUniformBufferOffsetAlignment)
         return rt::fail(FXRT_UNSUPPORTED, "Requires Vulkan 1.1, storage writes and compatible UBO alignment");
     U bits = timestampBits(gpu, family);
-    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ;
+    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
     if (bits && bits <= 64 && props.limits.timestampPeriod > 0) out->flags |= FXRT_CAP_TIMING;
     out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;
@@ -227,6 +236,11 @@ int32_t submittedVk(FxRtStreamVk *s, U i, VkFence fence) {
     return FXRT_OK;
 }
 } // namespace
+
+int32_t fxRecordPhasesVulkan(FxRtStreamVk *s, const FxRtInputVk *in,
+                              const FxRtPhases *phases, FxRtResult *out) {
+    return rt::Api<FxRtStreamVk>::recordPhases(s, in, phases, out);
+}
 
 int32_t fxGetRealtimeApiVulkan(U abi, FxRtApiVk *api) {
     if (!rt::fits(api)) return rt::fail(FXRT_INVALID, "Expected full API table");

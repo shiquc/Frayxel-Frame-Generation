@@ -8,7 +8,10 @@ using Input = FxRtInput12;
 using GetApi = FxRtGetApi12Fn;
 constexpr auto dllName = L"frayxel_d3d12.dll";
 constexpr auto symbol = "fxGetRealtimeApiD3D12";
+using RecordPhases = FxRtRecordPhases12Fn;
+constexpr auto phaseSymbol = "fxRecordPhasesD3D12";
 #ifndef FRAYXEL_DYNAMIC
+constexpr auto directPhases = &fxRecordPhasesD3D12;
 constexpr auto direct = &fxGetRealtimeApiD3D12;
 #endif
 using Microsoft::WRL::ComPtr;

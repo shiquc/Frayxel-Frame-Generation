@@ -1,0 +1,16 @@
+backend,multiplier,changed_bytes,max_delta
+d3d11,2,0,0
+d3d11,3,0,0
+d3d11,4,0,0
+d3d11,5,0,0
+d3d11,6,0,0
+d3d12,2,0,0
+d3d12,3,0,0
+d3d12,4,0,0
+d3d12,5,0,0
+d3d12,6,0,0
+vk,2,0,0
+vk,3,0,0
+vk,4,0,0
+vk,5,0,0
+vk,6,0,0

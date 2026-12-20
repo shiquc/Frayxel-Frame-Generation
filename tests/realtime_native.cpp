@@ -1,6 +1,12 @@
 #include "../samples/realtime_native/host.h"
 #include <array>
 #include "hdr_row.h"
+#include "phase_cases.h"
+#ifdef SAMPLE_VULKAN
+static constexpr auto recordTimes = fxRecordPhasesVulkan;
+#else
+static constexpr auto recordTimes = fxRecordPhasesD3D12;
+#endif
 #include <algorithm>
 
 using Pixels = std::vector<U>;
@@ -45,6 +51,7 @@ struct Test : Host {
         FxRtConfig bad{sizeof(bad)};
         bad.options = FXRT_SCRGB | FXRT_HDR10_PQ;
         require(create(api, bad, &stream, 0) == FXRT_INVALID && !stream, "ambiguous HDR accepted");
+        require(info.flags & FXRT_CAP_PHASES, "phase capability");
         timed = (info.flags & FXRT_CAP_TIMING) != 0;
         start();
         U flags;
@@ -154,14 +161,15 @@ struct Test : Host {
         return finish(in.outputMask);
     }
     Batch frame(U previous, U id, U rate, U mask, U flags = 0, bool cancel = false,
-                decltype(&fillRow) writeRow = fillRow) {
+                decltype(&fillRow) writeRow = fillRow, const FxRtPhases *times = nullptr) {
         begin();
         fill(id, 0, writeRow);
         auto in = input(id, rate, mask);
         in.slot = id % 3;
         in.flags = flags;
         FxRtResult r{sizeof(r)};
-        int rc = api.record(stream, &in, &r);
+        if (times) in.multiplier = in.outputMask = 0;
+        int rc = times ? recordTimes(stream, &in, times, &r) : api.record(stream, &in, &r);
         if (rc < 0) ok(rc, api);
         require(rc == (!previous ? FXRT_WARMUP
                        : mask    ? FXRT_OK
@@ -187,6 +195,58 @@ struct Test : Host {
                     "invalid timestamps");
         return batch;
     }
+    void phases() {
+        resize(253, 141, rgba);
+        auto cut = [](U *dst, U width, U, U id, U, bool) {
+            std::fill_n(dst, width, id == 1 ? 0xff000000u : 0xffffffffu);
+        };
+        for (bool fast : {false, true}) {
+            start(fast);
+            FxRtPhases empty{};
+            frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, fillRow, &empty);
+            begin();
+            auto in = input(2, 2, 1);
+            in.multiplier = in.outputMask = 0;
+            FxRtResult r{sizeof(r)};
+            for (const auto &bad : invalidCases)
+                require(recordTimes(stream, &in, &bad, &r) == FXRT_INVALID && !r.validMask, "bad phase accepted");
+            discard();
+            frame(1, 2, 2, 1, 0, true, fillRow, &phaseCases[0]);
+            auto fixed = frame(1, 2, 6, 31);
+            const auto bytes = api.imageBytes(stream);
+            auto flat = [](U *dst, U width, U, U id, U, bool) {
+                std::fill_n(dst, width, id == 1 ? 0xff646464u : 0xff7d7d7du);
+            };
+            FxRtPhases edges{2, {0.000001f, 0.999999f}};
+            frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, flat);
+            auto limits = frame(1, 2, 2, 3, 0, false, flat, &edges);
+            require(limits[0] == Pixels(w*h, 0xff646464u) && limits[1] == Pixels(w*h, 0xff7d7d7du),
+                    "endpoint color leak");
+            for (const auto &ph : phaseCases) {
+                U mask = (1u << ph.count) - 1;
+                auto run = [&](const FxRtPhases &times, decltype(&fillRow) row) {
+                    frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, row);
+                    return frame(1, 2, 2, (1u << times.count)-1, 0, false, row, &times);
+                };
+                auto endpoints = run(ph, cut);
+                auto all = run(ph, fillRow);
+                for (U i = 0; i < ph.count; ++i) {
+                    require(endpoints[i] == Pixels(w*h, ph.times[i] <= 0.5f ? 0xff000000u : 0xffffffffu),
+                            "wrong endpoint on arbitrary cut");
+                    FxRtPhases single{1, {ph.times[i]}};
+                    require(run(single, fillRow)[0] == all[i], "paired and single phases differ");
+                }
+                FxRtPhases uniform{ph.count};
+                for (U i = 0; i < ph.count; ++i) uniform.times[i] = float(i+1)/(ph.count+1);
+                auto same = run(uniform, fillRow);
+                frame(0, 1, 2, 0, FXRT_RESET_BEFORE);
+                compare(frame(1, 2, ph.count+1, mask), same, mask);
+            }
+            frame(0, 1, 2, 0, FXRT_RESET_BEFORE);
+            compare(frame(1, 2, 6, 31), fixed, 31);
+            require(api.imageBytes(stream) == bytes, "custom times grew scratch images");
+        }
+    }
     void hdr() {
         for (bool fp16 : {false, true}) for (bool fast : {false, true}) {
             start(fast, 0, false, fp16 ? FXRT_SCRGB : FXRT_HDR10_PQ);
@@ -205,6 +265,11 @@ struct Test : Host {
             Pixels expected(w * h * bpp / 4);
             hdrRow(expected.data(), w*h, 0, 3, bpp, fp16);
             require(all[2] == expected, "HDR midpoint");
+            auto &ph = phaseCases[4];
+            frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, hdrRow);
+            auto custom = frame(1, 2, 2, 31, 0, false, hdrRow, &ph);
+            for (U j = 1; j < ph.count; ++j)
+                require(custom[j][fp16] > custom[j-1][fp16], "HDR times out of order");
             for (U mask : {1u, 10u, 16u, 21u}) {
                 auto sparse = batch(mask);
                 for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
@@ -397,6 +462,7 @@ int main(int argc, char **argv) try {
     t.init(argc > 1 ? std::stoul(argv[1]) : 0);
     t.run();
     t.hdr();
+    t.phases();
     return 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

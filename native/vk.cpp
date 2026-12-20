@@ -76,6 +76,7 @@ struct SlotVk : VkResources {
     VkPipelineLayout root{};
     std::vector<VkDescriptorSet> sets;
     std::vector<VkPipeline> pipelines;
+    PhasePipelines<VkPipeline> phases;
     bool used = false;
 
     SlotVk(FxVulkan &owner, U w, U h, Format f)
@@ -198,7 +199,7 @@ struct SlotVk : VkResources {
             if (pass.slot != 2)
                 barrier(pass.output, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, compute, compute, 0,
                         VK_ACCESS_SHADER_WRITE_BIT);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines[i]);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, phases.select(p, pass, pipelines[i]));
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, root, 0, 1, &sets[i], 0, nullptr);
             vkCmdDispatch(cmd, pass.x, pass.y, 1);
             if (pass.slot != 2)

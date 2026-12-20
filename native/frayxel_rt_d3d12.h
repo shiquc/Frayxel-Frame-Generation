@@ -41,6 +41,12 @@ typedef struct FxRtApi12 {
 } FxRtApi12;
 
 typedef int32_t (*FxRtGetApi12Fn)(uint32_t requestedAbi, FxRtApi12 *api);
+// Optional standalone export. Check FXRT_CAP_PHASES and resolve from the stream's DLL.
+typedef int32_t (*FxRtRecordPhases12Fn)(FxRtStream12 *stream, const FxRtInput12 *input,
+    const FxRtPhases *phases, FxRtResult *result);
+FX12_API int32_t fxRecordPhasesD3D12(FxRtStream12 *stream, const FxRtInput12 *input,
+    const FxRtPhases *phases, FxRtResult *result);
+
 FX12_API int32_t fxGetRealtimeApiD3D12(uint32_t requestedAbi, FxRtApi12 *api);
 #ifdef __cplusplus
 }

@@ -46,6 +46,12 @@ typedef struct FxRtApiVk {
 } FxRtApiVk;
 
 typedef int32_t (*FxRtGetApiVkFn)(uint32_t requestedAbi, FxRtApiVk *api);
+// Optional standalone export. Check FXRT_CAP_PHASES and resolve from the stream's DLL.
+typedef int32_t (*FxRtRecordPhasesVkFn)(FxRtStreamVk *stream, const FxRtInputVk *input,
+    const FxRtPhases *phases, FxRtResult *result);
+FXVK_API int32_t fxRecordPhasesVulkan(FxRtStreamVk *stream, const FxRtInputVk *input,
+    const FxRtPhases *phases, FxRtResult *result);
+
 FXVK_API int32_t fxGetRealtimeApiVulkan(uint32_t requestedAbi, FxRtApiVk *api);
 #ifdef __cplusplus
 }

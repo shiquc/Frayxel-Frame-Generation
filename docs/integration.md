@@ -1,6 +1,6 @@
 # Frayxel 三后端实时接入指南
 
-v0.7.4 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
+v0.7.5 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
 
 | 后端 | DLL | 头文件 | V2 入口 | CMake 目标 |
 | --- | --- | --- | --- | --- |
@@ -11,6 +11,36 @@ v0.7.4 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一�
 Frayxel 源代码采用 [MPL 2.0](../LICENSE)。可从 [GitHub 仓库](https://github.com/shiquc/Frayxel-Frame-Generation)获取源码。随应用分发 SDK 时，请向接收者说明如何获取与该构建对应的受许可源码。若修改了受许可文件，请一并提供修改后的版本。
 
 结构体清零，设置 `structSize` 并使用默认对齐。请求 `FXRT_ABI_V2`，检查返回值、表大小、版本及所需函数指针。三个接口共用 `FxRtConfig`、`FxRtCaps`、`FxRtResult`、`FxRtTiming` 与状态码。用 `getCaps` 查询能力，再用 `queryFormat` 检查输入与输出。设备或格式不支持时直通原帧。
+
+## 任意时刻插帧
+
+v0.7.5 在三个后端各加一个独立导出，原 V2 函数表和输入结构大小不变。使用同一条实时流，可逐批切换固定倍率和指定时刻。标准版、性能版均支持纯光流 SDR、scRGB 和 HDR10 PQ。D3D11 的模型与像素画模式不支持该扩展。原双帧、CPU 图片和命令行入口继续使用固定倍率。
+
+| 后端 | 独立导出 | 动态加载函数类型 |
+| --- | --- | --- |
+| D3D11 | `fxSubmitPhasesD3D11` | `FxRtSubmitPhases11Fn` |
+| D3D12 | `fxRecordPhasesD3D12` | `FxRtRecordPhases12Fn` |
+| Vulkan | `fxRecordPhasesVulkan` | `FxRtRecordPhasesVkFn` |
+
+动态加载时检查 `caps.flags & FXRT_CAP_PHASES` 并从创建流的同一个 DLL 解析导出。任一项缺失就按旧版 V2 使用固定倍率或直通原帧。直接链接新导出时需搭配新版导入库和 DLL。包内示例在第 3 次提交时演示下列请求，其余批次继续使用原接口。
+
+```cpp
+// D3D11，已有纯光流 stream，并已提交上一帧 A。当前输入为 B。
+FxRtInput11 in{sizeof(in)};
+in.current = currentSRV;
+in.frameId = currentId;
+in.timestampNs = currentTimeNs;
+FxRtPhases phases{3, {0.18f, 0.47f, 0.76f}};
+for (uint32_t j = 0; j < phases.count; ++j) in.outputs[j] = targets[j];
+FxRtResult result{sizeof(result)};
+int rc = fxSubmitPhasesD3D11(stream, &in, &phases, &result);
+```
+
+- `times[i]` 为从 A 到 B 的归一化时间。必须有限、严格递增、位于开区间 (0, 1)。0 和 1 是宿主已有的原帧。最多五项，`count` 为 0 时仅更新历史。调用返回后即可复用时间数组。
+- 新入口将 `multiplier` 和 `outputMask` 都留为 0。按时间顺序紧凑填写前 `count` 个互不重叠的输出，其余置空。若只要 37.5% 一张，传 `FxRtPhases{1, {0.375f}}` 和 `outputs[0]`。成功后第 i 位对应 `times[i]`，示例的 `validMask` 为 7。预热和仅更新历史时为 0。无效请求不会推进历史。
+- 一对输入只计算一次光流。首尾配对合成，奇数张时单独生成中间槽。等分时间表自动复用固定倍率路径。硬切时每个时刻独立选择较近原帧，恰好 50% 取 A。
+- D3D12 与 Vulkan 沿用 `slot`、命令列表或命令缓冲，记录后照常执行 `submitted` 和 `retire`。放弃尚未提交的录制用 `cancel`。每批只调用一个入口，避免重复更新历史。
+- 宿主将显示目标映射到与原帧相同的内容时间轴，用 `t = (目标时刻 - A时刻) / (B时刻 - A时刻)` 计算请求。先用整数时间戳求差，再转为浮点，检查舍入后的边界和重复值。每批需要等到 B 可用，宿主应预留计算和呈现时间。SDK 不决定目标刷新率，不自动限帧或调度显示。
 
 ## HDR 接入
 

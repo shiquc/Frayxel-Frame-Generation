@@ -12,7 +12,9 @@ int main(int argc, char **argv) try {
         LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32),
         FreeLibrary);
     auto get = dll ? reinterpret_cast<GetApi>(GetProcAddress(dll.get(), symbol)) : nullptr;
+    auto recordPhases = dll ? reinterpret_cast<RecordPhases>(GetProcAddress(dll.get(), phaseSymbol)) : nullptr;
 #else
+    auto recordPhases = directPhases;
     auto get = direct;
 #endif
     Host host;
@@ -37,8 +39,12 @@ int main(int argc, char **argv) try {
         auto in = host.input(id, count ? count + 1 : 2, (1u << count) - 1);
         if (id == 6) in.flags = FXRT_RESET_BEFORE;
         FxRtResult r{sizeof(r)};
+        // Resolve the optional extension separately. Older V2 DLLs keep the fixed schedule.
+        const bool custom = id == 3 && recordPhases && (caps.flags & FXRT_CAP_PHASES);
+        FxRtPhases times{3, {0.18f, 0.47f, 0.76f}};
+        if (custom) in.multiplier = in.outputMask = 0;
         if (raw) {
-            int rc = api.record(raw, &in, &r);
+            int rc = custom ? recordPhases(raw, &in, &times, &r) : api.record(raw, &in, &r);
             if (rc < 0 || rc == FXRT_NOT_READY) throw std::runtime_error(api.lastError());
         }
         // If the list is discarded instead, call cancel. A real presenter
@@ -49,8 +55,10 @@ int main(int argc, char **argv) try {
         if (status || (raw && api.retire(raw, in.slot))) throw std::runtime_error(api.lastError());
         for (U j = 0; j < count; ++j)
             if (r.validMask & (1u << j)) {
-                std::cout << "generated " << r.previousId << "->" << id << " at " << j + 1 << "/"
-                          << in.multiplier << '\n';
+                std::cout << "generated " << r.previousId << "->" << id << " at ";
+                if (custom) std::cout << times.times[j];
+                else std::cout << j + 1 << "/" << in.multiplier;
+                std::cout << '\n';
                 ++total;
             }
         std::cout << "original " << id << '\n';

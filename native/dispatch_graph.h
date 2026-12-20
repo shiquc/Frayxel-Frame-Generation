@@ -1,6 +1,7 @@
 #pragma once
 #include "sdr_formats.h"
 #include "frayxel.h"
+#include "phase_times.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -60,6 +61,25 @@ struct Graph {
     std::array<float, 121> weights{};
     bool model;
 
+    // Each realtime slot has its own upload buffer. Only patch the dense
+    // fusion passes of an idle slot, never the original fixed settings.
+    U phaseRate = 0;
+    const char *phaseSingle = nullptr, *phasePair = nullptr;
+    void updatePhases(void *mapped, U rate, const float *times) {
+        const U requested = times ? rate : 0;
+        for (size_t i = 0; i < passes.size(); ++i) {
+            const auto &p = passes[i];
+            if (!p.rate || (p.rate != requested && p.rate != phaseRate)) continue;
+            const U index = p.output - 2;
+            if (!p.mirror && 2 * (index + 1) != p.rate) continue;
+            Settings data = p.data;
+            if (p.rate == requested)
+                fxphase::set(data.weights, times, index, p.mirror ? p.mirror - 2 : index);
+            std::memcpy(static_cast<uint8_t *>(mapped) + i * sizeof(Settings), &data, sizeof(data));
+        }
+        phaseRate = requested;
+    }
+
     Graph(U width, U height, Format format, U multiplier, const float *params, Variants variants = {})
         : w(width), h(height), n(multiplier), input(format), output(outputFormat(format)),
           model(params != nullptr) {
@@ -82,6 +102,13 @@ struct Graph {
     void build(Variants v) {
         std::vector<U> levels;
         const bool half = v.half && std::min(w, h) >= 40;
+        if (v.color) {
+            phaseSingle = half ? "phase_hdr_half_single" : "phase_hdr_single";
+            phasePair = half ? "phase_hdr_half_pair" : "phase_hdr_paired";
+        } else {
+            phaseSingle = half ? "phase_half_single" : "phase_single";
+            phasePair = half ? "phase_half_pair" : "phase_paired";
+        }
         U x = half ? (w + 1) / 2 : w, y = half ? (h + 1) / 2 : h;
         for (;;) {
             U id = U(images.size());
@@ -179,6 +206,20 @@ struct Graph {
             for (U i = 1; i < rate; ++i)
                 if (v.realtime || 2 * i == rate) fusion(rate, i, false);
         }
+    }
+};
+
+// Custom kernels share descriptor layouts and group sizes with the fixed
+// dispatches. Resolve only the needed pipelines, before recording commands.
+template <class Pipeline> struct PhasePipelines {
+    Pipeline single{}, pair{};
+    template <class Load> void prepare(const Graph &g, U count, Load load) {
+        if (count > 1 && !pair) pair = load(Pass{g.phasePair, "composeAt"});
+        if ((count & 1) && !single) single = load(Pass{g.phaseSingle, "composeAt"});
+    }
+    Pipeline select(const Graph &g, const Pass &p, Pipeline original) const {
+        if (!g.phaseRate || !p.rate) return original;
+        return p.mirror ? pair : single;
     }
 };
 } // namespace sdr

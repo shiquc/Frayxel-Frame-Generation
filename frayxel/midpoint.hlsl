@@ -691,7 +691,7 @@ struct Candidate {
     float2 opposite;
 };
 
-// Only the pure-flow off-center variant uses the padding after weight 120.
+// Timed pure flow uses weights 121 and 122 for the first phase.
 // x = distance from A, y = distance from B, both in units of the frame gap.
 #ifdef FX_TIMED_PAIR
 // Per-thread state, set before each inlined evaluation of the paired shader.
@@ -774,7 +774,14 @@ float repairWeight(float error, float otherError, float disagreement) {
     float margin = min(otherError, disagreement) - error;
     // A 1/16 color advantage is enough to favor the better trajectory.
     // Fade the correction when even the better match is unreliable.
+#ifdef FX_CUSTOM_PHASES
+    float weight = saturate(16 * margin) * saturate(1 - 3 * error);
+    // Beyond the outermost fixed 6x phase, converge to the nearest
+    // unmodified warp. Otherwise repair can leak B even as t tends to 0.
+    return weight * saturate(6 * min(PHASE.x, PHASE.y));
+#else
     return saturate(16 * margin) * saturate(1 - 3 * error);
+#endif
 }
 
 #if (defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)) && !defined(FX_HALF_FLOW) && !defined(FX_PERFORMANCE)
@@ -811,6 +818,9 @@ float2 repairPair(inout Candidate a, inout Candidate b, float delta) {
     // Keep the pre-blend residual for scoring. Error 1 also marks clamped
     // samples, which must not feed color back into the visible image.
     float support = 0.05 + 0.25 * saturate(4 * difference(a.rgb, b.rgb));
+#ifdef FX_CUSTOM_PHASES
+    support *= saturate(6 * min(PHASE.x, PHASE.y));
+#endif
     a.rgb = lerp(a.rgb, fromA, errA < 1 ? support : 0);
     b.rgb = lerp(b.rgb, fromB, errB < 1 ? support : 0);
 #endif
@@ -1016,17 +1026,23 @@ void compose(uint2 id : SV_DispatchThreadID) {
 }
 
 #ifdef FX_TIMED_PAIR
-// Evaluate t and 1-t together so the compiler can reuse both source pixels
+// Evaluate two phases together so the compiler can reuse both source pixels
 // and the initial flow sample. Keep the dedicated midpoint path for even rates.
 FX_STORE RWTexture2D<float4> mirroredImage : register(u4);
 [numthreads(16,4,1)]
 void composeAt(uint2 id : SV_DispatchThreadID) {
     if (any(id >= size)) return;
 #ifdef FX_AUTO_CUT
-    // The paired dispatch always writes the earlier phase first.
+    // Both requested times can be on the same side of a cut. Hold A at the tie.
     [branch] if (motion(id, false).x >= CUT_MOTION) {
+#ifdef FX_CUSTOM_PHASES
+        float3 a = imageA[id].rgb, b = imageB[id].rgb;
+        outputImage[id] = float4(weights[30].y <= 0.5 ? a : b, 1);
+        mirroredImage[id] = float4(weights[0].x <= 0.5 ? a : b, 1);
+#else
         outputImage[id] = float4(imageA[id].rgb, 1);
         mirroredImage[id] = float4(imageB[id].rgb, 1);
+#endif
         return;
     }
 #endif

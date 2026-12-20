@@ -36,7 +36,8 @@ int wmain(int argc, wchar_t** argv) try {
         bool hdr[fxshader::Count]{};
         for (auto pass : {fxshader::Luma, fxshader::HalfLuma, fxshader::DetectCut, fxshader::Flow,
                           fxshader::Timed, fxshader::SingleTime, fxshader::HalfFlow,
-                          fxshader::HalfPair, fxshader::HalfSingleTime}) {
+                          fxshader::HalfPair, fxshader::HalfSingleTime, fxshader::PhasePair,
+                          fxshader::PhaseSingle, fxshader::HalfPhasePair, fxshader::HalfPhaseSingle}) {
             hdr[pass] = true;
             auto code = fxshader::compile("#define FX_HDR 1\n" + source, pass, true);
             emit(out, prefix + "Hdr" + std::to_string(pass), code->GetBufferPointer(), code->GetBufferSize());

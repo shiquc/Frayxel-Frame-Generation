@@ -6,7 +6,10 @@ using Input = FxRtInputVk;
 using GetApi = FxRtGetApiVkFn;
 constexpr auto dllName = L"frayxel_vk.dll";
 constexpr auto symbol = "fxGetRealtimeApiVulkan";
+using RecordPhases = FxRtRecordPhasesVkFn;
+constexpr auto phaseSymbol = "fxRecordPhasesVulkan";
 #ifndef FRAYXEL_DYNAMIC
+constexpr auto directPhases = &fxRecordPhasesVulkan;
 constexpr auto direct = &fxGetRealtimeApiVulkan;
 #endif
 static void check(VkResult r) {

@@ -2,6 +2,7 @@
 #include "frayxel_rt_d3d11.h"
 #include <array>
 #include "hdr_row.h"
+#include "phase_cases.h"
 #include <limits>
 
 namespace {
@@ -167,6 +168,66 @@ void resizeAndOptions(Host& host) {
     }
 }
 
+void phases(Host& host, bool fast) {
+    FxRtConfig11 c{sizeof(c)};
+    c.shaderVariant = fast ? FXRT_PERFORMANCE : FXRT_STANDARD;
+    c.options = fast ? FXRT_HALF_FLOW : 0;
+    auto s = open(host, c);
+    constexpr UINT w = 129, h = 73;
+    Pair src(host, w, h);
+    std::array<std::unique_ptr<Pair>, FX_MAX_OUTPUTS> dst;
+    for (auto& p : dst) p = std::make_unique<Pair>(host, w, h);
+    FxRtInput11 in{sizeof(in)};
+    FxRtResult result{sizeof(result)};
+    FxRtPhases empty{};
+    auto warm = [&] {
+        in = {sizeof(in), FXRT_RESET_BEFORE, 0, 0, 1, 0, src.a.Get()};
+        expect(fxSubmitPhasesD3D11(s.get(), &in, &empty, &result), FXRT_WARMUP);
+        in = {sizeof(in), 0, 0, 0, 2, 0, src.b.Get()};
+    };
+    auto gray = [=](uint8_t value) {
+        Pixels data(w*h*4, value);
+        for (size_t i = 3; i < data.size(); i += 4) data[i] = 255;
+        return data;
+    };
+    src.upload(gray(0), gray(255));
+    warm();
+    expect(fxSubmitPhasesD3D11(s.get(), &in, &empty, &result), FXRT_HISTORY_ONLY);
+    for (const auto& ph : phaseCases) {
+        warm();
+        for (UINT i = 0; i < ph.count; ++i) in.outputs[i] = dst[i]->output.Get();
+        for (const auto& bad : invalidCases)
+            expect(fxSubmitPhasesD3D11(s.get(), &in, &bad, &result), FXRT_INVALID);
+        expect(fxSubmitPhasesD3D11(s.get(), &in, nullptr, &result), FXRT_INVALID);
+        expect(fxSubmitPhasesD3D11(s.get(), &in, &ph, &result), FXRT_OK);
+        require(result.previousId == 1 && result.validMask == (1u << ph.count)-1, "phase batch");
+        for (UINT i = 0; i < ph.count; ++i) dst[i]->compare(gray(ph.times[i] <= 0.5f ? 0 : 255));
+    }
+    // Even a non-cut flat patch used to borrow several codes from the far frame.
+    src.upload(gray(100), gray(125));
+    warm();
+    FxRtPhases edges{2, {0.000001f, 0.999999f}};
+    in.outputs[0] = dst[0]->output.Get();
+    in.outputs[1] = dst[1]->output.Get();
+    in.multiplier = 3;
+    expect(fxSubmitPhasesD3D11(s.get(), &in, &edges, &result), FXRT_INVALID);
+    in.multiplier = 0;
+    expect(fxSubmitPhasesD3D11(s.get(), &in, &edges, &result), FXRT_OK);
+    dst[0]->compare(gray(100));
+    dst[1]->compare(gray(125));
+    // Stable bright patch: HUD protection returns the known time-weighted color.
+    src.upload(gray(243), gray(251));
+    // Choose integral code values to avoid GPU-specific UNORM tie rounding.
+    FxRtPhases ph{5, {0.125f, 0.25f, 0.375f, 0.625f, 0.875f}};
+    for (ph.count = 1; ph.count <= FX_MAX_OUTPUTS; ++ph.count) {
+        warm();
+        for (UINT i = 0; i < ph.count; ++i) in.outputs[i] = dst[i]->output.Get();
+        expect(fxSubmitPhasesD3D11(s.get(), &in, &ph, &result), FXRT_OK);
+        for (UINT i = 0; i < ph.count; ++i)
+            dst[i]->compare(gray(uint8_t(243 + 8*ph.times[i])), nullptr, 2, result.validMask, i);
+    }
+}
+
 void hdr(Host& host, bool fast) {
     FxRtConfig11 c{sizeof(c)};
     c.options = FXRT_SCRGB | FXRT_HDR10_PQ;
@@ -196,6 +257,15 @@ void hdr(Host& host, bool fast) {
         in.frameId = 2;
         in.current = p.b.Get();
         expect(api.submit(s.get(), &in, &result), FXRT_OK);
+        p.compare(pixels(3));
+        Pair second(host, 129, 73, false, fmt);
+        in = {sizeof(in), FXRT_RESET_BEFORE, 0, 0, 3, 0, p.a.Get(), {p.output.Get(), second.output.Get()}};
+        FxRtPhases times{2, {0.5f, 0.73f}};
+        expect(fxSubmitPhasesD3D11(s.get(), &in, &times, &result), FXRT_WARMUP);
+        in.flags = 0;
+        in.frameId = 4;
+        in.current = p.b.Get();
+        expect(fxSubmitPhasesD3D11(s.get(), &in, &times, &result), FXRT_OK);
         p.compare(pixels(3));
     }
 }
@@ -254,6 +324,8 @@ int main(int argc, char** argv) try {
         expect(api.getCaps(host.device.Get(), &caps), FXRT_OK);
         require(caps.maxFlowMultiplier == 6 && caps.maxModelMultiplier == 2, "Caps");
         require((caps.flags & FXRT_CAP_SCRGB) && (caps.flags & FXRT_CAP_HDR10_PQ), "HDR caps");
+        require(caps.flags & FXRT_CAP_PHASES, "phase capability");
+        phases(host, performance);
         hdr(host, performance);
         modelAndFormat(host);
         if (!performance) resizeAndOptions(host);

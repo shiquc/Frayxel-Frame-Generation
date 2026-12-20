@@ -80,9 +80,21 @@ struct Native12 {
                                                  IID_PPV_ARGS(&p->texture)));
         return p;
     }
-    void bind(const Input &in, Snapshot &p) {
+    void bind(const Input &in, Snapshot &p, const float *times) {
         if (fxBindD3D12(&fx, in.slot, p.texture.Get(), in.current, in.outputs, FX_MAX_OUTPUTS, nullptr, 0))
             throw std::runtime_error(fxErrorD3D12());
+        auto &slot = *fx.slots[in.slot];
+        if (times)
+            slot.work.phases.prepare(slot.graph, in.multiplier - 1, [&](const Pass &p) {
+                return fx.pipelines.get(fx.device.Get(), p);
+            });
+        if (times || slot.graph.phaseRate) {
+            void *ptr;
+            D3D12_RANGE noRead{};
+            check(slot.work.constants->Map(0, &noRead, &ptr));
+            slot.graph.updatePhases(ptr, in.multiplier, times);
+            slot.work.constants->Unmap(0, nullptr);
+        }
     }
     void encode(const Input &in, Snapshot &p, U mask, bool timed) {
         auto cmd = in.commands;
@@ -144,7 +156,7 @@ int32_t caps12(ID3D12CommandQueue *q, FxRtCaps *out) try {
         sm.HighestShaderModel < D3D_SHADER_MODEL_6_0)
         return rt::fail(FXRT_UNSUPPORTED, "Requires Direct/Compute and shader model 6.0");
     UINT64 hz = 0;
-    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ;
+    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
     if (SUCCEEDED(q->GetTimestampFrequency(&hz)) && hz) out->flags |= FXRT_CAP_TIMING;
     out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;
@@ -184,6 +196,11 @@ int32_t submitted12(FxRtStream12 *s, U i, ID3D12Fence *fence, uint64_t value) tr
     return rt::exception();
 }
 } // namespace
+
+int32_t fxRecordPhasesD3D12(FxRtStream12 *s, const FxRtInput12 *in,
+                              const FxRtPhases *phases, FxRtResult *out) {
+    return rt::Api<FxRtStream12>::recordPhases(s, in, phases, out);
+}
 
 int32_t fxGetRealtimeApiD3D12(U abi, FxRtApi12 *api) {
     if (!rt::fits(api)) return rt::fail(FXRT_INVALID, "Expected full API table");

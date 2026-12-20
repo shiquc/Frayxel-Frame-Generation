@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [HDR 实测](docs/benchmarks/BENCHMARK-v0.7.4.md)
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [任意时刻实测](docs/benchmarks/BENCHMARK-v0.7.5.md)
 
 ![FXFG 标准版 4× 帧生成，山路路标和山寺人物两个合成场景从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B](docs/images/fxfg-4x-frames.webp)
 
@@ -8,7 +8,7 @@
 
 ## 下载与接入
 
-**[下载 v0.7.4 完整 SDK](packages/Frayxel-SDK-0.7.4-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.4-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.4-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.4-Vulkan-win64.zip)
+**[下载 v0.7.5 完整 SDK](packages/Frayxel-SDK-0.7.5-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.5-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.5-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.5-Vulkan-win64.zip)
 
 开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
@@ -17,7 +17,7 @@
 | 标准版（默认） | 优先保留运动细节 | 全分辨率 |
 | 性能版 | 高分辨率或 GPU 预算有限 | 半分辨率，输出保持原尺寸 |
 
-v0.7.4 新增 [scRGB 与 HDR10 PQ](docs/integration.md#hdr-接入)，默认仍为 SDR。沿用 v0.7.3 的五输出槽 V2 和[按需生成](docs/benchmarks/BENCHMARK-v0.7.3.md)。V1 宿主需更新头文件和 DLL，改用 `FXRT_ABI_V2` 并重新编译。
+v0.7.5 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)，例如 18%、47%、76%。沿用五输出槽 V2，支持 SDR 和 [HDR](docs/integration.md#hdr-接入)。V1 宿主需更新头文件和 DLL，改用 `FXRT_ABI_V2` 并重新编译。
 
 标准版沿用[遮挡边缘取色](docs/integration.md#遮挡边缘取色)。标准版继续保护[固定亮色准星、血条和文字](docs/integration.md#彩色-hud-保护)，保留[快速横移优化](docs/integration.md#快速横移)。两个档位均支持[自动转场检测](docs/integration.md#自动转场检测)。
 

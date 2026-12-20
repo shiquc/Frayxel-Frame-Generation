@@ -1,5 +1,6 @@
 #include "frayxel_rt_d3d11.h"
 #include "d3d11_batch.h"
+#include "phase_times.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -13,7 +14,7 @@ struct FxRtStream11 {
     ComPtr<ID3D11DeviceContext> immediate;
     std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu{nullptr, fxDestroy};
     std::array<float, 121> weights{};
-    bool model = false, valid = false, timed = false;
+    bool model = false, pixelArt = false, valid = false, timed = false;
     ComPtr<ID3D11Texture2D> snapshot;
     ComPtr<ID3D11ShaderResourceView> previous;
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
@@ -53,7 +54,7 @@ int32_t getCaps(ID3D11Device* d, FxRtCaps11* caps) {
     if (d->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0 ||
         (d->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
         return fail(FXRT_UNSUPPORTED, "Requires feature level 11.0 and deferred context support");
-    caps->flags = FXRT_CAP_FLOW | FXRT_CAP_MODEL_2X | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ;
+    caps->flags = FXRT_CAP_FLOW | FXRT_CAP_MODEL_2X | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
     D3D11_QUERY_DESC desc{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
     ComPtr<ID3D11Query> clock, stamp;
     if (SUCCEEDED(d->CreateQuery(&desc, &clock))) {
@@ -88,6 +89,7 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
     s->device = d;
     d->GetImmediateContext(&s->immediate);
     s->model = model;
+    s->pixelArt = !!(c->options & FXRT_PIXEL_ART);
     if (model) {
         for (size_t i = 0; i < s->weights.size(); ++i) {
             if (!std::isfinite(c->weights[i])) return fail(FXRT_INVALID, "Non-finite model weight");
@@ -126,7 +128,7 @@ int32_t queryFormat(FxRtStream11* s, uint32_t format, uint32_t* flags) {
     return fxQueryFormatD3D11(s->gpu.get(), format, flags) ? failure(s->device.Get(), fxLastError()) : FXRT_OK;
 }
 
-int32_t submit(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out) try {
+int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out, const float* times) try {
     if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult11");
     *out = {sizeof(*out), 0, 0, 0};
     if (!s || !fits(in) || !in->current || (in->flags & ~FXRT_RESET_BEFORE) ||
@@ -171,7 +173,7 @@ int32_t submit(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out) try {
         // On warmup validate both bindings against the new image, without dispatch.
         int rc = fx11::submitBatch(s->gpu.get(), warm ? in->current : s->previous.Get(), in->current,
             s->model ? s->weights.data() : nullptr, in->multiplier, in->outputs,
-            in->multiplier - 1, true, warm, timing);
+            in->multiplier - 1, true, warm, timing, times);
         if (rc == fx11::invalidBatch) return fail(FXRT_INVALID, fxLastError());
         if (rc) {
             s->valid = false;
@@ -219,6 +221,10 @@ int32_t submit(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out) try {
     return failure(s ? s->device.Get() : nullptr, "Frame submission failed");
 }
 
+int32_t submit(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out) {
+    return submitBatch11(s, in, out, nullptr);
+}
+
 int32_t pollTiming(FxRtStream11* s, FxRtTiming11* out) {
     if (!s || !fits(out)) return fail(FXRT_INVALID, "Expected stream and FxRtTiming11");
     *out = {sizeof(*out)};
@@ -248,6 +254,18 @@ int32_t pollTiming(FxRtStream11* s, FxRtTiming11* out) {
     return FXRT_NOT_READY;
 }
 } // namespace
+
+int32_t fxSubmitPhasesD3D11(FxRtStream11* s, const FxRtInput11* in,
+                            const FxRtPhases* phases, FxRtResult* out) {
+    if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
+    *out = {sizeof(*out)};
+    FxRtInput11 batch;
+    const float* times;
+    if (!s || !fxphase::prepare(in, phases, batch, times))
+        return fail(FXRT_INVALID, "Expected zero multiplier/mask and up to five increasing times in (0,1)");
+    if (s->model || s->pixelArt) return fail(FXRT_UNSUPPORTED, "Phases require pure flow without pixel art");
+    return submitBatch11(s, &batch, out, times);
+}
 
 int32_t fxGetRealtimeApiD3D11(uint32_t abi, FxRtApi11* api) {
     if (!fits(api)) return fail(FXRT_INVALID, "Expected full V2 API table");

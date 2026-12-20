@@ -67,6 +67,7 @@ struct Dispatch {
     ComPtr<ID3D12DescriptorHeap> heap;
     Resource constants;
     std::vector<ID3D12PipelineState *> shaders;
+    PhasePipelines<ID3D12PipelineState *> phases;
     U stride;
 
     Dispatch(ID3D12Device *d, const Graph &p, Pipelines &shared) : root(shared.root.Get()) {
@@ -134,7 +135,7 @@ struct Dispatch {
                 cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 1);
                 flow = false;
             }
-            cmd->SetPipelineState(shaders[i]);
+            cmd->SetPipelineState(phases.select(p, pass, shaders[i]));
             cmd->SetComputeRootConstantBufferView(0, constants->GetGPUVirtualAddress() + i * sizeof(Settings));
             cmd->SetComputeRootDescriptorTable(1, gpu);
             cmd->Dispatch(pass.x, pass.y, 1);

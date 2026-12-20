@@ -52,6 +52,8 @@ if (fxInterpolateD3D11(fx, a, b, 4, outputs, 3))
 
 内存接口 `fxInterpolate` 需要连续的 `(倍率 - 1) × 宽 × 高 × 4` 字节输出缓冲。所有接口见 [frayxel.h](../native/frayxel.h)。[首轮测试](benchmarks/BENCHMARK-v0.6-dev1.md)记录分时刻画质、时间反转、2× 回归和整批 GPU 耗时。
 
+v0.7.5 起，实时 V2 另有[任意时刻插帧](integration.md#任意时刻插帧)入口，可一次传入最多五个非等距时刻。下面的双帧接口仍使用固定倍率。
+
 [v0.6.9 纹理按需生成](benchmarks/BENCHMARK-v0.6.9.md)允许宿主在提交前跳过赶不上显示的时刻。比如 4× 只需要 3/4 帧时，仅需为该时刻提供一张输出纹理。
 
 ~~~cpp

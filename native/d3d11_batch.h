@@ -11,6 +11,7 @@ struct Queries {
 };
 int submitBatch(FxContext*, ID3D11ShaderResourceView*, ID3D11ShaderResourceView*,
                 const float*, UINT, ID3D11UnorderedAccessView* const*, UINT,
-                bool allowOmissions = false, bool validateOnly = false, Queries* timing = nullptr);
+                bool allowOmissions = false, bool validateOnly = false, Queries* timing = nullptr,
+                const float* times = nullptr);
 constexpr int invalidBatch = -2;
 }

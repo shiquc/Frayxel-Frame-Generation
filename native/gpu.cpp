@@ -1,5 +1,6 @@
 #include "frayxel.h"
 #include "d3d11_batch.h"
+#include "phase_times.h"
 #include "shader_variants.h"
 #ifdef FX_EMBED_SHADERS
 #include "embedded_shaders.h"
@@ -249,6 +250,7 @@ struct FxContext {
     Texture cut;
     UINT color = FX_COLOR_SDR;
     ComPtr<ID3D11ComputeShader> singleTime, halfSingleTime;
+    ComPtr<ID3D11ComputeShader> phaseSingle[2], phasePair[2];
     const fxshader::Bundle* bundle = nullptr;
     std::string customSource;
     ComPtr<ID3D11SamplerState> sampler;
@@ -492,12 +494,12 @@ struct FxContext {
     }
 
     void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
-              bool packed = false) {
+              bool packed = false, const float* times = nullptr) {
         settings.weights[123] = float(color);
         const size_t first = firstLevel(settings.passValue != 0);
         for (UINT i = 1; i < multiplier; ++i) {
             if (!outputs[i-1]) continue;
-            // Emit each requested symmetric pair once, at its earlier phase.
+            // Pair first with last, even when the requested times are asymmetric.
             const UINT other = multiplier - i;
             const bool mirror = bundle && i != other && outputs[other-1];
             if (mirror && i > other) continue;
@@ -520,6 +522,10 @@ struct FxContext {
                 settings.weights[0] = settings.weights[122];
                 settings.weights[1] = settings.weights[121];
                 ctx->CSSetUnorderedAccessViews(4, 1, &outputs[other-1], nullptr);
+            }
+            if (times) {
+                shader = mirror ? phasePair[first].Get() : phaseSingle[first].Get();
+                fxphase::set(settings.weights, times, i-1, other-1);
             }
             run(shader, settings, (settings.width+gx-1)/gx, (settings.height+gy-1)/gy,
                 nullptr, frames->levels[first].flow.srv.Get(), 2, outputs[i-1]);
@@ -691,7 +697,7 @@ int fxQueryFormatD3D11(FxContext* context, UINT format, UINT* flags) {
 
 int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                        const float* weights, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
-                       UINT count, bool allowOmissions, bool validateOnly, Queries* timing) {
+                       UINT count, bool allowOmissions, bool validateOnly, Queries* timing, const float* times) {
     try {
         if (!context || !context->immediate || !a || !b || !outputs)
             throw std::invalid_argument("Expected fxCreateD3D11 and valid views");
@@ -745,7 +751,13 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
         }
         if (offCentre) gpu.ensureBatch(multiplier);
         gpu.resize(size.Width, size.Height, weights == nullptr);
-        if (gpu.bundle && needSingle) {
+        if (times) {
+            const auto half = gpu.firstLevel(true);
+            if (count > 1 && !gpu.phasePair[half])
+                gpu.loadShader(half ? fxshader::HalfPhasePair : fxshader::PhasePair, gpu.phasePair[half]);
+            if ((count & 1) && !gpu.phaseSingle[half])
+                gpu.loadShader(half ? fxshader::HalfPhaseSingle : fxshader::PhaseSingle, gpu.phaseSingle[half]);
+        } else if (gpu.bundle && needSingle) {
             if (gpu.firstLevel(true)) {
                 if (!gpu.halfSingleTime) gpu.loadShader(fxshader::HalfSingleTime, gpu.halfSingleTime);
             } else if (!gpu.singleTime) gpu.loadShader(fxshader::SingleTime, gpu.singleTime);
@@ -756,7 +768,7 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
         }
         gpu.estimateFlow(a, b, weights == nullptr);
         if (timing) gpu.ctx->End(timing->flowEnd.Get());
-        gpu.fuse(settings, multiplier, outputs);
+        gpu.fuse(settings, multiplier, outputs, false, times);
         if (timing) {
             gpu.ctx->End(timing->end.Get());
             gpu.ctx->End(timing->disjoint.Get());

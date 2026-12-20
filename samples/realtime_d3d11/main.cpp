@@ -25,7 +25,10 @@ int main() try {
             LOAD_LIBRARY_SEARCH_SYSTEM32), FreeLibrary);
     auto getApi = dll ? reinterpret_cast<FxRtGetApi11Fn>(
         GetProcAddress(dll.get(), "fxGetRealtimeApiD3D11")) : nullptr;
+    auto submitPhases = dll ? reinterpret_cast<FxRtSubmitPhases11Fn>(
+        GetProcAddress(dll.get(), "fxSubmitPhasesD3D11")) : nullptr;
 #else
+    auto submitPhases = &fxSubmitPhasesD3D11;
     auto getApi = &fxGetRealtimeApiD3D11;
 #endif
     const bool loaded = getApi && getApi(FXRT_ABI_V2, &api) == FXRT_OK &&
@@ -35,6 +38,9 @@ int main() try {
     ComPtr<ID3D11DeviceContext> ctx;
     check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
           D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &ctx));
+    FxRtCaps caps{sizeof(caps)};
+    if (!loaded || !api.getCaps || api.getCaps(device.Get(), &caps) != FXRT_OK ||
+        !(caps.flags & FXRT_CAP_PHASES)) submitPhases = nullptr;
     FxRtConfig11 config{sizeof(config)};
     FxRtStream11* raw = nullptr;
     if (!loaded) std::cerr << "Missing or incompatible DLL: originals only\n";
@@ -83,7 +89,12 @@ int main() try {
             in.outputMask = (1u << count) - 1;
             for (unsigned i = 0; i < count; ++i) in.outputs[i] = uav[i].Get();
             FxRtResult11 result{sizeof(result)};
-            const int rc = api.submit(stream.get(), &in, &result);
+            // One nonuniform batch between fixed batches, on the same stream.
+            const bool custom = id == 3 && submitPhases;
+            FxRtPhases times{3, {0.18f, 0.47f, 0.76f}};
+            if (custom) in.multiplier = in.outputMask = 0;
+            const int rc = custom ? submitPhases(stream.get(), &in, &times, &result)
+                                  : api.submit(stream.get(), &in, &result);
             if (rc == FXRT_DEVICE_LOST) throw std::runtime_error("Recreate host device");
             if (rc < 0) {
                 std::cerr << api.lastError() << '\n';
@@ -91,8 +102,10 @@ int main() try {
             } else for (unsigned i = 0; i < count; ++i) {
                 if (!(result.validMask & (1u << i))) continue;
                 // A presenter would sample generated[i] here, before reusing this slot.
-                std::cout << "generated " << result.previousId << "->" << id << " at "
-                          << i+1 << "/" << in.multiplier << '\n';
+                std::cout << "generated " << result.previousId << "->" << id << " at ";
+                if (custom) std::cout << times.times[i];
+                else std::cout << i+1 << "/" << in.multiplier;
+                std::cout << '\n';
                 ++total;
             }
         }
