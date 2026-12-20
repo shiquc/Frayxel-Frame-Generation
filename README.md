@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [任意时刻实测](docs/benchmarks/BENCHMARK-v0.7.5.md)
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
 
 ![FXFG 标准版 4× 帧生成，山路路标和山寺人物两个合成场景从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B](docs/images/fxfg-4x-frames.webp)
 
@@ -10,7 +10,7 @@
 
 **[下载 v0.7.5 完整 SDK](packages/Frayxel-SDK-0.7.5-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.5-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.5-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.5-Vulkan-win64.zip)
 
-开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
+[最近三个版本](packages/)均提供完整包及单后端包。开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
 | 档位 | 适用场景 | 光流 |
 | --- | --- | --- |
@@ -39,7 +39,11 @@ cmake --build build --config Release
 
 输出 `mid-1.png`、`mid-2.png`、`mid-3.png`，分别对应两帧之间的 1/4、1/2、3/4 时刻。构建全部后端需安装 Vulkan SDK 和支持 SPIR-V 的 DXC，并在首条命令追加 `-DFRAYXEL_NATIVE_SDR=ON`。
 
-[转场实测](docs/benchmarks/BENCHMARK-v0.7.0-dev13.md) · [命令行与训练手册](docs/reference.md) · [开发路线](ROADMAP.md) · [全部评测](docs/benchmarks/) · [代码与权重来源](PROVENANCE.md)
+## 项目导航
+
+[示例](samples/) · [测试](tests/) · [实验目录](experiments/) · [通用工具](tools/) · [多机 GPU 测试](tools/gpu_test/)
+
+[命令行与训练手册](docs/reference.md) · [开发路线](ROADMAP.md) · [全部评测](docs/benchmarks/) · [代码与权重来源](PROVENANCE.md)
 
 ## 许可证
 

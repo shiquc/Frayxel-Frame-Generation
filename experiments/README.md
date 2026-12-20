@@ -1,0 +1,53 @@
+# 实验目录
+
+按主题进入实验。每页先看结论，再打开测试步骤和数据。正式功能按[版本实测](../docs/benchmarks/)核对。
+
+[便携 GPU 测试](../tools/gpu_test/) · [多机记录](fusion081/results/MACHINES.md) · [新实验模板](TEMPLATE.md)
+
+## 画面与遮挡
+
+| 主题 | 状态 | 目录 |
+| --- | --- | --- |
+| [HUD 准星与文字](hud/) | 标准档已采用 | `hud` |
+| [遮挡边缘取色](visibility/) | 标准档已采用 | `visibility` |
+| [遮挡候选筛选](occlusion/) | 对照 | `occlusion` |
+| [手部形变](hand_motion/) | 待实拍验证 | `hand_motion` |
+| [细小前景](thin/) | 暂缓 | `thin` |
+| [运动轨迹复核](trajectory/) | 暂缓 | `trajectory` |
+| [运动覆盖率](coverage/) | 暂缓 | `coverage` |
+
+## 运动估计与转镜
+
+| 主题 | 状态 | 目录 |
+| --- | --- | --- |
+| [历史光流](history/) | 暂缓 | `history` |
+| [运动方向稳定性](direction/) | 暂缓 | `direction` |
+| [人物与背景分层](layers/) | 暂缓 | `layers` |
+| [运动可信度](confidence/) | 暂缓 | `confidence` |
+| [前景运动复查](ownership/) | 暂缓 | `ownership` |
+| [半分辨率边界](flow12/) | 诊断 | `flow12` |
+| [双中心搜索](flow14/) | 对照 | `flow14` |
+| [左右转镜](flow15/) | 对照 | `flow15` |
+| [边缘光流](flow16/) | 对照 | `flow16` |
+| [高速搜索与出入画](flow17/) | 对照 | `flow17` |
+| [方向投票](flow18/) | 对照 | `flow18` |
+| [快速横移](flow19/) | 标准档已采用 | `flow19` |
+
+## 性能与后端
+
+| 主题 | 状态 | 目录 |
+| --- | --- | --- |
+| [GPU 分块访问](fusion081/) | 暂缓 | `fusion081` |
+| [原生纹理与实时接口](native_sdr/) | 验证 | `native_sdr` |
+| [CUDA 中点原型](cuda/) | 对照 | `cuda` |
+
+## 训练与离线原型
+
+| 主题 | 状态 | 目录 |
+| --- | --- | --- |
+| [二维位移修正](motion9/) | 暂缓 | `motion9` |
+| [三帧监督](motion10/) | 对照 | `motion10` |
+| [单侧取色模型](side11/) | 暂缓 | `side11` |
+| [双向运动网络](midpoint47/) | 离线 | `midpoint47` |
+| [稀疏匹配](sparse48/) | 离线 | `sparse48` |
+| [教师模型蒸馏](teacher49/) | 离线 | `teacher49` |
