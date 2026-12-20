@@ -788,6 +788,20 @@ class GpuTests(unittest.TestCase):
         features, _ = self.gpu.samples(a, b, np.flatnonzero(strokes))
         self.assertTrue(np.all(features[..., 7] > 0))
 
+    def test_colored_reticle_on_pan(self):
+        rng = np.random.default_rng(42)
+        a = rng.integers(0, 160, (144, 256, 3), dtype=np.uint8)
+        b = np.roll(a, 16, axis=1)
+        strokes = np.zeros(a.shape[:2], dtype=bool)
+        strokes[72, 121:136] = True
+        strokes[65:80, 128] = True
+        strokes[70:75, 126:131] = False
+        for color in ((0, 255, 0), (255, 0, 0), (0, 255, 255)):
+            a[strokes] = b[strokes] = color
+            for n in (2, 3, 4):
+                for image in self.gpu.interpolate_batch(a, b, n):
+                    np.testing.assert_array_equal(image[strokes], a[strokes])
+
     def test_train_and_resume(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

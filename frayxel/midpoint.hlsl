@@ -742,7 +742,7 @@ float2 repairPair(inout Candidate a, inout Candidate b) {
     return residual;
 }
 
-// Only protect fixed near-white strokes. Matching a single pixel would also
+// Protect fixed near-white strokes. Matching a single pixel would also
 // lock moving, repeated textures to the screen during a camera pan.
 bool nearWhite(float3 a, float3 b) {
     // Allow the background to differ slightly behind antialiased glyphs.
@@ -754,6 +754,26 @@ bool stableWhite(int2 p) {
     // Require a brighter anchor so that pale moving grids remain eligible.
     return all(min(imageA[p].rgb, imageB[p].rgb) >= 0.95);
 }
+
+#if (defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)) && !defined(FX_HALF_FLOW) && !defined(FX_PERFORMANCE)
+#define FX_COLOR_HUD
+// A one-pixel reticle may have no matching neighbour. Require stable, bright
+// ink and rule out repeated patterns that align after a camera pan.
+bool colorStroke(uint2 p, float3 left, float3 right, float delta) {
+    [branch] if (delta <= 0.004) {
+        float3 ink = (left + right) * 0.5;
+        float hi = max(ink.r, max(ink.g, ink.b));
+        float lo = min(ink.r, min(ink.g, ink.b));
+        [branch] if (hi >= 0.875 && hi - lo >= 0.60) {
+            float4 flow = atGrid(p);
+            float forward = difference(left, colorAt(p + flow.xy, true));
+            float backward = difference(right, colorAt(p + flow.zw, false));
+            return max(forward, backward) > 0.12;
+        }
+    }
+    return false;
+}
+#endif
 
 float2 candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     a = warp(p, false);
@@ -768,6 +788,11 @@ float2 candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
 #endif
     a.f1.yz = float2(difference(a.rgb, b.rgb), difference(left, right));
     b.f1.yz = a.f1.yz;
+#ifdef FX_COLOR_HUD
+    [branch] if (colorStroke(p, left, right, a.f1.z)) {
+        a.rgb = b.rgb = raw;
+    }
+#endif
     [branch] if (nearWhite(left, right)) {
         int2 q = int2(p);
         if (stableWhite(q + int2(1,0)) || stableWhite(q - int2(1,0)) ||
