@@ -30,9 +30,49 @@ FX_STORE RWTexture2D<float2> nextLuma : register(u0);
 FX_STORE RWTexture2D<float4> nextVectors : register(u1);
 FX_STORE RWTexture2D<float4> outputImage : register(u2);
 
+#ifdef FX_HDR
+// HDR kernels are separate from SDR. The last padding float is 1 for
+// linear scRGB and 2 for full-range PQ/BT.2020. Light unit = 80 cd/m^2.
+bool isPQ() { return weights[30].w == 2.0; }
+
+float3 linearLight(float3 code) {
+    [branch] if (!isPQ()) return code;
+    float3 p = pow(saturate(code), 32.0 / 2523.0);
+    return 125.0 * pow(max(p - 3424.0/4096.0, 0) /
+                       (2413.0/128.0 - (2392.0/128.0)*p), 16384.0/2610.0);
+}
+
+float3 outputCode(float3 light) {
+    [branch] if (!isPQ()) return light;
+    float3 p = pow(saturate(light / 125.0), 2610.0/16384.0);
+    return pow((3424.0/4096.0 + (2413.0/128.0)*p) /
+               (1.0 + (2392.0/128.0)*p), 2523.0/32.0);
+}
+
+// Only motion, cut and confidence metrics use bounded contrast. Signed
+// wide-gamut components and highlights stay linear through all RGB blends.
+float3 contrast(float3 light) {
+    return light / (0.75 + abs(light));
+}
+float hdrLuma(float3 code) {
+    if (isPQ()) return dot(code, float3(0.2627, 0.6780, 0.0593));
+    float y = max(0, dot(code, float3(0.2126, 0.7152, 0.0722)));
+    return sqrt(y / (1.0 + y));
+}
+#endif
+
 [numthreads(8,8,1)]
 void luminance(uint2 p : SV_DispatchThreadID) {
     if (any(p >= size)) return;
+#ifdef FX_HDR
+#ifdef FX_HALF_FLOW
+    float2 uv = (2.0 * p + 1) / float2(coarsest, passValue);
+    nextLuma[p] = float2(hdrLuma(imageA.SampleLevel(linearClamp, uv, 0).rgb),
+                         hdrLuma(imageB.SampleLevel(linearClamp, uv, 0).rgb));
+#else
+    nextLuma[p] = float2(hdrLuma(imageA[p].rgb), hdrLuma(imageB[p].rgb));
+#endif
+#else
     const float3 coeff = float3(0.299, 0.587, 0.114);
 #ifdef FX_HALF_FLOW
     // The first level is already half-size. Use the original dimensions
@@ -42,6 +82,7 @@ void luminance(uint2 p : SV_DispatchThreadID) {
                          dot(imageB.SampleLevel(linearClamp, uv, 0).rgb, coeff));
 #else
     nextLuma[p] = float2(dot(imageA[p].rgb, coeff), dot(imageB[p].rgb, coeff));
+#endif
 #endif
 }
 
@@ -73,6 +114,12 @@ void detectCut(uint2 p : SV_GroupThreadID, uint lane : SV_GroupIndex) {
     float2 light = saturate(luma.SampleLevel(linearClamp, uv, 0));
     float3 a = imageA.SampleLevel(linearClamp, uv, 0).rgb;
     float3 b = imageB.SampleLevel(linearClamp, uv, 0).rgb;
+#ifdef FX_HDR
+    if (!isPQ()) {
+        a = contrast(a);
+        b = contrast(b);
+    }
+#endif
     float delta = abs(light.x - light.y);
     cutStats[lane] = float4(a - b, delta);
     cutCount[lane] = delta > 0.08 ? 1 : 0;
@@ -602,7 +649,11 @@ void estimate(uint2 id : SV_DispatchThreadID) {
 #endif
 
 float difference(float3 a, float3 b) {
+#ifdef FX_HDR
+    float3 d = saturate(abs(contrast(a) - contrast(b)));
+#else
     float3 d = abs(a - b);
+#endif
     return max(d.r, max(d.g, d.b));
 }
 
@@ -622,8 +673,15 @@ float2 motion(float2 p, bool reverse) {
 
 float3 colorAt(float2 p, bool reverse) {
     float2 uv = (p + 0.5) / size;
+#ifdef FX_HDR
+    // Hardware spatial filtering is in the supplied texture encoding.
+    // Decode each sample before temporal interpolation or trajectory repair.
+    return linearLight(reverse ? imageB.SampleLevel(linearClamp, uv, 0).rgb
+                               : imageA.SampleLevel(linearClamp, uv, 0).rgb);
+#else
     return reverse ? imageB.SampleLevel(linearClamp, uv, 0).rgb
                    : imageA.SampleLevel(linearClamp, uv, 0).rgb;
+#endif
 }
 
 struct Candidate {
@@ -763,19 +821,31 @@ float2 repairPair(inout Candidate a, inout Candidate b, float delta) {
 // lock moving, repeated textures to the screen during a camera pan.
 bool nearWhite(float3 a, float3 b) {
     // Allow the background to differ slightly behind antialiased glyphs.
+#ifdef FX_HDR
+    // Bright specular surfaces can have very similar bounded contrast.
+    return all(min(a,b) >= 0.85) && all(abs(a-b) < 0.04);
+#else
     return all(min(a,b) >= 0.85) && difference(a,b) < 0.125;
+#endif
 }
 
 bool stableWhite(int2 p) {
     if (any(p < 0) || any(p >= int2(size))) return false;
     // Require a brighter anchor so that pale moving grids remain eligible.
+#ifdef FX_HDR
+    return all(min(imageA[p].rgb, imageB[p].rgb) >= (isPQ() ? 0.48 : 0.95));
+#else
     return all(min(imageA[p].rgb, imageB[p].rgb) >= 0.95);
+#endif
 }
 
 #ifdef FX_STANDARD_FLOW
 // A one-pixel reticle may have no matching neighbour. Require stable, bright
 // ink and rule out repeated patterns that align after a camera pan.
 bool colorStroke(uint2 p, float3 left, float3 right, float delta) {
+#ifdef FX_HDR
+    if (any(abs(left-right) > 0.04)) return false;
+#endif
     [branch] if (delta <= 0.004) {
         float3 ink = (left + right) * 0.5;
         float hi = max(ink.r, max(ink.g, ink.b));
@@ -800,6 +870,10 @@ float2 candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
 #endif
     float3 left = imageA[p].rgb;
     float3 right = imageB[p].rgb;
+#ifdef FX_HDR
+    left = linearLight(left);
+    right = linearLight(right);
+#endif
 #ifdef FX_STANDARD_FLOW
     float2 residual = repairPair(a, b, difference(left, right));
 #endif
@@ -930,6 +1004,9 @@ void compose(uint2 id : SV_DispatchThreadID) {
         alpha /= alpha.x + alpha.y + alpha.z;
         rgb = a.rgb * alpha.x + b.rgb * alpha.y + raw * alpha.z;
     }
+#endif
+#ifdef FX_HDR
+    rgb = outputCode(rgb);
 #endif
 #if defined(FX_TIMED_PAIR) || defined(FX_PACK_RGB)
     return float4(rgb, 1);

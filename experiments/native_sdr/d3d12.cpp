@@ -95,9 +95,9 @@ int main(int argc, char **argv) try {
     if (fxCreateD3D12(d.Get(), images[0].Get(), images[1].Get(), p.n, outputs, 0, nullptr) ||
         !fxRecordD3D12(nullptr, cmd.Get()))
         throw std::runtime_error("Invalid D3D12 arguments accepted");
-    std::unique_ptr<FxD3D12, decltype(&fxDestroyD3D12)> work(fxCreateD3D12(d.Get(), images[0].Get(),
+    std::unique_ptr<FxD3D12, decltype(&fxDestroyD3D12)> work(fxCreateD3D12Ex(d.Get(), images[0].Get(),
                                                                            images[1].Get(), p.n, outputs, p.n - 1,
-                                                                           p.model ? p.weights.data() : nullptr),
+                                                                           p.model ? p.weights.data() : nullptr, 0, p.color),
                                                              fxDestroyD3D12);
     if (!work) throw std::runtime_error(fxErrorD3D12());
     std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> module(nullptr, FreeLibrary);

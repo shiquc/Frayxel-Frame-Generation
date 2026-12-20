@@ -1,6 +1,6 @@
 # Frayxel 三后端实时接入指南
 
-v0.7.3 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
+v0.7.4 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
 
 | 后端 | DLL | 头文件 | V2 入口 | CMake 目标 |
 | --- | --- | --- | --- | --- |
@@ -11,6 +11,36 @@ v0.7.3 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一�
 Frayxel 源代码采用 [MPL 2.0](../LICENSE)。可从 [GitHub 仓库](https://github.com/shiquc/Frayxel-Frame-Generation)获取源码。随应用分发 SDK 时，请向接收者说明如何获取与该构建对应的受许可源码。若修改了受许可文件，请一并提供修改后的版本。
 
 结构体清零，设置 `structSize` 并使用默认对齐。请求 `FXRT_ABI_V2`，检查返回值、表大小、版本及所需函数指针。三个接口共用 `FxRtConfig`、`FxRtCaps`、`FxRtResult`、`FxRtTiming` 与状态码。用 `getCaps` 查询能力，再用 `queryFormat` 检查输入与输出。设备或格式不支持时直通原帧。
+
+## HDR 接入
+
+v0.7.4 沿用五槽 V2 的结构布局。默认按 SDR 处理，包括未指定编码的 FP16 和 RGB10A2。宿主应根据采集源的实际编码选择模式。两帧和所有输出使用同一种编码与格式。输入 alpha 被忽略，输出不透明。
+
+| 输入编码 | `FxRtConfig.options` | `getCaps` 所需标志 | DXGI 格式 | Vulkan 格式 |
+| --- | --- | --- | --- | --- |
+| 线性 scRGB，Rec.709 原色 | `FXRT_SCRGB` | `FXRT_CAP_SCRGB` | `R16G16B16A16_FLOAT` | `R16G16B16A16_SFLOAT` |
+| HDR10，全范围 ST 2084 PQ，BT.2020 原色 | `FXRT_HDR10_PQ` | `FXRT_CAP_HDR10_PQ` | `R10G10B10A2_UNORM` | `A2B10G10R10_UNORM_PACK32` |
+
+以下代码用于已确认是 scRGB 的原帧。使用 HDR10 时将能力位和选项同时换成上表对应项。
+
+```cpp
+// 在 getCaps 成功后、create 前执行。配置的其余字段沿用现有档位。
+if (!(caps.flags & FXRT_CAP_SCRGB)) return FXRT_UNSUPPORTED;
+config.options |= FXRT_SCRGB;
+
+// create 成功后用实际输入格式查询。失败时由宿主停止生成并保留原帧。
+uint32_t flags = 0;
+int status = api.queryFormat(stream, format, &flags);
+if (status != FXRT_OK) return status;
+constexpr uint32_t required = FX_FORMAT_INPUT | FX_FORMAT_OUTPUT;
+if ((flags & required) != required) return FXRT_UNSUPPORTED;
+```
+
+- 两个 HDR 位互斥。仅支持内置纯光流，标准版和性能版都可用 2×～6× 和按需输出。模型权重、像素模式和自定义着色器不支持 HDR。CPU 图像接口、Python 图片处理和 PNG 命令行仍使用 8 位 SDR。
+- 颜色编码改变时，等待在途工作完成后销毁旧流并重新创建，首帧预热。即使纹理格式未变也需重建。旧 V2 DLL 没有 HDR 能力位，宿主应直通原帧或自行转换。
+- 双帧接口使用 `fxCreateD3D11Ex(shader, device, color)`。D3D12 与 Vulkan 使用 `fxCreateD3D12Ex`、`fxCreateVulkanEx`，在各自预算版参数后追加 `color`，权重传空，预算为 0 表示不限。这里传 `FX_COLOR_SCRGB` 或 `FX_COLOR_HDR10_PQ`，与实时选项的位值不同。原创建函数保持 SDR。
+- scRGB 按 [Windows Advanced Color](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/high-dynamic-range) 的线性标度处理，1.0 对应 80 cd/m²。运动与转场判断使用压缩亮度，合成保留负分量和超过 1 的高光。HDR10 使用 [BT.2100](https://www.itu.int/rec/R-REC-BT.2100/en) 的 PQ 曲线。亮度搜索使用 PQ 码值加权，空间双线性采样也在原编码中完成，采样结果在线性光下进行时间混合与遮挡修复，再编码为 PQ。
+- 宿主负责采集、显示能力判断、交换链颜色空间、元数据和色调映射。DXGI 的 scRGB 对应 `DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709`，HDR10 对应 `DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020`。Vulkan 呈现需选用设备支持且与内容匹配的颜色空间。SDK 不自动打开系统 HDR，不还原已裁剪的 SDR 内容，不处理 HLG、限幅视频或 YUV。
 
 ## 从 V1 迁移到 V2
 
@@ -109,7 +139,7 @@ cmake --build demo-vk --config Release
 - D3D12 使用支持 SM 6.0 的设备。将同一个 DIRECT 或 COMPUTE 队列传给 `getCaps` 和 `create`，提供类型匹配的开放命令列表。输入为 `NON_PIXEL_SHADER_RESOURCE`，输出为支持 UAV 的 `UNORDERED_ACCESS`。宿主负责前后依赖和必要的 UAV 屏障，随后重新绑定描述符堆、根签名、参数和 PSO。
 - Vulkan 1.1 以上，在逻辑设备启用 `shaderStorageImageWriteWithoutFormat`。传入物理设备、逻辑设备和支持 compute 的队列族索引。宿主保证尺寸、格式、设备与实际图像一致。使用 optimal tiling，输入具有 `SAMPLED | TRANSFER_SRC` 用途，布局为 `SHADER_READ_ONLY_OPTIMAL`。输出具有 `STORAGE` 用途，布局为 `GENERAL`。宿主在调用前完成外部写入到计算读取的同步、布局变换和队列所有权转移，调用后为输出读取或重用设置依赖，重新绑定计算管线与描述符。
 - 两后端均在渲染通道外录制，返回时恢复输入状态或布局，输出状态或布局保持不变。每个源使用一个流，在同一条队列串行提交，单层、单 mip、单采样。多个命令间不得无序改写输入和输出。需要显示原帧时，宿主自己保留原帧到显示完成。
-- 创建时使用纯光流、默认亮度精度，可选 `FXRT_HALF_FLOW`、`FXRT_WIDE_MOTION` 和 `FXRT_TIMING`。模型和像素模式只在 D3D11 实时接口提供。原生 `create` 的 `imageBudgetBytes` 为历史图像和临时图像分配上限，0 表示不限。`imageBytes` 统计当前占用，含对齐、尚未回收的旧尺寸及录制中的新历史，不含宿主资源、管线、查询和常量缓冲。超限时本次录制失败，保留已提交历史。
+- 创建时使用纯光流、默认亮度精度，可选 `FXRT_HALF_FLOW`、`FXRT_WIDE_MOTION`、`FXRT_TIMING` 和一种 HDR 编码。模型和像素模式只在 D3D11 实时接口提供。原生 `create` 的 `imageBudgetBytes` 为历史图像和临时图像分配上限，0 表示不限。`imageBytes` 统计当前占用，含对齐、尚未回收的旧尺寸及录制中的新历史，不含宿主资源、管线、查询和常量缓冲。超限时本次录制失败，保留已提交历史。
 
 ### 每帧调用顺序
 
@@ -141,8 +171,8 @@ cmake --build demo-vk --config Release
 
 ## 纹理格式
 
-- 两边尺寸至少 32，非数组、单采样、Texture2D 的 mip 0。输出和输入同尺寸、同设备、互不重叠。尺寸或输入视图格式变化会自动预热。每种视图格式分别检查 `FX_SDR_INPUT`、`FX_SDR_OUTPUT`。查询成功但 flags 为零代表不支持。
-- WGC 的 BGRA8 UNORM 输入配 RGBA8 UNORM 输出。RGBA8、RGB10A2、RGBA16 UNORM、RGBA16 FLOAT 可按实际支持选用。输入颜色编码保持一致，RGB 限于 [0,1]，忽略输入 alpha。sRGB 视图、HDR 和跨设备资源须由宿主显式转换或直通。
+- 两边尺寸至少 32，非数组、单采样、Texture2D 的 mip 0。输出和输入同尺寸、同设备、互不重叠。尺寸或输入视图格式变化会自动预热。每种视图格式分别检查 `FX_FORMAT_INPUT`、`FX_FORMAT_OUTPUT`，原 `FX_SDR_*` 位值保留。查询成功但 flags 为零代表不支持。
+- SDR 下，WGC 的 BGRA8 UNORM 输入配 RGBA8 UNORM 输出。RGBA8、RGB10A2、RGBA16 UNORM、RGBA16 FLOAT 可按实际支持选用。输入颜色编码保持一致，RGB 限于 [0,1]，忽略输入 alpha。HDR 格式见上方 [HDR 接入](#hdr-接入)。sRGB 视图和跨设备资源须由宿主显式转换或直通。
 
 ## D3D11 状态与耗时
 

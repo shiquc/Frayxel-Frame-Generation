@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Frayxel VERSION 0.7.3 LANGUAGES CXX)
+project(Frayxel VERSION 0.7.4 LANGUAGES CXX)
 option(FRAYXEL_AUTO_PAN "Use guarded long-range matches for standard full-resolution flow" ON)
 if(FRAYXEL_AUTO_PAN)
     add_compile_definitions(FX_AUTO_PAN)

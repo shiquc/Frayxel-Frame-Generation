@@ -1,4 +1,4 @@
-# Frayxel 原生 D3D12、Vulkan 与 10 位 SDR 验证
+# Frayxel 原生纹理验证
 
 **更新至 v0.6.13-dev3** · 当前程序使用独立的 D3D12 和 Vulkan DLL，着色器已内嵌。参见[动态绑定与稳定性实测](../../docs/benchmarks/BENCHMARK-v0.6.13-dev2.md)和[固定绑定及精度实测](../../docs/benchmarks/BENCHMARK-v0.6.13.md)。
 
@@ -52,9 +52,15 @@
 |RGBA16|R16G16B16A16_UNORM|R16G16B16A16_UNORM|同输入|
 |RGBA16F|R16G16B16A16_FLOAT|R16G16B16A16_SFLOAT|同输入|
 
-两张图必须使用同一 SDR 编码、全范围 0 到 1。输入 alpha 忽略，输出不透明。10 位打包时 R 占最低 10 位。浮点格式也只验证 SDR 值。没有根据纹理格式猜测颜色空间，不做 PQ、HLG、广色域、色调映射、限幅视频范围、YUV 或 sRGB 视图转换。CPU 图像接口和 PNG 命令行保持 8 位。验证 10 位时建议保留默认浮点亮度。
+默认模式下，两张图必须使用同一 SDR 编码、全范围 0 到 1。输入 alpha 忽略，输出不透明。10 位打包时 R 占最低 10 位。不根据纹理格式猜测颜色空间。CPU 图像接口和 PNG 命令行保持 8 位。验证 10 位时建议保留默认浮点亮度。
 
-## 实测
+## HDR 验证
+
+v0.7.4 新增 `scrgb`、`hdr10` 参数，对应线性 RGBA16F 和全范围 PQ RGB10A2。`half` 与 `rgb10` 仍按 SDR 处理。见 [HDR 接入](../../docs/integration.md#hdr-接入)和[测试报告](../../docs/benchmarks/BENCHMARK-v0.7.4.md)。
+
+在仓库根目录执行 `python -m experiments.native_sdr.hdr BUILD SCRATCH --adapters 0`，传入三后端 Release 构建目录和已有的外部临时目录。可加 `--baseline OLD_BUILD` 逐字节比较旧版高精度 SDR 输出，或加 `--bench FILE.csv` 记录 GPU 时间。
+
+## SDR 实测
 
 AMD Radeon 核显和 NVIDIA T600 Laptop，三个 API，每个设备和 API 运行 16 组、生成 39 张，共 234 张。静态渐变按预期原始字节核对，RGB10A2 的 1,024 个等级在三条路径均完整保留。其余格式静态结果同样通过。运动测试以同设备 D3D11 输出为参照，统计各通道误差，单位为满量程的 1/1023。没有真实中间帧标签，不能据此判定画质优劣。
 

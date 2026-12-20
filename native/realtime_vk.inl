@@ -40,6 +40,8 @@ struct NativeVk {
         return rc == VK_SUCCESS;
     }
     U support(U format) {
+        if ((fx.variants.color == FX_COLOR_SCRGB && format != vkFormats[Half]) ||
+            (fx.variants.color == FX_COLOR_HDR10_PQ && format != vkFormats[RGB10])) return 0;
         if (std::find(vkFormats, vkFormats + Luma, format) == vkFormats + Luma) return 0;
         VkFormatProperties props{};
         vkGetPhysicalDeviceFormatProperties(fx.gpu, VkFormat(format), &props);
@@ -188,7 +190,7 @@ int32_t capsVk(VkPhysicalDevice gpu, VkDevice d, U family, FxRtCaps *out) try {
         sizeof(Settings) % props.limits.minUniformBufferOffsetAlignment)
         return rt::fail(FXRT_UNSUPPORTED, "Requires Vulkan 1.1, storage writes and compatible UBO alignment");
     U bits = timestampBits(gpu, family);
-    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT;
+    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ;
     if (bits && bits <= 64 && props.limits.timestampPeriod > 0) out->flags |= FXRT_CAP_TIMING;
     out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;

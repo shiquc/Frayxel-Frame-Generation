@@ -296,7 +296,15 @@ FxVulkan *fxCreateVulkan(VkPhysicalDevice physical, VkDevice device, U w, U h, V
 
 FxVulkan *fxCreateBudgetedVulkan(VkPhysicalDevice physical, VkDevice device, U w, U h, VkFormat input, VkImage a,
                                  VkImage b, U n, const VkImage *outputs, U count, const float *weights,
-                                 uint64_t limit) try {
+                                 uint64_t limit) {
+    return fxCreateVulkanEx(physical, device, w, h, input, a, b, n, outputs, count, weights, limit, FX_COLOR_SDR);
+}
+
+FxVulkan *fxCreateVulkanEx(VkPhysicalDevice physical, VkDevice device, U w, U h, VkFormat input, VkImage a,
+                                 VkImage b, U n, const VkImage *outputs, U count, const float *weights,
+                                 uint64_t limit, U color) try {
+    if (color > FX_COLOR_HDR10_PQ || (color && weights))
+        throw std::invalid_argument("Invalid encoding or model with HDR");
     if (!physical || !device || !a || !b || !outputs || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || count != n - 1)
         throw std::invalid_argument("Expected a Vulkan device, two inputs and multiplier-1 outputs");
     auto it = std::find(vkFormats, vkFormats + Luma, input);
@@ -317,6 +325,7 @@ FxVulkan *fxCreateBudgetedVulkan(VkPhysicalDevice physical, VkDevice device, U w
     fx->n = n;
     if (weights) fx->weights.assign(weights, weights + 121);
     fx->initialize();
+    fx->variants.color = color;
     fx->limit = limit;
     if (fxBindVulkan(fx.get(), 0, w, h, input, a, b, outputs, count, VK_NULL_HANDLE)) return nullptr;
     return fx.release();

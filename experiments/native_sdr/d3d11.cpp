@@ -5,6 +5,10 @@ int main(int argc, char **argv) try {
     using namespace sdr;
     Plan p(argc, argv);
     Host host(FX_SHADER_STANDARD, p.adapter);
+    if (p.color) {
+        host.direct.reset(fxCreateD3D11Ex(FX_SHADER_STANDARD, host.device.Get(), p.color));
+        if (!host.direct) throw std::runtime_error(fxLastError());
+    }
     std::wcerr << fxAdapter(host.direct.get()) << '\n';
     D3D11_TEXTURE2D_DESC d{};
     d.Width = p.w;

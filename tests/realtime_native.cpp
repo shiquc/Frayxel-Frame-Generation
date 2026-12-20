@@ -1,5 +1,6 @@
 #include "../samples/realtime_native/host.h"
 #include <array>
+#include "hdr_row.h"
 #include <algorithm>
 
 using Pixels = std::vector<U>;
@@ -18,11 +19,11 @@ struct Test : Host {
     ~Test() {
         if (stream) api.destroy(stream);
     }
-    void start(bool fast = false, uint64_t limit = 0, bool wide = false) {
+    void start(bool fast = false, uint64_t limit = 0, bool wide = false, U options = 0) {
         if (stream) api.destroy(stream);
         stream = nullptr;
         FxRtConfig c{sizeof(c)};
-        c.options = FXRT_TIMING;
+        c.options = FXRT_TIMING | options;
         if (wide) c.options |= FXRT_WIDE_MOTION;
         if (fast) {
             c.shaderVariant = FXRT_PERFORMANCE;
@@ -40,6 +41,10 @@ struct Test : Host {
         ok(caps(api, &info), api);
         require(info.maxFlowMultiplier == 6 && (info.flags & FXRT_CAP_SELECT) && !info.maxModelMultiplier,
                 "caps");
+        require((info.flags & FXRT_CAP_SCRGB) && (info.flags & FXRT_CAP_HDR10_PQ), "HDR caps");
+        FxRtConfig bad{sizeof(bad)};
+        bad.options = FXRT_SCRGB | FXRT_HDR10_PQ;
+        require(create(api, bad, &stream, 0) == FXRT_INVALID && !stream, "ambiguous HDR accepted");
         timed = (info.flags & FXRT_CAP_TIMING) != 0;
         start();
         U flags;
@@ -181,6 +186,31 @@ struct Test : Host {
                         t.flowMs >= 0 && t.fusionMs >= 0 && t.flowMs + t.fusionMs > 0,
                     "invalid timestamps");
         return batch;
+    }
+    void hdr() {
+        for (bool fp16 : {false, true}) for (bool fast : {false, true}) {
+            start(fast, 0, false, fp16 ? FXRT_SCRGB : FXRT_HDR10_PQ);
+            U flags;
+            ok(api.queryFormat(stream, fp16 ? rgb10 : float16, &flags), api);
+            require(!flags, "HDR mismatch");
+            auto fmt = fp16 ? float16 : rgb10;
+            ok(api.queryFormat(stream, fmt, &flags), api);
+            require(flags == (FX_FORMAT_INPUT | FX_FORMAT_OUTPUT), "HDR format");
+            resize(129, 73, fmt);
+            auto batch = [&](U mask) {
+                frame(0, 1, 6, 0, FXRT_RESET_BEFORE, false, hdrRow);
+                return frame(1, 2, 6, mask, 0, false, hdrRow);
+            };
+            auto all = batch(31);
+            Pixels expected(w * h * bpp / 4);
+            hdrRow(expected.data(), w*h, 0, 3, bpp, fp16);
+            require(all[2] == expected, "HDR midpoint");
+            for (U mask : {1u, 10u, 16u, 21u}) {
+                auto sparse = batch(mask);
+                for (U j = 0; j < FX_MAX_OUTPUTS; ++j)
+                    if (mask & (1u << j)) require(sparse[j] == all[j], "HDR sparse mismatch");
+            }
+        }
     }
     void cuts() {
         // Endpoints have distinct spatial detail so a stale, blended or
@@ -366,6 +396,7 @@ int main(int argc, char **argv) try {
     Test t;
     t.init(argc > 1 ? std::stoul(argv[1]) : 0);
     t.run();
+    t.hdr();
     return 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

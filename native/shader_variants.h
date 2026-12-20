@@ -82,5 +82,6 @@ struct Bytes {
 struct Bundle {
     Bytes source;
     Bytes passes[Count];
+    Bytes hdr[Count];
 };
 } // namespace fxshader

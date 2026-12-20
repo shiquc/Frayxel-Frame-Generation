@@ -26,6 +26,8 @@ struct Native12 {
         }
     }
     U support(U format) {
+        if ((fx.variants.color == FX_COLOR_SCRGB && format != dxgiFormats[Half]) ||
+            (fx.variants.color == FX_COLOR_HDR10_PQ && format != dxgiFormats[RGB10])) return 0;
         if (std::find(dxgiFormats.begin(), dxgiFormats.begin() + Luma, format) == dxgiFormats.begin() + Luma)
             return 0;
         D3D12_FEATURE_DATA_FORMAT_SUPPORT caps{DXGI_FORMAT(format)};
@@ -142,7 +144,7 @@ int32_t caps12(ID3D12CommandQueue *q, FxRtCaps *out) try {
         sm.HighestShaderModel < D3D_SHADER_MODEL_6_0)
         return rt::fail(FXRT_UNSUPPORTED, "Requires Direct/Compute and shader model 6.0");
     UINT64 hz = 0;
-    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT;
+    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ;
     if (SUCCEEDED(q->GetTimestampFrequency(&hz)) && hz) out->flags |= FXRT_CAP_TIMING;
     out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;

@@ -12,6 +12,11 @@
 extern "C" {
 #endif
 
+// Texture encoding is fixed for a context. HDR requires embedded pure flow.
+// scRGB = RGBA16F linear Rec.709 (1.0 = 80 nits, negatives permitted).
+// HDR10 = RGB10A2 full-range ST 2084 PQ, BT.2020. Inputs and outputs match.
+enum { FX_COLOR_SDR = 0, FX_COLOR_SCRGB = 1, FX_COLOR_HDR10_PQ = 2 };
+
 // A context holds a D3D11 device reference. Use it on one thread at a time.
 // adapter = -1 selects the hardware adapter with the most dedicated memory.
 enum { FX_MAX_FLOW_MULTIPLIER = 6, FX_MAX_OUTPUTS = FX_MAX_FLOW_MULTIPLIER - 1 };
@@ -56,14 +61,17 @@ struct ID3D11Device;
 struct ID3D11ShaderResourceView;
 struct ID3D11UnorderedAccessView;
 FX_API FxContext* fxCreateD3D11(const wchar_t* shader, struct ID3D11Device* device);
+// Explicit encoding. The original creator selects FX_COLOR_SDR.
+FX_API FxContext* fxCreateD3D11Ex(const wchar_t* shader, struct ID3D11Device* device, unsigned color);
 // Query a typed DXGI view format on an fxCreateD3D11 context. Zero return
 // means success. Unsupported formats yield zero flags. No implicit fallback.
-enum { FX_SDR_INPUT = 1, FX_SDR_OUTPUT = 2 };
+enum { FX_FORMAT_INPUT = 1, FX_FORMAT_OUTPUT = 2,
+       FX_SDR_INPUT = FX_FORMAT_INPUT, FX_SDR_OUTPUT = FX_FORMAT_OUTPUT };
 FX_API int fxQueryFormatD3D11(FxContext* context, unsigned dxgiFormat, unsigned* flags);
 // SDR input SRVs and distinct output UAVs: RGBA8, RGB10A2 or RGBA16 UNORM,
 // or RGBA16_FLOAT. BGRA8 UNORM is also accepted for input. Hardware must
 // support filtered sampling / typed stores respectively. Use matching SDR
-// encodings in [0,1]. No transfer conversion or HDR handling. Alpha ignored.
+// encodings in [0,1]. HDR contexts require the formats above. Alpha ignored.
 // All views must be ordinary, equally sized 2D textures at mip 0.
 // Use the same weight layout as fxMidpoint. Zero means submitted, not completed.
 FX_API int fxMidpointD3D11(FxContext* context, struct ID3D11ShaderResourceView* a,

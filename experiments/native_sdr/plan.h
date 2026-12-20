@@ -26,7 +26,7 @@ inline Bytes read(const std::string &file, size_t expected = 0) {
 }
 
 struct Plan {
-    U adapter, w, h, n, pitch;
+    U adapter, w, h, n, pitch, color = FX_COLOR_SDR;
     Format input, output;
     std::vector<Image> images;
     Bytes pair;
@@ -44,12 +44,18 @@ struct Plan {
         bench = argc == 9 && std::string(argv[8]) == "--bench";
         if (!selfTest && argc != 8 && !bench)
             throw std::invalid_argument(
-                "adapter width height rgba8|bgra8|rgb10|rgba16|half 2|3|4|5|6|model pair.bin out.bin [--bench]");
+                "adapter width height rgba8|bgra8|rgb10|rgba16|half|scrgb|hdr10 2|3|4|5|6|model pair.bin out.bin [--bench]");
         adapter = std::stoul(argv[1]);
         w = selfTest ? 1024 : std::stoul(argv[2]);
         h = selfTest ? 64 : std::stoul(argv[3]);
         std::string format = selfTest ? "rgb10" : argv[4];
-        if (format == "rgb10")
+        if (format == "scrgb") {
+            input = Half;
+            color = FX_COLOR_SCRGB;
+        } else if (format == "hdr10") {
+            input = RGB10;
+            color = FX_COLOR_HDR10_PQ;
+        } else if (format == "rgb10")
             input = RGB10;
         else if (format == "rgba8")
             input = RGBA8;
@@ -60,7 +66,7 @@ struct Plan {
         else if (format == "half")
             input = Half;
         else
-            throw std::invalid_argument("Unsupported SDR format");
+            throw std::invalid_argument("Unsupported format");
         output = outputFormat(input);
         model = !selfTest && std::string(argv[5]) == "model";
         n = selfTest ? 4 : model ? 2 : std::stoul(argv[5]);

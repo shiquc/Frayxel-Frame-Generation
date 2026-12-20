@@ -53,7 +53,7 @@ int32_t getCaps(ID3D11Device* d, FxRtCaps11* caps) {
     if (d->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0 ||
         (d->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
         return fail(FXRT_UNSUPPORTED, "Requires feature level 11.0 and deferred context support");
-    caps->flags = FXRT_CAP_FLOW | FXRT_CAP_MODEL_2X | FXRT_CAP_SELECT;
+    caps->flags = FXRT_CAP_FLOW | FXRT_CAP_MODEL_2X | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ;
     D3D11_QUERY_DESC desc{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
     ComPtr<ID3D11Query> clock, stamp;
     if (SUCCEEDED(d->CreateQuery(&desc, &clock))) {
@@ -67,11 +67,16 @@ int32_t getCaps(ID3D11Device* d, FxRtCaps11* caps) {
 
 int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) try {
     if (result) *result = nullptr;
-    constexpr unsigned flowOptions = FXRT_HALF_FLOW | FXRT_WIDE_MOTION | FXRT_PIXEL_ART;
+    constexpr unsigned hdr = FXRT_SCRGB | FXRT_HDR10_PQ;
+    constexpr unsigned flowOptions = FXRT_HALF_FLOW | FXRT_WIDE_MOTION | FXRT_PIXEL_ART | hdr;
     if (!result || !fits(c) || !d || c->algorithm > FXRT_MODEL_2X ||
         c->shaderVariant > FXRT_PERFORMANCE || c->lumaMode > FX_LUMA_MIXED ||
         (c->options & ~(flowOptions | FXRT_TIMING)))
         return fail(FXRT_INVALID, "Invalid stream config, device or destination");
+    if ((c->options & hdr) == hdr || ((c->options & hdr) && (c->options & FXRT_PIXEL_ART)))
+        return fail(FXRT_INVALID, "Conflicting color modes or HDR pixel art");
+    const unsigned color = c->options & FXRT_SCRGB ? FX_COLOR_SCRGB :
+                           c->options & FXRT_HDR10_PQ ? FX_COLOR_HDR10_PQ : FX_COLOR_SDR;
     const bool model = c->algorithm == FXRT_MODEL_2X;
     if (model ? (!c->weights || c->weightCount != 121 || (c->options & flowOptions))
               : (c->weights || c->weightCount))
@@ -89,7 +94,7 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
             s->weights[i] = c->weights[i];
         }
     }
-    s->gpu.reset(fxCreateD3D11(c->shaderVariant ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD, d));
+    s->gpu.reset(fxCreateD3D11Ex(c->shaderVariant ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD, d, color));
     auto* gpu = s->gpu.get();
     if (!gpu || fxSetLumaMode(gpu, c->lumaMode) ||
         fxSetHalfFlow(gpu, !!(c->options & FXRT_HALF_FLOW)) ||
@@ -146,7 +151,7 @@ int32_t submit(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out) try {
         return fail(FXRT_INVALID, "Expected mip-0 Texture2D on stream device");
     UINT support = 0;
     if (queryFormat(s, view.Format, &support) || !(support & FX_SDR_INPUT))
-        return fail(FXRT_UNSUPPORTED, "Unsupported SDR input format");
+        return fail(FXRT_UNSUPPORTED, "Input format unsupported for this stream");
     ComPtr<ID3D11Resource> source;
     ComPtr<ID3D11Texture2D> texture;
     in->current->GetResource(&source);

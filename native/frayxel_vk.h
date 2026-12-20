@@ -1,4 +1,5 @@
 #pragma once
+#include "frayxel.h"
 #include <vulkan/vulkan.h>
 #ifdef FXVK_BUILD
 #define FXVK_API __declspec(dllexport)
@@ -31,6 +32,11 @@ FXVK_API FxVulkan* fxCreateBudgetedVulkan(VkPhysicalDevice physical, VkDevice de
                                  unsigned width, unsigned height, VkFormat inputFormat,
                                  VkImage a, VkImage b, unsigned multiplier, const VkImage* outputs,
                                  unsigned outputCount, const float* weights, uint64_t limitBytes);
+// Explicit FX_COLOR_* encoding. HDR requires null weights and matching textures.
+FXVK_API FxVulkan* fxCreateVulkanEx(VkPhysicalDevice physical, VkDevice device,
+                                 unsigned width, unsigned height, VkFormat inputFormat,
+                                 VkImage a, VkImage b, unsigned multiplier, const VkImage* outputs,
+                                 unsigned outputCount, const float* weights, uint64_t limitBytes, unsigned color);
 FXVK_API int fxSetScratchLimitVulkan(FxVulkan* context, uint64_t limitBytes);
 // Current scratch bytes, or zero for a null context.
 FXVK_API uint64_t fxScratchBytesVulkan(const FxVulkan* context);

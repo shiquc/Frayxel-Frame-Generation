@@ -32,10 +32,24 @@ int wmain(int argc, wchar_t** argv) try {
             auto code = fxshader::compile(source, static_cast<fxshader::Pass>(j), true);
             emit(out, prefix + std::to_string(j), code->GetBufferPointer(), code->GetBufferSize());
         }
+        // Only the passes which consume image colors need HDR variants.
+        bool hdr[fxshader::Count]{};
+        for (auto pass : {fxshader::Luma, fxshader::HalfLuma, fxshader::DetectCut, fxshader::Flow,
+                          fxshader::Timed, fxshader::SingleTime, fxshader::HalfFlow,
+                          fxshader::HalfPair, fxshader::HalfSingleTime}) {
+            hdr[pass] = true;
+            auto code = fxshader::compile("#define FX_HDR 1\n" + source, pass, true);
+            emit(out, prefix + "Hdr" + std::to_string(pass), code->GetBufferPointer(), code->GetBufferSize());
+        }
         out << "static constexpr Bundle " << prefix << " = {{" << prefix << "Source, sizeof("
             << prefix << "Source)}, {\n";
         for (int j = 0; j < fxshader::Count; ++j)
             out << "{" << prefix << j << ", sizeof(" << prefix << j << ")},\n";
+        out << "}, {\n";
+        for (int j = 0; j < fxshader::Count; ++j) {
+            if (hdr[j]) out << "{" << prefix << "Hdr" << j << ", sizeof(" << prefix << "Hdr" << j << ")},\n";
+            else out << "{nullptr, 0},\n";
+        }
         out << "}};\n";
     }
     out << "}\n";

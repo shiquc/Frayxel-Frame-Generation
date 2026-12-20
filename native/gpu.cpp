@@ -247,6 +247,7 @@ struct FxContext {
     ComPtr<ID3D11ComputeShader> composeAt, sparse, packRgb, packRgbPair;
     ComPtr<ID3D11ComputeShader> detectCut;
     Texture cut;
+    UINT color = FX_COLOR_SDR;
     ComPtr<ID3D11ComputeShader> singleTime, halfSingleTime;
     const fxshader::Bundle* bundle = nullptr;
     std::string customSource;
@@ -265,6 +266,8 @@ struct FxContext {
     std::array<UINT, sdr::Luma> usages{};
 
     UINT usage(UINT format) const {
+        if ((color == FX_COLOR_SCRGB && format != DXGI_FORMAT_R16G16B16A16_FLOAT) ||
+            (color == FX_COLOR_HDR10_PQ && format != DXGI_FORMAT_R10G10B10A2_UNORM)) return 0;
         for (size_t i = 0; i < usages.size(); ++i)
             if (static_cast<UINT>(sdr::dxgiFormats[i]) == format) return usages[i];
         return 0;
@@ -278,7 +281,7 @@ struct FxContext {
         initialize(file);
     }
 
-    FxContext(const wchar_t* file, ID3D11Device* host) : device(host) {
+    FxContext(const wchar_t* file, ID3D11Device* host, UINT encoding) : device(host), color(encoding) {
         if (!host || host->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
             throw std::invalid_argument("Expected a D3D11 device with feature level 11.0 or above");
         ComPtr<IDXGIDevice> dxgi;
@@ -299,7 +302,7 @@ struct FxContext {
         ComPtr<ID3DBlob> code;
         fxshader::Bytes bytes{};
         if (bundle) {
-            bytes = bundle->passes[pass];
+            bytes = color && bundle->hdr[pass].data ? bundle->hdr[pass] : bundle->passes[pass];
         } else {
             code = fxshader::compile(customSource, pass);
             bytes = {static_cast<const unsigned char*>(code->GetBufferPointer()), code->GetBufferSize()};
@@ -333,6 +336,8 @@ struct FxContext {
 #endif
             if (!bundle) customSource = std::move(source);
         }
+        if (color && (!bundle || color > FX_COLOR_HDR10_PQ))
+            throw std::invalid_argument("Invalid color encoding or HDR without embedded shaders");
         loadShader(fxshader::Luma, luminance);
         loadShader(fxshader::Shrink, shrink);
         loadShader(fxshader::Estimate, estimate);
@@ -430,6 +435,7 @@ struct FxContext {
                 settings.coarsest = full.width;
                 settings.passValue = full.height;
             }
+            settings.weights[123] = float(color);
             run(shader, settings, (level.width+7)/8,
                 (level.height+7)/8, previous, nullptr, 0, level.luma.uav.Get());
             previous = level.luma.srv.Get();
@@ -437,6 +443,7 @@ struct FxContext {
         if (detectCut) {
             // Gather must see the unmodified motion features for training.
             Settings settings{full.width, full.height, 0, training ? 1u : 0u, {}};
+            settings.weights[123] = float(color);
             run(detectCut.Get(), settings, 1, 1, previous, nullptr, 0, cut.uav.Get());
             ctx->CSSetShaderResources(0, 1, cut.srv.GetAddressOf());
         }
@@ -486,6 +493,7 @@ struct FxContext {
 
     void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
               bool packed = false) {
+        settings.weights[123] = float(color);
         const size_t first = firstLevel(settings.passValue != 0);
         for (UINT i = 1; i < multiplier; ++i) {
             if (!outputs[i-1]) continue;
@@ -568,8 +576,12 @@ FxContext* fxCreate(const wchar_t* shader, int adapter) {
 }
 
 FxContext* fxCreateD3D11(const wchar_t* shader, ID3D11Device* device) {
+    return fxCreateD3D11Ex(shader, device, FX_COLOR_SDR);
+}
+
+FxContext* fxCreateD3D11Ex(const wchar_t* shader, ID3D11Device* device, UINT color) {
     try {
-        return new FxContext(shader, device);
+        return new FxContext(shader, device, color);
     } catch (const std::exception& error) {
         lastError = error.what();
         return nullptr;
@@ -627,6 +639,8 @@ int fxSetPixelArt(FxContext* context, int enabled) {
             throw std::invalid_argument("Expected a context and a pixel-art flag of 0 or 1");
         if (enabled && !context->bundle)
             throw std::invalid_argument("Pixel-art mode requires embedded shaders");
+        if (enabled && context->color)
+            throw std::invalid_argument("Pixel-art mode requires SDR");
         if (enabled && !context->sprite) context->loadShader(fxshader::PixelArt, context->sprite);
         context->pixelArt = enabled != 0;
         return 0;
@@ -684,6 +698,7 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
         if (multiplier < 2 || multiplier > FX_MAX_FLOW_MULTIPLIER || count != multiplier - 1)
             throw std::invalid_argument("Expected 2x to 6x and exactly multiplier-1 outputs");
         auto& gpu = *context;
+        if (gpu.color && weights) throw std::invalid_argument("HDR requires pure flow");
         std::array<ComPtr<ID3D11Texture2D>, FX_MAX_OUTPUTS> targets;
         D3D11_TEXTURE2D_DESC size{};
         for (UINT i = 0; i < count; ++i) {

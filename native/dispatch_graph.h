@@ -25,6 +25,11 @@ struct Settings {
 static_assert(sizeof(Settings) == 512);
 struct Variants {
     bool realtime = false, performance = false, half = false, wide = false;
+    U color = FX_COLOR_SDR;
+    bool accepts(Format f) const {
+        return color == FX_COLOR_SDR || (color == FX_COLOR_SCRGB && f == Half) ||
+               (color == FX_COLOR_HDR10_PQ && f == RGB10);
+    }
 };
 struct Pass {
     const char *name;
@@ -60,6 +65,8 @@ struct Graph {
           model(params != nullptr) {
         if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || (model && n != 2))
             throw std::invalid_argument("Invalid size, multiplier or model");
+        if (!variants.accepts(format) || (model && variants.color))
+            throw std::invalid_argument("Mismatched HDR encoding, format or model");
         if (model) {
             for (size_t i = 0; i < weights.size(); ++i) {
                 if (!std::isfinite(params[i])) throw std::invalid_argument("Non-finite model weight");
@@ -89,6 +96,10 @@ struct Graph {
                               {0, 1, levels.empty() ? 0 : levels.back(), 0},
                               0,
                               id});
+            if (levels.empty() && v.color) {
+                passes.back().name = half ? "hdr_half_luma" : "hdr_luma";
+                passes.back().data.weights[123] = float(v.color);
+            }
             levels.push_back(id);
             if (levels.size() == (half ? 5 : 6) || std::min(x, y) < 40) break;
             x = (x + 1) / 2;
@@ -99,6 +110,10 @@ struct Graph {
         U cut = U(images.size());
         images.push_back({1, 1, Luma});
         passes.push_back({"cut", "detectCut", {w, h, 0, 0}, 1, 1, {0, 1, levels.back(), 0}, 0, cut});
+        if (v.color) {
+            passes.back().name = "hdr_cut";
+            passes.back().data.weights[123] = float(v.color);
+        }
         U prior = 0;
         bool wide = v.wide;
 #ifdef FX_AUTO_PAN
@@ -142,6 +157,12 @@ struct Graph {
             }
             const char *name = model ? "model" : half ? "half_flow" : "flow";
             if (timed) name = pair ? (half ? "half_pair" : "paired") : (half ? "half_single" : "single");
+            if (v.color) {
+                settings.weights[123] = float(v.color);
+                if (!timed) name = half ? "hdr_half_flow" : "hdr_flow";
+                else if (pair) name = half ? "hdr_half_pair" : "hdr_paired";
+                else name = half ? "hdr_half_single" : "hdr_single";
+            }
             passes.push_back({name,
                               timed ? "composeAt" : "compose",
                               settings,

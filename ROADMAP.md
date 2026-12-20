@@ -1,6 +1,6 @@
 # Frayxel 开发路线
 
-目标是在普通消费级 GPU 上，仅用两张相邻的 SDR 画面生成中间帧。运行时优先采用 C++ 和 HLSL。Python 用于数据准备、训练和独立验证。现阶段不要求游戏提供深度、运动矢量或相机参数。
+目标是在普通消费级 GPU 上，仅用两张相邻的 SDR 或 HDR 画面生成中间帧。运行时优先采用 C++ 和 HLSL。Python 用于数据准备、训练和独立验证。现阶段不要求游戏提供深度、运动矢量或相机参数。
 
 ## 当前重点
 
@@ -23,7 +23,9 @@ OptiScaler 接入已在独立项目完成。Frayxel 负责运动估计、帧合�
 
 DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成小窗口接入快测。提交 FPS 统计交换链接收的帧，真实游戏的呈现节奏、画质和端到端延迟仍待验证。使用 D3D11 V1 的宿主升级到 v0.7.3 时需要迁移接口。
 
-[v0.7.3 开发包](packages/Frayxel-SDK-0.7.3-win64.zip) 将纯光流扩展到 5×、6×。三个后端统一使用五输出槽 V2，保留按需生成、历史更新和原有的 2× 模型限制。见[接入指南](docs/integration.md)和[多倍率实测](docs/benchmarks/BENCHMARK-v0.7.3.md)。下一步在宿主侧验证高倍率转镜连续性、丢帧和输入延迟。
+[v0.7.3 开发包](packages/Frayxel-SDK-0.7.3-win64.zip) 将纯光流扩展到 5×、6×。三个后端统一使用五输出槽 V2，保留按需生成、历史更新和原有的 2× 模型限制。见[接入指南](docs/integration.md)和[多倍率实测](docs/benchmarks/BENCHMARK-v0.7.3.md)。高倍率转镜连续性、丢帧和输入延迟留待宿主验证。
+
+[v0.7.4 开发包](packages/Frayxel-SDK-0.7.4-win64.zip) 支持三后端 scRGB 与 HDR10 PQ，沿用 V2。已完成[像素回读与 GPU 耗时验证](docs/benchmarks/BENCHMARK-v0.7.4.md)。后续需在 HDR 显示器上联调采集、交换链颜色空间与呈现。
 
 [v0.7.2 开发包](packages/Frayxel-SDK-0.7.2-win64.zip) 改进了标准版的遮挡边缘取色，保留亮色 HUD 保护、快速横移优化和自动转场检测。三个后端可独立安装，沿用 V1 接口。见[接入指南](docs/integration.md)和[实测记录](docs/benchmarks/BENCHMARK-v0.7.2.md)。
 
@@ -48,9 +50,10 @@ DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成�
 | v0.7.0-dev19 · 已实现 | [三后端快速横移搜索与方向检查](docs/benchmarks/BENCHMARK-v0.7.0-dev19.md) | 正常构建默认启用。标准版全分辨率纯光流在六层金字塔时使用。D3D11 的 156 批实录中 36 批改善、117 批持平、3 批退步。 |
 | v0.7.1 · 已实现 | [固定亮色准星、血条和文字保护](docs/benchmarks/BENCHMARK-v0.7.1.md) | 三后端标准版默认启用。性能版不变。两种字外残影抑制会损伤笔画，未采用。 |
 | v0.7.2 · 已实现 | [遮挡边缘取色](docs/benchmarks/BENCHMARK-v0.7.2.md) | 三后端标准版采用 guard。D3D11 的 156 组实录中，多余轮廓减少 3.22%，遗漏增加 0.40%。保留[早期取色](experiments/occlusion/README.md)、[细小前景](experiments/thin/README.md)和[其他候选](experiments/visibility/README.md)的实验记录。 |
-| v0.7.3 · 计划 | 纯光流 5×、6× | 复用一次运动估计，扩展成对合成和按需输出。保持 V1 兼容，验证三个后端的资源占用及多时刻连续性。 |
+| v0.7.3 · 已完成 | 纯光流 5×、6× | 复用一次运动估计，扩展成对合成和按需输出。实时接口升级为五槽 V2，旧双帧入口继续可用。 |
+| v0.7.4 · 已完成 | [HDR 纹理接入](docs/integration.md#hdr-接入) | 显式选择线性 scRGB 或 HDR10 PQ，保留高光并在线性光下混合。 |
 | v0.8.0 · 历史光流首轮完成 | [历史候选与连续转镜](experiments/history/README.md) · [前景运动](experiments/layers/README.md) | 方案 31 在连续实录中降低时序误差 0.089%，多余轮廓增加 0.604%，突然反向仍受历史影响。 |
-| v0.8.0 · 方向稳定性首轮完成 | [孤立向量与速度突变](experiments/direction/README.md) | 4 像素网格修正使原帧交界处疑似反向次数减少 3.45%，连续实录时序误差只下降 0.009%。保留 v0.7.3，下一步检查 3×、4× 局部步长和前景成片偏移。 |
+| v0.8.0 · 方向稳定性首轮完成 | [孤立向量与速度突变](experiments/direction/README.md) | 4 像素网格修正使原帧交界处疑似反向次数减少 3.45%，连续实录时序误差只下降 0.009%。暂缓验证，后续检查 3×、4× 局部步长和前景成片偏移。 |
 
 ### 快速转镜实验的取舍
 

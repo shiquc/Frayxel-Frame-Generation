@@ -1,6 +1,7 @@
 #include "texture_host.h"
 #include "frayxel_rt_d3d11.h"
 #include <array>
+#include "hdr_row.h"
 #include <limits>
 
 namespace {
@@ -166,6 +167,39 @@ void resizeAndOptions(Host& host) {
     }
 }
 
+void hdr(Host& host, bool fast) {
+    FxRtConfig11 c{sizeof(c)};
+    c.options = FXRT_SCRGB | FXRT_HDR10_PQ;
+    FxRtStream11* raw = nullptr;
+    expect(api.create(host.device.Get(), &c, &raw), FXRT_INVALID);
+    for (bool fp16 : {false, true}) {
+        c.shaderVariant = fast ? FXRT_PERFORMANCE : FXRT_STANDARD;
+        c.options = (fp16 ? FXRT_SCRGB : FXRT_HDR10_PQ) | (fast ? FXRT_HALF_FLOW : 0);
+        auto s = open(host, c);
+        auto fmt = fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R10G10B10A2_UNORM;
+        unsigned flags;
+        expect(api.queryFormat(s.get(), DXGI_FORMAT_R8G8B8A8_UNORM, &flags), FXRT_OK);
+        require(!flags, "HDR mismatch");
+        expect(api.queryFormat(s.get(), fmt, &flags), FXRT_OK);
+        require(flags == (FX_FORMAT_INPUT | FX_FORMAT_OUTPUT), "HDR format");
+        Pair p(host, 129, 73, false, fmt);
+        auto pixels = [&](UINT id) {
+            std::vector<UINT> data(p.w*p.h*p.bpp/4);
+            hdrRow(data.data(), p.w*p.h, 0, id, p.bpp, fp16);
+            auto bytes = reinterpret_cast<const uint8_t*>(data.data());
+            return Pixels(bytes, bytes + data.size()*4);
+        };
+        p.upload(pixels(1), pixels(2));
+        FxRtInput11 in{sizeof(in), 0, 6, 4, 1, 0, p.a.Get(), {nullptr, nullptr, p.output.Get()}};
+        FxRtResult11 result{sizeof(result)};
+        expect(api.submit(s.get(), &in, &result), FXRT_WARMUP);
+        in.frameId = 2;
+        in.current = p.b.Get();
+        expect(api.submit(s.get(), &in, &result), FXRT_OK);
+        p.compare(pixels(3));
+    }
+}
+
 void modelAndFormat(Host& host) {
     FxRtConfig11 c{sizeof(c), FXRT_MODEL_2X};
     FxRtStream11* raw = nullptr;
@@ -219,6 +253,8 @@ int main(int argc, char** argv) try {
         FxRtCaps11 caps{sizeof(caps)};
         expect(api.getCaps(host.device.Get(), &caps), FXRT_OK);
         require(caps.maxFlowMultiplier == 6 && caps.maxModelMultiplier == 2, "Caps");
+        require((caps.flags & FXRT_CAP_SCRGB) && (caps.flags & FXRT_CAP_HDR10_PQ), "HDR caps");
+        hdr(host, performance);
         modelAndFormat(host);
         if (!performance) resizeAndOptions(host);
         sequence(host, performance);

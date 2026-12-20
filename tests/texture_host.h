@@ -42,7 +42,7 @@ struct Host {
 
 struct Pair {
     Host& host;
-    UINT w, h;
+    UINT w, h, bpp;
     ComPtr<ID3D11Texture2D> left, right, target, staging;
     ComPtr<ID3D11ShaderResourceView> a, b, alias;
     ComPtr<ID3D11UnorderedAccessView> output;
@@ -54,7 +54,8 @@ struct Pair {
         desc.Width = w;
         desc.Height = h;
         desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-        desc.Format = format; // The test upload and comparison use four bytes per pixel.
+        desc.Format = format;
+        bpp = format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4;
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         check(device->CreateTexture2D(&desc, nullptr, &left));
         check(device->CreateShaderResourceView(left.Get(), nullptr, &a));
@@ -73,8 +74,8 @@ struct Pair {
     }
 
     void upload(const Pixels& x, const Pixels& y) {
-        host.ctx->UpdateSubresource(left.Get(), 0, nullptr, x.data(), w * 4, 0);
-        host.ctx->UpdateSubresource(right.Get(), 0, nullptr, y.data(), w * 4, 0);
+        host.ctx->UpdateSubresource(left.Get(), 0, nullptr, x.data(), w * bpp, 0);
+        host.ctx->UpdateSubresource(right.Get(), 0, nullptr, y.data(), w * bpp, 0);
     }
 
     void submit(const float* weights) {
@@ -91,17 +92,17 @@ struct Pair {
         UINT worst = 0, x = 0, y = 0, channel = 0;
         for (UINT i = 0; i < h; ++i) {
             auto* row = static_cast<uint8_t*>(data.pData) + i * data.RowPitch;
-            auto* ref = expected.data() + i * w * 4;
-            if (!std::memcmp(row, ref, w * 4)) continue;
-            for (UINT j = 0; j < w*4; ++j) {
+            auto* ref = expected.data() + i * w * bpp;
+            if (!std::memcmp(row, ref, w * bpp)) continue;
+            for (UINT j = 0; j < w*bpp; ++j) {
                 if (row[j] == ref[j]) continue;
                 ++differences;
                 UINT delta = row[j] > ref[j] ? row[j] - ref[j] : ref[j] - row[j];
                 if (delta > worst) {
                     worst = delta;
-                    x = j/4;
+                    x = j/bpp;
                     y = i;
-                    channel = j%4;
+                    channel = j%bpp;
                 }
             }
         }

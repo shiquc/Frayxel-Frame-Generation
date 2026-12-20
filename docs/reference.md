@@ -147,7 +147,7 @@ fxDestroy(fx);
 ~~~
 
 - 三个视图属于同一设备，均为同尺寸、非 MSAA、非数组的 Texture2D，起始 mip 为 0。输入 SRV 和独立输出 UAV 支持 RGBA8、RGB10A2、RGBA16 UNORM 及 RGBA16_FLOAT。输入还可用 BGRA8 UNORM。需要设备支持相应的过滤采样或 UAV 写入。后续采样时，创建输出纹理需同时指定 `D3D11_BIND_SHADER_RESOURCE`。
-- 两张输入应使用相同的 SDR 编码，颜色值在 0 到 1 之间。10 位输出建议使用 RGB10A2 和默认浮点亮度。接口不转换色域、传递函数或范围，不接受 sRGB 视图。HDR10 和扩展范围 scRGB 暂未支持。
+- 默认按 SDR 处理，颜色值在 0 到 1 之间。10 位输出建议使用 RGB10A2 和默认浮点亮度。两帧使用相同编码，不接受 sRGB 视图。v0.7.4 起用 `fxCreateD3D11Ex` 显式选择 [scRGB 或 HDR10 PQ](integration.md#hdr-接入)。
 - 设备需能创建延迟上下文。DLL 在延迟上下文记录命令，再由即时上下文执行并恢复管线状态。调用返回 0 代表已提交。可在同一即时上下文继续排队读取结果。跨设备、CPU 读取或外部消费者需要宿主另行同步。分辨率变化时内部资源会重新分配。
 - 纹理上下文用于 `fxMidpointD3D11` 和 `fxInterpolateD3D11`。内存输入和训练采样仍用 `fxCreate`。建议在加载阶段创建上下文。
 - 运行 `ctest --test-dir build -C Release --output-on-failure` 检查默认编号 0 的显卡。也可用 `.\build\Release\frayxel_texture_test.exe .\build\Release\midpoint.hlsl 1` 指定 DXGI 编号 1。完整的资源创建和逐字节对比见 [tests/texture.cpp](../tests/texture.cpp)。

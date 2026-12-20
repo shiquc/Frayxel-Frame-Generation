@@ -98,8 +98,8 @@ struct Probe : VkResources {
                            outputs, 0, nullptr) ||
             !fxRecordVulkan(nullptr, cmd))
             throw std::runtime_error("Invalid Vulkan arguments accepted");
-        fx.reset(fxCreateVulkan(gpu, d, p.w, p.h, vkFormats[p.input], textures[0].image, textures[1].image, p.n,
-                                outputs, p.n - 1, p.model ? p.weights.data() : nullptr));
+        fx.reset(fxCreateVulkanEx(gpu, d, p.w, p.h, vkFormats[p.input], textures[0].image, textures[1].image, p.n,
+                                outputs, p.n - 1, p.model ? p.weights.data() : nullptr, 0, p.color));
         if (!fx) throw std::runtime_error(fxErrorVulkan());
         // Use the same device, queue, inputs and outputs for both versions.
         std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> module(nullptr, FreeLibrary);

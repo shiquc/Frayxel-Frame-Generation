@@ -11,10 +11,13 @@ enum {
 enum { FXRT_FLOW = 0, FXRT_MODEL_2X = 1 };
 enum { FXRT_STANDARD = 0, FXRT_PERFORMANCE = 1 };
 enum { FXRT_RESET_BEFORE = 1u };
-enum { FXRT_CAP_FLOW = 1u, FXRT_CAP_MODEL_2X = 2u, FXRT_CAP_SELECT = 4u, FXRT_CAP_TIMING = 8u };
+enum { FXRT_CAP_FLOW = 1u, FXRT_CAP_MODEL_2X = 2u, FXRT_CAP_SELECT = 4u, FXRT_CAP_TIMING = 8u,
+       FXRT_CAP_SCRGB = 16u, FXRT_CAP_HDR10_PQ = 32u };
 // WIDE_MOTION explicitly requests the long-range search even in performance
 // mode. Standard full-resolution flow selects it automatically at six levels.
-enum { FXRT_HALF_FLOW = 1u, FXRT_WIDE_MOTION = 2u, FXRT_PIXEL_ART = 4u, FXRT_TIMING = 8u };
+enum { FXRT_HALF_FLOW = 1u, FXRT_WIDE_MOTION = 2u, FXRT_PIXEL_ART = 4u, FXRT_TIMING = 8u,
+       // Select at most one. Recreate the stream on encoding changes.
+       FXRT_SCRGB = 16u, FXRT_HDR10_PQ = 32u };
 
 typedef struct FxRtConfig11 {
     uint32_t structSize, algorithm, shaderVariant, weightCount;

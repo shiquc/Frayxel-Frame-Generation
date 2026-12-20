@@ -1,7 +1,8 @@
 # Generate an aligned, read-only lookup table. No runtime file search.
 set(header "#pragma once\n#include <cstring>\n#include <stdexcept>\nnamespace sdr {\nstruct Blob { const unsigned char* data; size_t size; };\n")
 set(body "inline Blob kernel(const char* name) {\n")
-foreach(name luma shrink cut search coarse wide sparse fine flow model paired single fast_fine half_luma half_refine half_flow half_single half_pair)
+foreach(name luma shrink cut search coarse wide sparse fine flow model paired single fast_fine half_luma half_refine half_flow half_single half_pair
+             hdr_luma hdr_half_luma hdr_cut hdr_flow hdr_paired hdr_single hdr_half_flow hdr_half_single hdr_half_pair)
     file(READ "${DIR}/${name}.${KIND}" data HEX)
     string(REGEX REPLACE "(..)" "0x\\1," data "${data}")
     string(REGEX REPLACE "(0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,)" "\\1\n" data "${data}")

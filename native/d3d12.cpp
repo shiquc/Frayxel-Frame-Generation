@@ -315,10 +315,18 @@ FxD3D12 *fxCreateD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U 
 }
 
 FxD3D12 *fxCreateBudgetedD3D12(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U n,
-                               ID3D12Resource *const *outputs, U count, const float *weights, UINT64 limit) try {
+                               ID3D12Resource *const *outputs, U count, const float *weights, UINT64 limit) {
+    return fxCreateD3D12Ex(d, a, b, n, outputs, count, weights, limit, FX_COLOR_SDR);
+}
+
+FxD3D12 *fxCreateD3D12Ex(ID3D12Device *d, ID3D12Resource *a, ID3D12Resource *b, U n,
+                               ID3D12Resource *const *outputs, U count, const float *weights, UINT64 limit, U color) try {
+    if (color > FX_COLOR_HDR10_PQ || (color && weights))
+        throw std::invalid_argument("Invalid encoding or model with HDR");
     if (!d || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || count != n - 1 || (weights && n != 2))
         throw std::invalid_argument("Invalid D3D12 device, multiplier, model or output count");
     auto fx = std::make_unique<FxD3D12>(d, n, weights);
+    fx->variants.color = color;
     fx->limit = limit;
     if (fxBindD3D12(fx.get(), 0, a, b, outputs, count, nullptr, 0)) return nullptr;
     return fx.release();
