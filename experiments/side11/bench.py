@@ -19,7 +19,9 @@ def variants(root, adapter, names, fast=True):
         gpus = {}
         for name in names:
             with patch.dict(os.environ, FRAYXEL_DLL=str(root / f"{name}.dll")):
-                shader = None if fast or name == "base" else root / f"{name}.hlsl"
+                # An older DLL must see its own source to select the embedded shaders.
+                source = root / f"{name}.hlsl"
+                shader = None if fast or (name == "base" and not source.exists()) else source
                 gpu = stack.enter_context(D3D11(adapter, performance=fast, half_flow=fast, shader=shader))
             if not gpu.embedded_shaders:
                 raise RuntimeError(f"{name} is missing the embedded shader bundle")

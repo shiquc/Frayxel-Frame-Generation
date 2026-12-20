@@ -719,15 +719,32 @@ float repairWeight(float error, float otherError, float disagreement) {
     return saturate(16 * margin) * saturate(1 - 3 * error);
 }
 
-float2 repairPair(inout Candidate a, inout Candidate b) {
+#if (defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)) && !defined(FX_HALF_FLOW) && !defined(FX_PERFORMANCE)
+#define FX_STANDARD_FLOW
+#endif
+
+float2 repairPair(inout Candidate a, inout Candidate b, float delta) {
     float3 fromA = colorAt(a.opposite, true);
     float3 fromB = colorAt(b.opposite, false);
     float mismatch = difference(a.rgb, b.rgb);
     // A clamped sample must never provide evidence for a replacement.
     float errA = (a.f1.w > 0 || outside(a.opposite)) ? 1 : difference(a.rgb, fromA);
     float errB = (b.f1.w > 0 || outside(b.opposite)) ? 1 : difference(b.rgb, fromB);
+#ifdef FX_STANDARD_FLOW
+    float replaceA = repairWeight(errB, errA, mismatch);
+    float replaceB = repairWeight(errA, errB, mismatch);
+    // A donor trajectory can match the color of a different surface.
+    // Discount misses beyond one pixel unless either endpoint match or
+    // the stationary samples already agree (including fixed HUD strokes).
+    float uncertainty = saturate(16 * min(delta, min(errA, errB)) - 0.25);
+    replaceA *= 1 - uncertainty * saturate(0.25 * b.f0.z - 0.25);
+    replaceB *= 1 - uncertainty * saturate(0.25 * a.f0.z - 0.25);
+    a.rgb = lerp(a.rgb, fromB, replaceA);
+    b.rgb = lerp(b.rgb, fromA, replaceB);
+#else
     a.rgb = lerp(a.rgb, fromB, repairWeight(errB, errA, mismatch));
     b.rgb = lerp(b.rgb, fromA, repairWeight(errA, errB, mismatch));
+#endif
     // Reuse both opposite samples after repair. At the frame edge these
     // measure agreement with the clamped colors, not geometric visibility.
     float2 residual = float2(difference(a.rgb, fromA), difference(b.rgb, fromB));
@@ -755,8 +772,7 @@ bool stableWhite(int2 p) {
     return all(min(imageA[p].rgb, imageB[p].rgb) >= 0.95);
 }
 
-#if (defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)) && !defined(FX_HALF_FLOW) && !defined(FX_PERFORMANCE)
-#define FX_COLOR_HUD
+#ifdef FX_STANDARD_FLOW
 // A one-pixel reticle may have no matching neighbour. Require stable, bright
 // ink and rule out repeated patterns that align after a camera pan.
 bool colorStroke(uint2 p, float3 left, float3 right, float delta) {
@@ -778,9 +794,15 @@ bool colorStroke(uint2 p, float3 left, float3 right, float delta) {
 float2 candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
     a = warp(p, false);
     b = warp(p, true);
-    float2 residual = repairPair(a, b);
+#ifndef FX_STANDARD_FLOW
+    // Preserve the original sample order for model and low-cost variants.
+    float2 residual = repairPair(a, b, 0);
+#endif
     float3 left = imageA[p].rgb;
     float3 right = imageB[p].rgb;
+#ifdef FX_STANDARD_FLOW
+    float2 residual = repairPair(a, b, difference(left, right));
+#endif
 #ifdef FX_TIMED
     raw = left * PHASE.y + right * PHASE.x;
 #else
@@ -788,7 +810,7 @@ float2 candidates(uint2 p, out Candidate a, out Candidate b, out float3 raw) {
 #endif
     a.f1.yz = float2(difference(a.rgb, b.rgb), difference(left, right));
     b.f1.yz = a.f1.yz;
-#ifdef FX_COLOR_HUD
+#ifdef FX_STANDARD_FLOW
     [branch] if (colorStroke(p, left, right, a.f1.z)) {
         a.rgb = b.rgb = raw;
     }

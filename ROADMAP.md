@@ -23,7 +23,7 @@ OptiScaler 接入已在独立项目完成。Frayxel 负责运动估计、帧合�
 
 DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成小窗口接入快测。提交 FPS 统计交换链接收的帧，真实游戏的呈现节奏、画质和端到端延迟仍待验证。GameFrame 继续使用 D3D11，保留现有 V1 ABI。
 
-[v0.7.1 开发包](packages/Frayxel-SDK-0.7.1-win64.zip) 在标准版保护固定亮色 HUD，保留快速横移优化和自动转场检测。三个后端可独立安装，沿用 V1 接口。见[接入指南](docs/integration.md)和[实测记录](docs/benchmarks/BENCHMARK-v0.7.1.md)。
+[v0.7.2 开发包](packages/Frayxel-SDK-0.7.2-win64.zip) 改进了标准版的遮挡边缘取色，保留亮色 HUD 保护、快速横移优化和自动转场检测。三个后端可独立安装，沿用 V1 接口。见[接入指南](docs/integration.md)和[实测记录](docs/benchmarks/BENCHMARK-v0.7.2.md)。
 
 | 版本 | 开发内容 | 验收情况或目标 |
 | --- | --- | --- |
@@ -45,8 +45,9 @@ DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成�
 | v0.7.0-dev18 · D3D11 实验完成 | [用粗网格中的同向匹配过滤孤立远位移](docs/benchmarks/BENCHMARK-v0.7.0-dev18.md) | 原 60 批相对 dev13 的退步从 8 批降到 3 批，改善从 30 批降到 23 批。新增 96 批中只有 Spider-Man 有改善。保留显式开关。 |
 | v0.7.0-dev19 · 已实现 | [三后端快速横移搜索与方向检查](docs/benchmarks/BENCHMARK-v0.7.0-dev19.md) | 正常构建默认启用。标准版全分辨率纯光流在六层金字塔时使用。D3D11 的 156 批实录中 36 批改善、117 批持平、3 批退步。 |
 | v0.7.1 · 已实现 | [固定亮色准星、血条和文字保护](docs/benchmarks/BENCHMARK-v0.7.1.md) | 三后端标准版默认启用。性能版不变。两种字外残影抑制会损伤笔画，未采用。 |
-| v0.7.2 · 实验完成 | [遮挡边缘](experiments/occlusion/README.md)和[细小前景](experiments/thin/README.md) | 减弱颜色替换后多余边缘减少 3.29%，遗漏增加 0.74%。远距离借用位移会损伤手指轮廓，离线投射在实录里覆盖不足。保留 v0.7.1 默认实现。 |
-| v0.8.0 · 方向验证 | [3× 转镜运动](experiments/layers/README.md)与[遮挡边缘取色](experiments/visibility/README.md) | 中间层复查停止。156 组实录中，fit 多余轮廓减少 8.04%，遗漏增加 1.18%。guard 分别为 −3.22%、+0.40%，固定准星通过双卡复查。优先实机试用 guard，默认仍为 v0.7.1。 |
+| v0.7.2 · 已实现 | [遮挡边缘取色](docs/benchmarks/BENCHMARK-v0.7.2.md) | 三后端标准版采用 guard。D3D11 的 156 组实录中，多余轮廓减少 3.22%，遗漏增加 0.40%。保留[早期取色](experiments/occlusion/README.md)、[细小前景](experiments/thin/README.md)和[其他候选](experiments/visibility/README.md)的实验记录。 |
+| v0.7.3 · 计划 | 纯光流 5×、6× | 复用一次运动估计，扩展成对合成和按需输出。保持 V1 兼容，验证三个后端的资源占用及多时刻连续性。 |
+| v0.8.0 · 方向验证 | [快速转镜与前景运动](experiments/layers/README.md) | 优先验证低可信区域能否从上一对输入的运动中受益，检查突然反向、硬切及运动停顿。 |
 
 ### 快速转镜实验的取舍
 

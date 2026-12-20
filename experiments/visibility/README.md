@@ -1,6 +1,6 @@
 # 遮挡边缘取色实验
 
-保留 `fit` 和 `guard` 供 D3D11 标准版实机对比。普通 SDK 构建继续用 v0.7.1。四个变体只修改临时副本的全分辨率纯光流合成，复用已有采样，不增加纹理读取、历史帧或调度。未改动运动估计、AI、性能版或接口。没有验证 D3D12、Vulkan、HDR 和宿主呈现。
+[v0.7.2](../../docs/benchmarks/BENCHMARK-v0.7.2.md) 已在三个后端的标准版采用 `guard`。以下保留 v0.7.1 上的 D3D11 实验记录。四个变体只修改临时副本的全分辨率纯光流合成，复用已有采样，不增加纹理读取、历史帧或调度。未改动运动估计、AI、性能版或接口。没有验证 D3D12、Vulkan、HDR 和宿主呈现。
 
 ## 取舍
 
@@ -61,7 +61,7 @@ Radeon 1440p 2× 首轮增加 2.06%。[单独复测 48 轮](results/timing-0-rep
 | [Radeon](results/timing-0-base-guard.csv) 1080p | 4.749 → 4.673 | 5.804 → 5.850 | 7.527 → 7.514 |
 | Radeon 1440p | 8.059 → 7.968 | 10.236 → 10.215 | 14.804 → 14.611 |
 
-[完整回归](results/full-1-guard.csv)中，guard 的整帧平方误差在 134 组下降，22 组上升。重点关注的 3× 有 43 组改善、9 组退步。建议优先实机试用 guard，保留 fit 对照。两者都存在遗漏增加，暂不切换默认构建。
+[完整回归](results/full-1-guard.csv)中，guard 的整帧平方误差在 134 组下降，22 组上升。重点关注的 3× 有 43 组改善、9 组退步。建议优先实机试用 guard，保留 fit 对照。两者都存在遗漏增加，实验阶段未切换默认构建。
 
 | guard | RGB 平方误差 | 多余轮廓 | 遗漏轮廓 | 时序误差 |
 | --- | ---: | ---: | ---: | ---: |
@@ -81,6 +81,7 @@ $clips = (Resolve-Path '..\.test-tmp').Path
 $work = Join-Path $clips 'frayxel-visibility'
 New-Item -ItemType Directory -Force $work
 Copy-Item "$clips\frayxel-071\build\Release\frayxel_gpu.dll" "$work\base.dll"
+Copy-Item "$clips\frayxel-071\build\Release\midpoint.hlsl" "$work\base.hlsl"
 foreach ($name in 'leak','fit','relative','guard') {
     python -m experiments.visibility.build $work $name
 }
@@ -100,6 +101,7 @@ foreach ($i in 1,0) {
     python -m experiments.visibility.strokes $work --adapter $i
     python -m experiments.flow17.evaluate $work --adapter $i --rounds 24 --names base leak fit --clips $clips
     python -m experiments.flow17.evaluate $work --adapter $i --rounds 24 --names base guard --clips $clips
+    # FRAYXEL_DLL 指向待核对的 v0.7.2 Release 构建。
     python -m unittest tests.test_visibility
 }
 ~~~

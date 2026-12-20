@@ -104,7 +104,8 @@ def export_shader(source, model):
 
     weights = model["w"] * np.concatenate((SCALE, SCALE[CONTEXT]))[:, None]
     code = """
-    float4 local0 = float4(error, max(residual.x, residual.y), a.f1.z, a.f1.y);
+    // Match inputs() after HUD protection has replaced the warped colors.
+    float4 local0 = float4(error, max(residual.x, residual.y), a.f1.z, difference(a.rgb, b.rgb));
     float4 local1 = float4(difference(rgb, raw), fallback, min(2, max(a.f0.z, b.f0.z)),
                            min(2, .25 * length(separation)));
     uint cell = (tid.x >> 2) + 2 * (tid.y >> 2);

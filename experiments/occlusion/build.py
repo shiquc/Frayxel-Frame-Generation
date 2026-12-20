@@ -24,13 +24,18 @@ def specialize(source, name):
 """ + marker + """
 #endif""")
     if name == "probe":
-        # Reuse the two 4-float records for the uncorrected RGB warps.
-        marker = "    float2 residual = repairPair(a, b);"
+        # Save the uncorrected colors, but keep f0.z intact until repair
+        # has used the original trajectory miss.
+        marker = "    float2 residual = repairPair(a, b, difference(left, right));"
         return edit(source, marker, """#ifdef FX_PROBE_BLEND
-    a.f0.xyz = a.rgb;
-    b.f0.xyz = b.rgb;
+    float3 originalA = a.rgb;
+    float3 originalB = b.rgb;
 #endif
-""" + marker)
+""" + marker + """
+#ifdef FX_PROBE_BLEND
+    a.f0.xyz = originalA;
+    b.f0.xyz = originalB;
+#endif""")
     # When both paths have poor endpoint matches, avoid rapidly switching
     # the preferred source as the two residuals trade places.
     marker = "    rgb += bias * (a.rgb - b.rgb);"

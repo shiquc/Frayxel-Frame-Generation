@@ -17,7 +17,7 @@ class Flow14Tests(unittest.TestCase):
         self.assertEqual(specialize(source, "base"), source)
         for name in NAMES[1:]:
             code = specialize(source, name)
-            self.assertNotIn("FX_GUARD", code)
+            self.assertNotRegex(code, r"\bFX_GUARD\b")
             self.assertEqual(code.count("bool useParent"), 1)
             self.assertEqual(code.count("coarsest ? 400 : 200"), 2 if name == "adaptive" else 0)
             self.assertIn("if (!coarsest && max(size.x, size.y) <= 400)", code)

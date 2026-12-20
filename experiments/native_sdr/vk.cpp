@@ -1,7 +1,10 @@
 #include "plan.h"
 #include "frayxel_vk.h"
 #include "vk_resources.h"
+#include <filesystem>
 #include <memory>
+#include <type_traits>
+#include <windows.h>
 using namespace sdr;
 
 struct Probe : VkResources {
@@ -84,7 +87,7 @@ struct Probe : VkResources {
         check(vkAllocateCommandBuffers(d, &alloc, &cmd));
     }
 
-    void run(const Plan &p, bool rebind) {
+    void run(const Plan &p, bool rebind, const char *compare) {
         open(p.adapter);
         Graph graph(p.w, p.h, p.input, p.n, p.model ? p.weights.data() : nullptr);
         images(graph, true);
@@ -98,6 +101,26 @@ struct Probe : VkResources {
         fx.reset(fxCreateVulkan(gpu, d, p.w, p.h, vkFormats[p.input], textures[0].image, textures[1].image, p.n,
                                 outputs, p.n - 1, p.model ? p.weights.data() : nullptr));
         if (!fx) throw std::runtime_error(fxErrorVulkan());
+        // Use the same device, queue, inputs and outputs for both versions.
+        std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> module(nullptr, FreeLibrary);
+        decltype(fx) baseline(nullptr, fxDestroyVulkan);
+        decltype(&fxRecordVulkan) recordBase = nullptr;
+        if (compare) {
+            auto path = std::filesystem::absolute(compare);
+            auto current = GetModuleHandleW(L"frayxel_vk.dll");
+            module.reset(LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
+                                                               LOAD_LIBRARY_SEARCH_SYSTEM32));
+            if (!module || module.get() == current)
+                throw std::runtime_error("Expected a separate Vulkan baseline DLL");
+            auto create = reinterpret_cast<decltype(&fxCreateVulkan)>(GetProcAddress(module.get(), "fxCreateVulkan"));
+            auto destroy = reinterpret_cast<decltype(&fxDestroyVulkan)>(GetProcAddress(module.get(), "fxDestroyVulkan"));
+            recordBase = reinterpret_cast<decltype(recordBase)>(GetProcAddress(module.get(), "fxRecordVulkan"));
+            if (!create || !destroy || !recordBase) throw std::runtime_error("Missing Vulkan baseline entry points");
+            baseline = decltype(fx)(create(gpu, d, p.w, p.h, vkFormats[p.input], textures[0].image,
+                                           textures[1].image, p.n, outputs, p.n - 1,
+                                           p.model ? p.weights.data() : nullptr), destroy);
+            if (!baseline) throw std::runtime_error("Baseline context creation failed");
+        }
         Bytes result(p.bytes() * (p.n - 1));
         buffer(upload, p.pair.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, p.pair.data());
         buffer(readback, result.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -167,7 +190,12 @@ struct Probe : VkResources {
                 VkMemoryBarrier order{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 order.srcAccessMask = order.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
                 vkCmdPipelineBarrier(cmd, compute, compute, 0, 1, &order, 0, nullptr, 0, nullptr);
-                record();
+                // Match the D3D12 probe. The last output belongs to the current DLL.
+                if (baseline && (i % 4 == 1 || i % 4 == 2)) {
+                    if (recordBase(baseline.get(), cmd)) throw std::runtime_error("Baseline recording failed");
+                } else {
+                    record();
+                }
                 vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, i + 1);
             }
         } else
@@ -210,8 +238,9 @@ int main(int argc, char **argv) try {
         return 0;
     }
     bool rebind = argc == 9 && std::string(argv[8]) == "--rebind";
-    Plan p(argc - int(rebind), argv);
-    probe.run(p, rebind);
+    const bool compare = argc == 10 && std::string(argv[8]) == "--bench";
+    Plan p(argc - int(rebind) - int(compare), argv);
+    probe.run(p, rebind, compare ? argv[9] : nullptr);
     return 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

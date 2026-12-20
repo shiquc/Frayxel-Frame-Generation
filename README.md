@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [彩色 HUD 实测](docs/benchmarks/BENCHMARK-v0.7.1.md)
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [遮挡边缘实测](docs/benchmarks/BENCHMARK-v0.7.2.md)
 
 ![FXFG 标准版 4× 帧生成，山路路标和山寺人物两个合成场景从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B](docs/images/fxfg-4x-frames.webp)
 
@@ -8,7 +8,7 @@
 
 ## 下载与接入
 
-**[下载 v0.7.1 完整 SDK](packages/Frayxel-SDK-0.7.1-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.1-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.1-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.1-Vulkan-win64.zip)
+**[下载 v0.7.2 完整 SDK](packages/Frayxel-SDK-0.7.2-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.2-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.2-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.2-Vulkan-win64.zip)
 
 开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
@@ -17,7 +17,7 @@
 | 标准版（默认） | 优先保留运动细节 | 全分辨率 |
 | 性能版 | 高分辨率或 GPU 预算有限 | 半分辨率，输出保持原尺寸 |
 
-三个后端的标准版默认保护[固定亮色准星、血条和文字](docs/integration.md#彩色-hud-保护)，保留[快速横移优化](docs/integration.md#快速横移)。两个档位均支持[自动转场检测](docs/integration.md#自动转场检测)。使用内置着色器的 V1 宿主可直接替换对应 DLL。
+v0.7.2 改进了三个后端标准版的[遮挡边缘取色](docs/integration.md#遮挡边缘取色)，减少部分多余轮廓。标准版继续保护[固定亮色准星、血条和文字](docs/integration.md#彩色-hud-保护)，保留[快速横移优化](docs/integration.md#快速横移)。两个档位均支持[自动转场检测](docs/integration.md#自动转场检测)。使用内置着色器的 V1 宿主可直接替换对应 DLL。
 
 ## 应用集成案例
 

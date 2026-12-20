@@ -9,6 +9,7 @@ from experiments.hud.evaluate import scene
 from experiments.side11.bench import rgba, variants
 from experiments.visibility.build import GUARD, NAMES, specialize
 from experiments.visibility.edges import bands
+from frayxel.gpu import D3D11
 
 
 class VisibilityTests(unittest.TestCase):
@@ -17,6 +18,8 @@ class VisibilityTests(unittest.TestCase):
         for name in NAMES:
             code = specialize(shader, name)
             self.assertIn(GUARD, code)
+            self.assertEqual(code == shader, name == "guard")
+            self.assertEqual(code.count("float uncertainty ="), int(name == "guard"))
             for marker in ("colorAt(", ".SampleLevel(", "motion(", "[numthreads(", "imageA[", "imageB["):
                 self.assertEqual(code.count(marker), shader.count(marker), (name, marker))
             self.assertEqual(code.split("float2 repairPair(")[0], shader.split("float2 repairPair(")[0])
@@ -35,6 +38,20 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(zones["outside"].sum(), 121-49)
         self.assertFalse((zones["inside"] & ~mask).any())
         self.assertFalse((zones["outside"] & mask).any())
+
+    @unittest.skipUnless(os.environ.get("FRAYXEL_VISIBILITY"), "Set FRAYXEL_VISIBILITY to the built DLLs")
+    def test_sdk_matches_guard(self):
+        root = Path(os.environ["FRAYXEL_VISIBILITY"])
+        adapter = int(os.environ.get("FRAYXEL_TEST_ADAPTER", "1"))
+        frames, _ = scene(7, -96, 3)
+        a, b = frames[0], frames[-1]
+        for fast in (False, True):
+            with (variants(root, adapter, ("guard",), fast) as devices,
+                  D3D11(adapter, performance=fast, half_flow=fast) as sdk):
+                self.assertTrue(sdk.embedded_shaders)
+                for n in (2, 3, 4):
+                    expected = devices["guard"].interpolate_batch(a, b, n)
+                    np.testing.assert_array_equal(sdk.interpolate_batch(a, b, n), expected)
 
     @unittest.skipUnless(os.environ.get("FRAYXEL_VISIBILITY"), "Set FRAYXEL_VISIBILITY to the built DLLs")
     def test_gpu(self):
