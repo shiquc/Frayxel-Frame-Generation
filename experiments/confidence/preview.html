@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frayxel · 前景运动实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e151e;color:#eef3ff;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:980px;margin:auto;padding:20px 24px}h1{margin:4px 0 12px;font-size:26px}
+small{color:#84decf;letter-spacing:2px}p{color:#aec0d5;margin:8px 0}nav,section{display:flex;gap:10px;flex-wrap:wrap}
+section{margin:10px 0}label{flex:1;min-width:175px;color:#acbac7;font-size:13px}
+select,button{color:inherit;background:#192534;border:1px solid #354454;border-radius:6px;padding:7px 10px;font-size:15px}
+select{width:100%;display:block;color:#f4f6fa;margin-top:4px}button{cursor:pointer}button:hover{border-color:#84decf}
+#view{position:relative;aspect-ratio:4/3;max-height:63vh;max-width:100%;margin:auto;background:#132331;overflow:hidden;touch-action:pan-y;cursor:ew-resize}
+img{position:absolute;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+#bar{position:absolute;top:0;bottom:0;width:2px;background:#84decf;box-shadow:0 0 4px #000}
+input{width:100%;accent-color:#84decf}strong{color:#ffeead}
+</style>
+<main>
+<small>FRAYXEL / v0.8.0 预研</small>
+<h1>快速转镜时，前景去了哪里？</h1>
+<nav>
+<label>画面<select id="sample"></select></label>
+<label>左侧<select id="a"></select></label>
+<label>右侧<select id="b"></select></label>
+</nav>
+<section>
+<button data-pair="0,1">原片与基线</button><button data-pair="1,2">GPU 实验</button>
+<button data-pair="5,6">预测与实测</button><button data-pair="1,4">离线前景保护</button>
+</section>
+<div id="view"><img id="right" alt="右侧对照"><img id="left" alt="左侧对照"><div id="bar"></div></div>
+<input id="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="左右分界线">
+<p id="hint"></p>
+<p>左右拖动分界线，拉到两端可看完整局部。热图中<strong>亮黄色</strong>表示预测风险高或局部大误差像素多，两张图分别归一化。离线方案包含 CPU 搜索，均未进入正式 SDK。</p>
+</main>
+<script>
+const data=/*DATA*/[];
+const labels=["真实中间帧","v0.7.5","GPU · 慢速候选","离线 · 补回前景","离线 · 补回并清理双影","预测风险 · 双向取色","实测误差 · v0.7.5","输入 A","输入 B"];
+const el=id=>document.getElementById(id), view=el("view"), split=el("split");
+data.forEach((c,i)=>el("sample").add(new Option(c.title,i)));
+for(const id of ["a","b"]) labels.forEach((name,i)=>el(id).add(new Option(name,i)));
+function reveal(){
+ el("left").style.clipPath="inset(0 "+(100-split.value)+"% 0 0)";
+ el("bar").style.left=split.value+"%";
+}
+function paint(){
+ const entry=data[el("sample").value];
+ el("left").src=entry.images[el("a").value];
+ el("right").src=entry.images[el("b").value];
+ el("hint").textContent=el("sample").value==="2"?"背景向右，黄杆向左。对比中间黄杆和两侧残影，GPU 实验仍会漏掉它。":"输入取第 68 和 71 帧。重点看后脑左边的红纹、右肩护甲和背后斧刃。";
+ reveal();
+}
+function pair(a,b){el("a").value=a;el("b").value=b;split.value=50;paint()}
+document.querySelectorAll("button").forEach(btn=>btn.onclick=()=>pair(...btn.dataset.pair.split(",")));
+el("sample").onchange=()=>el("sample").value==="2"?pair(1,4):pair(0,1);
+el("a").onchange=el("b").onchange=paint;
+split.oninput=reveal;
+function drag(e){const r=view.getBoundingClientRect();split.value=100*(e.clientX-r.left)/r.width;reveal()}
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);drag(e)};
+view.onpointermove=e=>{if(view.hasPointerCapture(e.pointerId))drag(e)};
+pair(0,1);
+</script>
+</html>

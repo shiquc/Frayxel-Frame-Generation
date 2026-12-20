@@ -52,7 +52,7 @@ def specialize(source, shader):
 ''' + marker)
 
 
-def build(folder, release):
+def build(folder, release, shader=None, transform=specialize):
     folder.mkdir(exist_ok=True, parents=True)
     root = Path(__file__).resolve().parents[2]
     shutil.copy2(release / "frayxel_flow_probe.dll", folder / "base.dll")
@@ -61,8 +61,9 @@ def build(folder, release):
     with TemporaryDirectory(dir=folder) as temp:
         src = Path(temp)
         text = (root / "native/gpu.cpp").read_text(encoding="utf8")
-        shader = Path(__file__).with_name("direction.hlsl").read_text(encoding="utf8")
-        (src / "gpu.cpp").write_bytes(specialize(text, shader).encode())
+        if shader is None:
+            shader = Path(__file__).with_name("direction.hlsl").read_text(encoding="utf8")
+        (src / "gpu.cpp").write_bytes(transform(text, shader).encode())
         (src / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.20)
 project(Direction LANGUAGES CXX)
 add_library(direction SHARED gpu.cpp)
