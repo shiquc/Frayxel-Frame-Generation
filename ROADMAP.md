@@ -49,7 +49,8 @@ DXGI_Image_SR（GameFrame）已在独立项目中用 WGC、DXGI 和 OBS 完成�
 | v0.7.1 · 已实现 | [固定亮色准星、血条和文字保护](docs/benchmarks/BENCHMARK-v0.7.1.md) | 三后端标准版默认启用。性能版不变。两种字外残影抑制会损伤笔画，未采用。 |
 | v0.7.2 · 已实现 | [遮挡边缘取色](docs/benchmarks/BENCHMARK-v0.7.2.md) | 三后端标准版采用 guard。D3D11 的 156 组实录中，多余轮廓减少 3.22%，遗漏增加 0.40%。保留[早期取色](experiments/occlusion/README.md)、[细小前景](experiments/thin/README.md)和[其他候选](experiments/visibility/README.md)的实验记录。 |
 | v0.7.3 · 计划 | 纯光流 5×、6× | 复用一次运动估计，扩展成对合成和按需输出。保持 V1 兼容，验证三个后端的资源占用及多时刻连续性。 |
-| v0.8.0 · 方向验证 | [快速转镜与前景运动](experiments/layers/README.md) | 优先验证低可信区域能否从上一对输入的运动中受益，检查突然反向、硬切及运动停顿。 |
+| v0.8.0 · 历史光流首轮完成 | [历史候选与连续转镜](experiments/history/README.md) · [前景运动](experiments/layers/README.md) | 方案 31 在连续实录中降低时序误差 0.089%，多余轮廓增加 0.604%，突然反向仍受历史影响。 |
+| v0.8.0 · 方向稳定性首轮完成 | [孤立向量与速度突变](experiments/direction/README.md) | 4 像素网格修正使原帧交界处疑似反向次数减少 3.45%，连续实录时序误差只下降 0.009%。保留 v0.7.3，下一步检查 3×、4× 局部步长和前景成片偏移。 |
 
 ### 快速转镜实验的取舍
 
