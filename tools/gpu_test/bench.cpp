@@ -1,4 +1,5 @@
-#include "bench.h"
+#include "../common/runner.h"
+#include "pixel_diff.h"
 #include "frayxel_rt_d3d11.h"
 #include <wrl/client.h>
 #include <winternl.h>
@@ -14,6 +15,20 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef FX_PIXEL_DIAG
+constexpr bool diagnostic=true;
+#else
+constexpr bool diagnostic=false;
+#endif
+#ifdef FX_PRECISE_TEST
+constexpr int engineCount=4;
+const wchar_t* Run::prefix=L"Frayxel-Precise";
+const wchar_t* Run::caption=L"Frayxel    precise 对照实验  •  D3D11";
+#else
+constexpr int engineCount=2;
+const wchar_t* Run::prefix=diagnostic?L"Frayxel-Diag":L"Frayxel";
+const wchar_t* Run::caption=diagnostic?L"Frayxel    像素差异诊断  •  D3D11":L"Frayxel    GPU 对比测试  •  D3D11";
+#endif
 namespace {
 using Microsoft::WRL::ComPtr;
 using namespace std;
@@ -119,7 +134,7 @@ struct Batch {
     }
     void setup(bool fast) {
         streams.clear();
-        for (int k=0;k<2;++k) {
+        for (int k=0;k<engineCount;++k) {
             FxRtConfig11 config{sizeof(config)};
             config.shaderVariant=fast ? FXRT_PERFORMANCE : FXRT_STANDARD;
             config.options=FXRT_TIMING | (fast ? FXRT_HALF_FLOW : 0);
@@ -129,7 +144,7 @@ struct Batch {
             streams.emplace_back(s,api.destroy);
         }
     }
-    Timing run(int k, UINT n, const FxRtPhases* times=nullptr) {
+    Timing run(int k, UINT n, const FxRtPhases* times=nullptr, UINT selection=0) {
         job.poll();
         auto& api=engines[k].api;
         auto s=streams[k].get();
@@ -137,9 +152,9 @@ struct Batch {
         FxRtResult11 out{sizeof(out)};
         if (api.submit(s,&in,&out)!=FXRT_WARMUP) throw runtime_error(api.lastError());
         in.flags=0; in.frameId=++id; in.current=inputs[1].Get();
-        UINT mask=(1u<<(n-1))-1;
+        UINT mask=selection ? selection : (1u<<(n-1))-1;
         in.outputMask=mask;
-        for (UINT i=0;i<n-1;++i) in.outputs[i]=views[i].Get();
+        for (UINT i=0;i<n-1;++i) if (mask & (1u<<i)) in.outputs[i]=views[i].Get();
         if (times) in.multiplier=in.outputMask=0;
         int status=times ? engines[k].custom(s,&in,times,&out) : api.submit(s,&in,&out);
         if (status) throw runtime_error(api.lastError());
@@ -193,6 +208,8 @@ struct Batch {
     }
 };
 
+#include "diagnose.inl"
+
 double percentile(vector<double> x, double p) {
     sort(x.begin(),x.end());
     double at=p*double(x.size()-1);
@@ -212,6 +229,9 @@ wstring score(const vector<Timing>& a,const vector<Timing>& b) {
     s << setprecision(3) << percentile(fa,.5) << "/" << percentile(fb,.5);
     return s.str();
 }
+#ifdef FX_PRECISE_TEST
+#include "precise.inl"
+#endif
 // Some indirect displays advertise the physical GPU's name a second time.
 bool displayOnly(LUID luid) {
     D3DKMT_OPENADAPTERFROMLUID open{luid};
@@ -247,14 +267,31 @@ wstring wide(const char* text) {
 
 int Run::execute(bool smoke) {
     auto start=Clock::now();
-    line(L"Frayxel GPU Test v1 | D3D11 V2 | SDR RGBA8 | Windows x64");
-    line(L"A 原版 v0.7.5 / B 分块实验 64x32 | 固定合成场景 v1 | 单位 ms");
-    line(smoke ? L"仅自检，不用于评估性能" : L"预热 6 轮，计时 24 轮，交替 A/B。负值表示 B 更快。");
-    line(L"每次生成全部中间帧。总时间含光流与合成，不含游戏渲染及显示。");
-    Engine engines[2];
+    Engine engines[engineCount];
+#ifdef FX_PRECISE_TEST
+    line(L"Frayxel precise v1 | D3D11 V2 | SDR RGBA8 | 固定合成场景 v1");
+    line(L"A 原版 0.7.5，B 分块 64x32，C 原版 + precise，D 分块 + precise。仅标准档成对合成的 start、next、q 改动。");
+    line(L"每项逐字节比较。slot、坐标从 0 起。RGB>1 表示任一颜色通道差值超过 1 的像素数。");
+    line(smoke ? L"仅快速自检。" : L"运动标准档 X3、X6 各预热 6 轮、计时 24 轮，四版轮换。单位 ms，负值更快。");
+    engines[2].open(dir/L"engine"/L"precise.dll");
+    engines[3].open(dir/L"engine"/L"tile_precise.dll");
+#else
+    if (diagnostic) {
+        line(L"Frayxel Pixel Diagnostic v1 | D3D11 V2 | SDR RGBA8 | Windows x64");
+        line(L"A 原版 v0.7.5 / B 分块实验 64x32 | 固定合成场景 v1 | 严格逐字节校验");
+        line(smoke ? L"仅快速自检。" : L"复查 1080p 运动 X3 和首轮有差异的各组。只诊断画面，不计性能。");
+        line(L"slot 和坐标均从 0 开始。误差单位为 8 位码值，RGB>1 为任一颜色通道相差超过 1 的像素数。");
+    } else {
+        line(L"Frayxel GPU Test v1 | D3D11 V2 | SDR RGBA8 | Windows x64");
+        line(L"A 原版 v0.7.5 / B 分块实验 64x32 | 固定合成场景 v1 | 单位 ms");
+        line(smoke ? L"仅自检，不用于评估性能" : L"预热 6 轮，计时 24 轮，交替 A/B。负值表示 B 更快。");
+        line(L"每次生成全部中间帧。总时间含光流与合成，不含游戏渲染及显示。");
+    }
+#endif
     engines[0].open(dir/L"engine"/L"baseline.dll");
     engines[1].open(dir/L"engine"/L"tile.dll");
-    if (engines[0].api.submit==engines[1].api.submit) throw runtime_error("Duplicate engine");
+    for (int i=0;i<engineCount;++i) for (int j=0;j<i;++j)
+        if (engines[i].api.submit==engines[j].api.submit) throw runtime_error("Duplicate engine");
     ComPtr<IDXGIFactory1> factory;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
     vector<ComPtr<IDXGIAdapter1>> cards;
@@ -280,13 +317,24 @@ int Run::execute(bool smoke) {
     vector<Case> cases{{957,483,Scene::Still},{1920,1080,Scene::Move},{2560,1440,Scene::Move},
                        {3840,2160,Scene::Move},{3840,2160,Scene::Cut}};
     if (smoke) cases={{957,483,Scene::Still},{957,483,Scene::Move},{957,483,Scene::Cut}};
-    int errors=0, frames=0, batches=0;
+    int errors=0;
+#ifdef FX_PRECISE_TEST
+    int differences=0;
+#else
+    int frames=0, batches=0;
+    Diagnosis diag;
+#endif
     for (size_t card=0;card<cards.size();++card) {
         poll();
         auto adapter=cards[card].Get();
         wstring name=describe(adapter);
         line(L"\nGPU "+to_wstring(card+1)+L" / "+to_wstring(cards.size())+L"   "+name);
-        line(L"场景  档位  倍率     P50 A/B  变化     P95 A/B  变化     合成 P50 A/B");
+#ifdef FX_PRECISE_TEST
+        PreciseTest probe;
+#else
+        if (!diagnostic) line(L"场景  档位  倍率     P50 A/B  变化     P95 A/B  变化     合成 P50 A/B");
+        int prior=diag.issues();
+#endif
         wstring task=L"创建 D3D11 设备";
         try {
             ComPtr<ID3D11Device> dev;
@@ -307,6 +355,24 @@ int Run::execute(bool smoke) {
                     };
                     update(L"校验画面",0);
                     batch.setup(fast!=0);
+#ifdef FX_PRECISE_TEST
+                    line(task);
+                    probe.test(batch,fast!=0,smoke,update);
+#else
+                    if (diagnostic) {
+                        const int checked=diag.checked, different=diag.different;
+                        line(task);
+                        for (UINT n=2;n<=6;++n) {
+                            update(L"校验 X"+to_wstring(n),double(n-2)/6);
+                            diag.inspect(batch,n,nullptr);
+                        }
+                        FxRtPhases times{5,{.03f,.19f,.38f,.71f,.91f}};
+                        update(L"校验自定义时刻",5./6.);
+                        diag.inspect(batch,6,&times);
+                        line(L"  首轮 "+to_wstring(diag.checked-checked)+L" 张，A/B 不一致 "+
+                             to_wstring(diag.different-different)+L" 张");
+                        continue;
+                    }
                     int before=batch.verified;
                     for (UINT n=2;n<=6;++n) batch.verify(n);
                     FxRtPhases times{5,{.03f,.19f,.38f,.71f,.91f}};
@@ -333,19 +399,38 @@ int Run::execute(bool smoke) {
                     sort(rates.begin(),rates.end());
                     for (auto n:rates)
                         line(task+L" X"+to_wstring(n)+L"   "+score(samples[n][0],samples[n][1]));
+#endif
                 }
                 ctx->ClearState();
                 ctx->Flush();
             }
-            line(L"GPU "+to_wstring(card+1)+L" 通过，全部输出逐字节一致");
+#ifdef FX_PRECISE_TEST
+            line(L"GPU "+to_wstring(card+1)+L" 总计  "+probe.summary());
+            differences+=probe.hasDifferences();
+#else
+            line(L"GPU "+to_wstring(card+1)+(diag.issues()!=prior ? L" 检出差异，未通过严格校验" :
+                 L" 通过，全部输出逐字节一致"));
+#endif
         } catch (const exception& e) {
             ++errors;
             line(task+L" 失败，停止此显卡测试。"+wide(e.what()));
         }
     }
     auto sec=chrono::duration_cast<chrono::seconds>(Clock::now()-start).count();
+#ifdef FX_PRECISE_TEST
+    line(L"完成 | 检出差异的显卡 "+to_wstring(differences)+L" | 设备错误 "+to_wstring(errors)+L" | 用时 "+to_wstring(sec)+L" 秒");
+    return errors ? 1 : differences ? 3 : 0;
+#else
+    if (diagnostic) {
+        line(L"\n首轮对照 "+to_wstring(diag.checked)+L" 张，A/B 差异 "+to_wstring(diag.different)+
+             L" 张。复测波动 "+to_wstring(diag.variable)+L" 组，单槽对照差异 "+to_wstring(diag.solo)+
+             L" 张，基线检查异常 "+to_wstring(diag.invalid)+L" 组。");
+        line(L"设备执行错误 "+to_wstring(errors)+L"  |  用时 "+to_wstring(sec)+L" 秒");
+        return errors ? 1 : diag.issues() ? 3 : 0;
+    }
     line(L"\n"+wstring(errors?L"部分或全部失败":L"全部通过")+L" | 显卡 "+to_wstring(cards.size())+
          L" | 失败 "+to_wstring(errors)+L" | 已通过画面 "+to_wstring(frames)+
          L" | 计时批次 "+to_wstring(batches)+L" | 用时 "+to_wstring(sec)+L" 秒");
     return errors ? 1 : 0;
+#endif
 }

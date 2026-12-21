@@ -1,4 +1,4 @@
-#include "bench.h"
+#include "runner.h"
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -29,8 +29,8 @@ bool createReport(fs::path parent) {
     SYSTEMTIME t{};
     GetLocalTime(&t);
     wchar_t name[100]{};
-    swprintf_s(name,L"Frayxel-%04d%02d%02d-%02d%02d%02d-%lu.txt",
-               t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,GetCurrentProcessId());
+    swprintf_s(name,L"%ls-%04d%02d%02d-%02d%02d%02d-%lu.txt",
+               Run::prefix,t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,GetCurrentProcessId());
     auto path=parent/name;
     file=CreateFileW(path.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if (file==INVALID_HANDLE_VALUE) return false;
@@ -93,7 +93,8 @@ void start(bool smoke) {
         detail=L"无法写入文件，请复制下方文本。";
         if (!code) code=1;
     } else {
-        detail=(code==0 ? L"测试完成   " : code==2 ? L"已停止   " : L"测试有报错   ")+report.wstring();
+        detail=(code==0 ? L"测试完成   " : code==2 ? L"已停止   " :
+                code==3 ? L"诊断完成，发现差异   " : L"测试有报错   ")+report.wstring();
     }
     result=code;
     progress=1000;
@@ -128,7 +129,7 @@ LRESULT CALLBACK window(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_CREATE:
         normal=CreateFontW(-16,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
         heading=CreateFontW(-23,0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
-        title=child(hwnd,L"STATIC",L"Frayxel    GPU 对比测试",SS_LEFT);
+        title=child(hwnd,L"STATIC",Run::caption,SS_LEFT);
         SendMessageW(title,WM_SETFONT,WPARAM(heading),TRUE);
         info=child(hwnd,L"STATIC",L"正在启动…",SS_LEFT|SS_PATHELLIPSIS|SS_NOPREFIX);
         bar=child(hwnd,PROGRESS_CLASSW,L"",PBS_SMOOTH);
@@ -199,7 +200,8 @@ LRESULT CALLBACK window(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int show) {
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!wcscmp(args,L"--batch") || !wcscmp(args,L"--smoke")) {
+    job.preview=!wcscmp(args,L"--preview");
+    if (!wcscmp(args,L"--batch") || !wcscmp(args,L"--smoke") || job.preview) {
         start(!wcscmp(args,L"--smoke"));
         return result;
     }
@@ -212,7 +214,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int show) {
     wc.lpfnWndProc=window;
     wc.lpszClassName=L"FrayxelBenchWindow";
     if (!RegisterClassW(&wc)) return 1;
-    HWND hwnd=CreateWindowW(wc.lpszClassName,L"Frayxel GPU Test  •  D3D11",WS_OVERLAPPEDWINDOW,
+    HWND hwnd=CreateWindowW(wc.lpszClassName,Run::caption,WS_OVERLAPPEDWINDOW,
                             CW_USEDEFAULT,CW_USEDEFAULT,960,650,nullptr,nullptr,instance,nullptr);
     if (!hwnd) return 1;
     ShowWindow(hwnd,show);

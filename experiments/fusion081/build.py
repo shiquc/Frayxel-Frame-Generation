@@ -16,6 +16,22 @@ def tiled(shader):
     return edit(shader, anchor, anchor + (HERE / "tile.hlsl").read_text(encoding="utf8"))
 
 
+def precise_pair(shader):
+    """Constrain only standard SDR paired warps. Single outputs remain the v1 reference."""
+    anchor = "Candidate warp(float2 p, bool reverse) {"
+    shader = edit(shader, anchor, """#if defined(FX_TIMED_PAIR) && !defined(FX_HALF_FLOW) && !defined(FX_PERFORMANCE) && !defined(FX_HDR) && !defined(FX_PACK_RGB)
+#define FX_PROBE_COORD precise
+#else
+#define FX_PROBE_COORD
+#endif
+""" + anchor)
+    for declaration in ("float2 start = p + distanceToSource * motion(p, !reverse);",
+                        "float2 next = p - distanceToSource * initial;",
+                        "float2 q = p - distanceToSource * motion(next, reverse);"):
+        shader = edit(shader, "    " + declaration, "    FX_PROBE_COORD " + declaration)
+    return shader
+
+
 def build(folder):
     root = HERE.parents[1]
     if root in (folder, *folder.parents):

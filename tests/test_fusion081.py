@@ -6,11 +6,20 @@ import unittest
 
 import numpy as np
 
-from experiments.fusion081.build import tiled
+from experiments.fusion081.build import precise_pair, tiled
 from experiments.fusion081.report import summarize
 
 
 class FusionTests(unittest.TestCase):
+    def test_precise_pair(self):
+        shader = (Path(__file__).resolve().parents[1] / "frayxel/midpoint.hlsl").read_text(encoding="utf8")
+        self.assertNotIn("FX_PROBE_COORD", shader)
+        source = precise_pair(shader)
+        self.assertEqual(source.count("FX_PROBE_COORD float2 "), 3)
+        self.assertEqual(tiled(source), precise_pair(tiled(shader)))
+        with self.assertRaises(ValueError):
+            precise_pair(source)
+
     def test_isolated_pair(self):
         shader = (Path(__file__).resolve().parents[1] / "frayxel/midpoint.hlsl").read_text(encoding="utf8")
         self.assertNotIn("uint columns = size.x / 64;", shader)
