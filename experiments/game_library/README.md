@@ -1,0 +1,55 @@
+# 游戏录像与查重
+
+[已测清单](tested.csv)合并 26 段录像。包含早期 8 段、下方补充集 13 段、OpenRA 三段和 Factorio 两段。不同录像分行，游戏相同也保留各自指纹。先查文件，再对照游戏名和画面。新实验优先换镜头，已有片段只做有明确目的的回归。
+
+~~~powershell
+python -m experiments.game_library.seen $clips
+python -m experiments.game_library.seen "$clips/5.mp4" --span 220 224
+~~~
+
+目录递归查 MP4，也可指定单文件。KNOWN 表示已登记，改名仍可认出。指定首尾帧时，EXACT、OVERLAP、USED_FRAME 分别表示相同窗口、窗口交叠、用过其中的单帧。KNOWN_CLIP_UNCONFIRMED_RANGE 表示已知录像但区间不确定。UNLISTED_HASH 仍需排除重编码或重新剪辑的旧画面。
+
+帧号从 0 起，含首尾。新增测试同步更新清单，场景、结论及数据放在各自实验页。
+
+- scan4_start_last_stride 是[突发扫描](../bursts/results/metrics.csv)的首起点、末起点、步长，每组终点为起点加 4。selected4_starts 是 [31 组专项](windows.csv)的起点。
+- other_start+n 记录[倍率复查](../bursts/results/verify.csv)和旧实验结果中可还原的窗口，220+4 表示 220 至 224。legacy_mid 仅登记旧质量报告的目标帧，历史记录可能不全，未列出不能视为没测过。
+- cut_guard 记录[切镜对照](../cut_guard/)的复测窗口或单帧来源。旧片代号 gow、spider、skyrim、football、stranger、hunter、wwe、kena 分别对应 17、1、19、14、2、3、7、21。
+- local_guard4 记录[局部异常保护](../local_guard/)复用的中位窗口和峰值窗口起点，终点为起点加 4。
+- dynamic_ui4_start 和 auto_ui4_start 分别记录[已知区域对照](../dynamic_ui/)和[自动识别实验](../dynamic_ui/auto/)的 4× 回归起点，终点为起点加 4。
+- natural_ui4_starts 为[普通游戏实录](../dynamic_ui/auto/NATURAL.md)的 4× 固定抽样起点，ui_event2_4_starts 为额外复查自然变化的起点，分别测 2× 和 4×。
+
+## 游戏录像补充集 · 2026-12-21
+
+[GameScope 公开展示页](https://rajeshsureddi.github.io/GameScope/)的 13 段压缩录像共 5,099 帧，约 130 秒。仅作本地评测，原片不入库、不用于训练。包含第二段《蜘蛛侠》，没有把同一游戏的不同录像计作新游戏。未核实引擎原生帧率或是否存在后期处理。
+
+[来源链接](sources.csv) · [原片参数及 SHA-256](inventory.csv) · [T600 每组结果](windows.csv) · [AMD 核显每组结果](windows-amd.csv)
+
+## 自适应方向复测
+
+D3D11 标准档 SDR RGBA8，v0.7.5 对照[保留原横移的 guard](../search_probe/AXIS.md)。使用上轮 DLL，未调参数。两卡各测 31 组 4×，每组用首尾生成三张与录像中间帧比较。按 RGB 平方误差统计，两卡均为 2 组改善、1 组退步、28 组指标持平。
+
+| 组别（起点从 0 计） | T600 平方误差变化 | AMD 1638 平方误差变化 |
+| --- | ---: | ---: |
+| War Robots 50 | −10.718% | −10.719% |
+| Call of Duty Mobile 150 | −0.320% | −0.301% |
+| Terraria 480 | +2.582% | +2.739% |
+| 全部 31 组累计 | −0.564% | −0.562% |
+
+总收益集中在 War Robots 这一个窗口，该窗口多余轮廓仍增加 4.23% / 2.99%。Terraria 的多余轮廓增加 38.51% / 39.24%。全组多余轮廓增加 0.66% / 0.49%，遗漏轮廓减少 0.30% / 0.41%，运动边缘帧间误差减少 0.14% / 0.13%。按[同一评分方法](../search_probe/README.md)先累加再算变化，组间分辨率不同，大画面和高误差镜头权重更大。保留为回归样本，暂不合入。未计时。
+
+## 选帧
+
+按原方向连续解码，每 5 帧一组，不重叠。将长边缩至 384 计算四次相邻灰度平均绝对差，最小值至少 1，最大值小于 65 且小于最小值的四倍。筛得 453 组。此规则仅初筛，不保证排除所有切镜或重复画面。The Sims 3 无合格组，保留原片，未计入对照。
+
+每段最多三个起点，间隔至少 20 帧。先取有至少 20 个特征点支持且纵向位移绝对值至少 8 个原图像素的最大纵移窗口，再取灰度变化最大、起点最接近片段中间的剩余窗口。dx、dy 是首尾稀疏特征位移中位数，support 为缩小图上与中位位移相距不足 4 像素的点数。vertical 仅为筛选理由，可能来自局部物体运动。测评长边最多 1920，保持宽高比，保留竖屏。
+
+## 复用
+
+Windows 下从仓库根目录运行。$clips 和 $out 取仓库外目录，$engines 为[搜索实验构建目录](../search_probe/README.md)，包含 base 和 guard 的 DLL 及同名着色器。restore 检查已有文件，缺失时才下载。直接复测固定窗口只需要前两行。最后两行用于重新选帧及生成清单。
+
+~~~powershell
+python -m experiments.game_library.restore $clips
+python -m experiments.game_library.replay $clips $engines 0 "$out/replay.csv"
+python -m experiments.game_library.check $clips $engines "$out/scores" --adapter 1
+python -m experiments.game_library.collect $clips "$out/scores" $out
+~~~
