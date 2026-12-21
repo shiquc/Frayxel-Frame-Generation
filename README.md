@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MPL 2.0](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
 
 ![FXFG 标准版 4× 帧生成，山路路标和山寺人物两个合成场景从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B](docs/images/fxfg-4x-frames.webp)
 
@@ -47,6 +47,6 @@ cmake --build build --config Release
 
 ## 许可证
 
-除另有标注外，Frayxel 的源代码采用 [Mozilla Public License 2.0](LICENSE)（SPDX 标识 `MPL-2.0`）。个人和企业均可商用，允许闭源软件集成。对外分发时，请向接收者提供受 MPL 保护的文件及其修改版本的对应源码，并说明获取方式。仅供个人自用或组织内部使用的修改无需公开。
+除另有标注外，Frayxel 的源代码和当前 SDK 采用 [MIT 许可证](LICENSE)。允许商用、修改、再分发和闭源集成，无需公开修改后的源码。分发软件副本或其实质性部分时，请保留版权声明和许可声明。
 
-第三方组件和素材的授权范围见[来源说明](PROVENANCE.md)。
+历史版本请查看[下载页](packages/)和包内的许可证。第三方组件和素材沿用各自的许可，详见[来源说明](PROVENANCE.md)。

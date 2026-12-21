@@ -8,7 +8,7 @@ v0.7.5 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一�
 | D3D12 | `frayxel_d3d12.dll` | `frayxel_rt_d3d12.h` | `fxGetRealtimeApiD3D12` | `Frayxel::D3D12` |
 | Vulkan | `frayxel_vk.dll` | `frayxel_rt_vk.h` | `fxGetRealtimeApiVulkan` | `Frayxel::Vulkan` |
 
-Frayxel 源代码采用 [MPL 2.0](../LICENSE)。可从 [GitHub 仓库](https://github.com/shiquc/Frayxel-Frame-Generation)获取源码。随应用分发 SDK 时，请向接收者说明如何获取与该构建对应的受许可源码。若修改了受许可文件，请一并提供修改后的版本。
+Frayxel SDK 采用 [MIT 许可证](../LICENSE)，允许商用和闭源集成。随应用分发 SDK 或其 DLL 时，请将包内的 `LICENSE` 一并附上，或将其全文收录在应用的第三方许可声明中。无需公开修改后的源码。[查看源代码](https://github.com/shiquc/Frayxel-Frame-Generation)
 
 结构体清零，设置 `structSize` 并使用默认对齐。请求 `FXRT_ABI_V2`，检查返回值、表大小、版本及所需函数指针。三个接口共用 `FxRtConfig`、`FxRtCaps`、`FxRtResult`、`FxRtTiming` 与状态码。用 `getCaps` 查询能力，再用 `queryFormat` 检查输入与输出。设备或格式不支持时直通原帧。
 
