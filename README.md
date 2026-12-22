@@ -23,7 +23,9 @@ v0.7.5 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)�
 
 ## 应用集成案例（博主/个人集成）
 
-**[下载 OptiScaler GameFrame 集成示例（Releases）](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)**
+**作者本人案例：** [**下载 OptiScaler GameFrame 集成示例（Releases）**](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)
+
+---
 
 **[FluxScale](https://github.com/kldhsh123/FluxScale)** 是一款 Windows 实时插帧与超分辨率工具，已集成 Frayxel，可用于游戏、视频和其他窗口应用。
 
