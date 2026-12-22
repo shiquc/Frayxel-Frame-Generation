@@ -1,7 +1,5 @@
 # Frayxel Frame Generation
 
-**[下载 OptiScaler GameFrame 集成示例（Releases）](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)** · [下载 Frayxel SDK](#下载与接入) · [应用集成案例](#应用集成案例博主个人集成) · [English](#english)
-
 [作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
 
 ![FXFG 标准版 4× 帧生成，山路路标和山寺人物两个合成场景从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B](docs/images/fxfg-4x-frames.webp)
@@ -24,6 +22,8 @@ v0.7.5 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)�
 标准版沿用[遮挡边缘取色](docs/integration.md#遮挡边缘取色)。标准版继续保护[固定亮色准星、血条和文字](docs/integration.md#彩色-hud-保护)，保留[快速横移优化](docs/integration.md#快速横移)。两个档位均支持[自动转场检测](docs/integration.md#自动转场检测)。
 
 ## 应用集成案例（博主/个人集成）
+
+**[下载 OptiScaler GameFrame 集成示例（Releases）](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)**
 
 **[FluxScale](https://github.com/kldhsh123/FluxScale)** 是一款 Windows 实时插帧与超分辨率工具，已集成 Frayxel，可用于游戏、视频和其他窗口应用。
 
