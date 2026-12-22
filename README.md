@@ -2,7 +2,7 @@
 
 [作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
 
-![FXFG 标准版 4× 帧生成，山路路标和山寺人物两个合成场景从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B](docs/images/fxfg-4x-frames.webp)
+![Frayxel 4× 游戏插帧对比：上排为行驶中的赛车，下排为墙上的雪人标志。每排从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B。](docs/images/fxfg-4x-gameplay.webp)
 
 **Frayxel（FXFG，帧跃）** 是 Windows x64 实时帧生成 SDK。输入两张相邻的 SDR 或 HDR 画面，一次双向光流估计即可生成 1～5 张中间帧。支持 **2×～6×**，无需游戏提供深度、运动矢量或模型文件。
 
