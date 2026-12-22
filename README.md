@@ -21,11 +21,11 @@ v0.7.5 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)�
 
 标准版沿用[遮挡边缘取色](docs/integration.md#遮挡边缘取色)。标准版继续保护[固定亮色准星、血条和文字](docs/integration.md#彩色-hud-保护)，保留[快速横移优化](docs/integration.md#快速横移)。两个档位均支持[自动转场检测](docs/integration.md#自动转场检测)。
 
-## 应用集成案例
+## 应用集成案例（博主/个人集成）
 
 **[FluxScale](https://github.com/kldhsh123/FluxScale)** 是一款 Windows 实时插帧与超分辨率工具，已集成 Frayxel，可用于游戏、视频和其他窗口应用。
 
-[下载 FluxScale](https://github.com/kldhsh123/FluxScale/releases) · [中文使用指南](https://github.com/kldhsh123/FluxScale/blob/main/readme/README.zh-CN.md)
+[下载 FluxScale](https://github.com/kldhsh123/FluxScale/releases) · [中文使用指南](https://github.com/kldhsh123/FluxScale/blob/main/readme/README.zh-CN.md) · [博主：开朗的火山河123 的 B 站主页](https://b23.tv/qoFEgpC)
 
 ## 从源码快速试用
 
@@ -74,9 +74,11 @@ With v0.7.5, you can [choose when to generate each frame](docs/integration.md#�
 
 Standard mode improves [color selection at occlusion edges](docs/integration.md#遮挡边缘取色), protects [stationary HUD elements](docs/integration.md#彩色-hud-保护) such as bright crosshairs, health bars, and text, and extends motion search during [fast horizontal pans](docs/integration.md#快速横移). Both modes support [automatic scene cut detection](docs/integration.md#自动转场检测).
 
-### Integration example
+### Integration example (independent creators and developers)
 
-[FluxScale](https://github.com/kldhsh123/FluxScale) integrates Frayxel into a Windows tool for real-time frame generation and upscaling in games, videos, and other applications. [Download FluxScale](https://github.com/kldhsh123/FluxScale/releases).
+[FluxScale](https://github.com/kldhsh123/FluxScale) integrates Frayxel into a Windows tool for real-time frame generation and upscaling in games, videos, and other applications.
+
+[Download FluxScale](https://github.com/kldhsh123/FluxScale/releases) · [User guide in Chinese](https://github.com/kldhsh123/FluxScale/blob/main/readme/README.zh-CN.md) · [开朗的火山河123 on Bilibili](https://b23.tv/qoFEgpC)
 
 ### Quick start from source
 
