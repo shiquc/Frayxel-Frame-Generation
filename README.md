@@ -1,6 +1,8 @@
 # Frayxel Frame Generation
 
-[English](#english) · [作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
+**[下载 OptiScaler GameFrame 集成示例（Releases）](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)** · [下载 Frayxel SDK](#下载与接入) · [应用集成案例](#应用集成案例博主个人集成) · [English](#english)
+
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
 
 ![FXFG 标准版 4× 帧生成，山路路标和山寺人物两个合成场景从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B](docs/images/fxfg-4x-frames.webp)
 
@@ -54,6 +56,8 @@ cmake --build build --config Release
 ---
 
 ## English
+
+**[Download the OptiScaler GameFrame integration example (Releases)](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)** · [Download the Frayxel SDK](#download-and-integration) · [Integration example](#integration-example-independent-creators-and-developers)
 
 **Frayxel (FXFG)** is a real-time frame generation SDK for Windows x64. Given two consecutive SDR or HDR frames, it estimates bidirectional optical flow once and generates up to five intermediate frames. It supports **2× to 6×** frame generation without game-provided depth buffers, motion vectors, or model files.
 
