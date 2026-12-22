@@ -9,6 +9,10 @@ def lookup(row, start, end):
     if not 0 <= start <= end < int(row['frames']):
         raise ValueError('Outside recording')
     spans = []
+    if row.get('ui_flicker_start_end'):
+        first, last = map(int, row['ui_flicker_start_end'].split(':'))
+        spans.append((first, last))
+        spans.extend((i, i+n) for n in range(2, 7) for i in range(first, last-n+1, n))
     if row['scan4_start_last_stride']:
         first, last, step = map(int, row['scan4_start_last_stride'].split(':'))
         spans.extend((i, i+4) for i in range(first, last+1, step))

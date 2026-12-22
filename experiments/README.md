@@ -15,6 +15,7 @@
 | 主题 | 状态 | 目录 |
 | --- | --- | --- |
 | [HUD 准星与文字](hud/) | 标准档已采用 | `hud` |
+| [固定 UI 和文字闪烁](ui_flicker/) | 标准档复现，[保护门槛与取样偏移对照](ui_flicker/DIAGNOSIS.md)改善断笔但损伤运动轮廓，暂缓 | `ui_flicker` |
 | [动态血条、数字和面板](dynamic_ui/) | 诊断，暂不启用端点替换 | `dynamic_ui` |
 | [自动识别动态文字和图标](dynamic_ui/auto/) | 暂缓，移动文字破碎 | `dynamic_ui/auto` |
 | [遮挡边缘取色](visibility/) | 标准档已采用 | `visibility` |
