@@ -8,9 +8,10 @@
 
 int wmain(int argc, wchar_t** argv) try {
     bool phases = argc == 7 && std::wstring(argv[6]) == L"--phases";
+    bool profiles = argc == 7 && std::wstring(argv[6]) == L"--profiles";
     bool dump = argc >= 8 && argc <= 7+FX_MAX_OUTPUTS && std::wstring(argv[5]) == L"--dump";
-    if (argc != 6 && !phases && !dump)
-        throw std::invalid_argument("Usage: frayxel_rt_bench adapter width height pair.rgba rounds [--phases]");
+    if (argc != 6 && !phases && !profiles && !dump)
+        throw std::invalid_argument("Usage: frayxel_rt_bench adapter width height pair.rgba rounds [--phases|--profiles]");
     const UINT adapter = std::stoul(argv[1]), w = std::stoul(argv[2]), h = std::stoul(argv[3]);
     const int rounds = dump ? 1 : std::stoi(argv[5]);
     if (std::min(w,h) < 32 || std::max(w,h) > 16384 || rounds < 1)
@@ -77,26 +78,31 @@ int wmain(int argc, wchar_t** argv) try {
         return 0;
     }
     std::vector<Stream> streams;
-    struct Case { UINT fast, half, rate; FxRtStream11* stream; uint64_t id; bool custom; };
+    struct Case { UINT variant, half, rate; FxRtStream11* stream; uint64_t id; bool custom; };
     std::vector<Case> cases;
-    for (UINT fast : {0u, 1u}) for (UINT half : {0u, 1u}) {
-        // In comparison mode use separate timing rings for fixed/custom
-        // batches of each preset. Interleave all cases in the same shuffle.
-        bool custom = phases && half;
-        UINT halfFlow = phases ? fast : half;
+    auto add = [&](UINT variant, UINT halfFlow, bool custom) {
         FxRtConfig11 config{sizeof(config)};
-        config.shaderVariant = fast ? FXRT_PERFORMANCE : FXRT_STANDARD;
+        config.shaderVariant = variant;
         config.options = FXRT_TIMING | (halfFlow ? FXRT_HALF_FLOW : 0);
         FxRtStream11* s = nullptr;
         expect(api.create(host.device.Get(), &config, &s), FXRT_OK);
         streams.emplace_back(s, api.destroy);
-        for (UINT rate : {2u, 3u, 4u, 5u, 6u}) cases.push_back({fast, halfFlow, rate, s, 0, custom});
+        for (UINT rate : {2u, 3u, 4u, 5u, 6u}) cases.push_back({variant, halfFlow, rate, s, 0, custom});
+    };
+    if (profiles) {
+        for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE})
+            add(variant, variant == FXRT_PERFORMANCE, false);
+    } else {
+        // Preserve the legacy matrix and the fixed/custom timing rings.
+        for (UINT fast : {0u, 1u}) for (UINT half : {0u, 1u})
+            add(fast ? FXRT_PERFORMANCE : FXRT_STANDARD, phases ? fast : half, phases && half);
     }
 
     std::mt19937 random(706);
     uint64_t id = 0;
     if (phases) std::cout << "mode,";
-    std::cout << "adapter,width,height,round,fast,half,multiplier,flow_ms,fusion_ms,total_ms\n";
+    std::cout << "adapter,width,height,round," << (profiles ? "variant" : "fast")
+              << ",half,multiplier,flow_ms,fusion_ms,total_ms\n";
     for (int round = -8; round < rounds; ++round) {
         std::shuffle(cases.begin(), cases.end(), random);
         for (auto& c : cases) {
@@ -139,7 +145,7 @@ int wmain(int argc, wchar_t** argv) try {
                 throw std::runtime_error("Timing record did not match submitted batch");
             if (round >= 0 && phases) std::cout << (c.custom ? "custom," : "fixed,");
             if (round >= 0)
-                std::cout << adapter << ',' << w << ',' << h << ',' << round << ',' << c.fast << ','
+                std::cout << adapter << ',' << w << ',' << h << ',' << round << ',' << c.variant << ','
                           << c.half << ',' << c.rate << ',' << t.flowMs << ',' << t.fusionMs << ','
                           << t.flowMs + t.fusionMs << '\n';
         }

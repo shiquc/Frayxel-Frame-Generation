@@ -27,6 +27,7 @@ static_assert(sizeof(Settings) == 512);
 struct Variants {
     bool realtime = false, performance = false, half = false, wide = false;
     U color = FX_COLOR_SDR;
+    bool balanced = false;
     bool accepts(Format f) const {
         return color == FX_COLOR_SDR || (color == FX_COLOR_SCRGB && f == Half) ||
                (color == FX_COLOR_HDR10_PQ && f == RGB10);
@@ -39,6 +40,23 @@ struct Pass {
     U x, y;
     std::array<U, 4> inputs;
     U slot, output, mirror = 0, rate = 0;
+    U halfLuma = 0, halfSource = 0;
+
+    // Descriptor indices 0..3 map to u0, u1, u2, u4 respectively.
+    U storage(U index) const {
+        if (index == slot) return output;
+        if (index == 1) return halfLuma;
+        if (index == 2) return halfSource;
+        return index == 3 ? mirror : 0;
+    }
+    template <class F> void forScratchWrites(F visit) const {
+        if (slot == 2) return;
+        visit(output);
+        if (halfLuma) {
+            visit(halfLuma);
+            visit(halfSource);
+        }
+    }
 
     // A realtime graph owns all phase constants. Switching rates never
     // reallocates scratch or changes descriptors still used by the GPU.
@@ -110,17 +128,36 @@ struct Graph {
             phasePair = half ? "phase_half_pair" : "phase_paired";
         }
         U x = half ? (w + 1) / 2 : w, y = half ? (h + 1) / 2 : h;
-        for (;;) {
+        auto addLevel = [&](Format format) {
             U id = U(images.size());
-            images.push_back({x, y, Luma});
+            images.push_back({x, y, format});
             images.push_back({(x + 3) / 4, (y + 3) / 4, Half});
+            return id;
+        };
+        U source = 0;
+        if (v.balanced && std::min(w, h) >= 40) {
+            levels.push_back(addLevel(ByteLuma));
+            x = (w + 1) / 2;
+            y = (h + 1) / 2;
+            levels.push_back(addLevel(ByteLuma));
+            source = U(images.size());
+            images.push_back({x, y, Luma});
+            passes.push_back({"balanced_luma", "luminance", {w, h}, (x + 7) / 8, (y + 7) / 8,
+                              {0, 1, 0, 0}, 0, levels[0], 0, 0, levels[1], source});
+        }
+        while (levels.empty() || (levels.size() < (half ? 5 : 6) && std::min(x, y) >= 40)) {
+            if (!levels.empty()) {
+                x = (x + 1) / 2;
+                y = (y + 1) / 2;
+            }
+            U id = addLevel(Luma);
             auto name = levels.empty() ? (half ? "half_luma" : "luma") : "shrink";
             passes.push_back({name,
                               levels.empty() ? "luminance" : "shrink",
                               {x, y, half && levels.empty() ? w : 0, half && levels.empty() ? h : 0},
                               (x + 7) / 8,
                               (y + 7) / 8,
-                              {0, 1, levels.empty() ? 0 : levels.back(), 0},
+                              {0, 1, source, 0},
                               0,
                               id});
             if (levels.empty() && v.color) {
@@ -128,15 +165,13 @@ struct Graph {
                 passes.back().data.weights[123] = float(v.color);
             }
             levels.push_back(id);
-            if (levels.size() == (half ? 5 : 6) || std::min(x, y) < 40) break;
-            x = (x + 1) / 2;
-            y = (y + 1) / 2;
+            source = id;
         }
         // The flag is scratch owned by this slot. The search reads it via
         // the otherwise unused t0 without changing either root layout.
         U cut = U(images.size());
         images.push_back({1, 1, Luma});
-        passes.push_back({"cut", "detectCut", {w, h, 0, 0}, 1, 1, {0, 1, levels.back(), 0}, 0, cut});
+        passes.push_back({"cut", "detectCut", {w, h, 0, 0}, 1, 1, {0, 1, source, 0}, 0, cut});
         if (v.color) {
             passes.back().name = "hdr_cut";
             passes.back().data.weights[123] = float(v.color);

@@ -168,10 +168,10 @@ void resizeAndOptions(Host& host) {
     }
 }
 
-void phases(Host& host, bool fast) {
+void phases(Host& host, UINT variant) {
     FxRtConfig11 c{sizeof(c)};
-    c.shaderVariant = fast ? FXRT_PERFORMANCE : FXRT_STANDARD;
-    c.options = fast ? FXRT_HALF_FLOW : 0;
+    c.shaderVariant = variant;
+    c.options = variant == FXRT_PERFORMANCE ? FXRT_HALF_FLOW : 0;
     auto s = open(host, c);
     constexpr UINT w = 129, h = 73;
     Pair src(host, w, h);
@@ -228,14 +228,14 @@ void phases(Host& host, bool fast) {
     }
 }
 
-void hdr(Host& host, bool fast) {
+void hdr(Host& host, UINT variant) {
     FxRtConfig11 c{sizeof(c)};
     c.options = FXRT_SCRGB | FXRT_HDR10_PQ;
     FxRtStream11* raw = nullptr;
     expect(api.create(host.device.Get(), &c, &raw), FXRT_INVALID);
     for (bool fp16 : {false, true}) {
-        c.shaderVariant = fast ? FXRT_PERFORMANCE : FXRT_STANDARD;
-        c.options = (fp16 ? FXRT_SCRGB : FXRT_HDR10_PQ) | (fast ? FXRT_HALF_FLOW : 0);
+        c.shaderVariant = variant;
+        c.options = (fp16 ? FXRT_SCRGB : FXRT_HDR10_PQ) | (variant == FXRT_PERFORMANCE ? FXRT_HALF_FLOW : 0);
         auto s = open(host, c);
         auto fmt = fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R10G10B10A2_UNORM;
         unsigned flags;
@@ -325,8 +325,23 @@ int main(int argc, char** argv) try {
         require(caps.maxFlowMultiplier == 6 && caps.maxModelMultiplier == 2, "Caps");
         require((caps.flags & FXRT_CAP_SCRGB) && (caps.flags & FXRT_CAP_HDR10_PQ), "HDR caps");
         require(caps.flags & FXRT_CAP_PHASES, "phase capability");
-        phases(host, performance);
-        hdr(host, performance);
+        const auto variant = performance ? FXRT_PERFORMANCE : FXRT_STANDARD;
+        phases(host, variant);
+        hdr(host, variant);
+        if (!performance) {
+            FxRtConfig11 bad{sizeof(bad)};
+            bad.shaderVariant = FXRT_BALANCED;
+            FxRtStream11* unused = nullptr;
+            for (auto option : {FXRT_HALF_FLOW, FXRT_PIXEL_ART}) {
+                bad.options = option;
+                expect(api.create(host.device.Get(), &bad, &unused), FXRT_UNSUPPORTED);
+            }
+            bad.options = 0;
+            bad.lumaMode = FX_LUMA_MIXED;
+            expect(api.create(host.device.Get(), &bad, &unused), FXRT_UNSUPPORTED);
+            phases(host, FXRT_BALANCED);
+            hdr(host, FXRT_BALANCED);
+        }
         modelAndFormat(host);
         if (!performance) resizeAndOptions(host);
         sequence(host, performance);

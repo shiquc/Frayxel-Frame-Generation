@@ -71,7 +71,7 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
     constexpr unsigned hdr = FXRT_SCRGB | FXRT_HDR10_PQ;
     constexpr unsigned flowOptions = FXRT_HALF_FLOW | FXRT_WIDE_MOTION | FXRT_PIXEL_ART | hdr;
     if (!result || !fits(c) || !d || c->algorithm > FXRT_MODEL_2X ||
-        c->shaderVariant > FXRT_PERFORMANCE || c->lumaMode > FX_LUMA_MIXED ||
+        c->shaderVariant > FXRT_BALANCED || c->lumaMode > FX_LUMA_MIXED ||
         (c->options & ~(flowOptions | FXRT_TIMING)))
         return fail(FXRT_INVALID, "Invalid stream config, device or destination");
     if ((c->options & hdr) == hdr || ((c->options & hdr) && (c->options & FXRT_PIXEL_ART)))
@@ -79,6 +79,9 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
     const unsigned color = c->options & FXRT_SCRGB ? FX_COLOR_SCRGB :
                            c->options & FXRT_HDR10_PQ ? FX_COLOR_HDR10_PQ : FX_COLOR_SDR;
     const bool model = c->algorithm == FXRT_MODEL_2X;
+    const bool balanced = c->shaderVariant == FXRT_BALANCED;
+    if (balanced && (model || c->lumaMode || (c->options & (FXRT_HALF_FLOW | FXRT_PIXEL_ART))))
+        return fail(FXRT_UNSUPPORTED, "Balanced requires full-resolution flow and default luma mode");
     if (model ? (!c->weights || c->weightCount != 121 || (c->options & flowOptions))
               : (c->weights || c->weightCount))
         return fail(FXRT_INVALID, "Model needs 121 weights and no flow options; flow takes no weights");
@@ -96,13 +99,16 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
             s->weights[i] = c->weights[i];
         }
     }
-    s->gpu.reset(fxCreateD3D11Ex(c->shaderVariant ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD, d, color));
+    const auto* shader = c->shaderVariant == FXRT_PERFORMANCE ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD;
+    s->gpu.reset(fxCreateD3D11Ex(shader, d, color));
     auto* gpu = s->gpu.get();
     if (!gpu || fxSetLumaMode(gpu, c->lumaMode) ||
         fxSetHalfFlow(gpu, !!(c->options & FXRT_HALF_FLOW)) ||
         ((c->options & FXRT_WIDE_MOTION) && fxSetWideMotion(gpu, 1)) ||
         fxSetPixelArt(gpu, !!(c->options & FXRT_PIXEL_ART)))
         return failure(d, fxLastError());
+    if (balanced && color == FX_COLOR_SDR && !fx11::enableBalanced(gpu))
+        return fail(FXRT_UNSUPPORTED, "Balanced luminance unavailable on this device");
     s->timed = (c->options & FXRT_TIMING) != 0;
     if (s->timed) {
         if (!(caps.flags & FXRT_CAP_TIMING)) return fail(FXRT_UNSUPPORTED, "GPU timestamps unavailable");

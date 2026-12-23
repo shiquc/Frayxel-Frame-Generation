@@ -25,16 +25,14 @@ struct Test : Host {
     ~Test() {
         if (stream) api.destroy(stream);
     }
-    void start(bool fast = false, uint64_t limit = 0, bool wide = false, U options = 0) {
+    void start(U variant = FXRT_STANDARD, uint64_t limit = 0, bool wide = false, U options = 0) {
         if (stream) api.destroy(stream);
         stream = nullptr;
         FxRtConfig c{sizeof(c)};
         c.options = FXRT_TIMING | options;
         if (wide) c.options |= FXRT_WIDE_MOTION;
-        if (fast) {
-            c.shaderVariant = FXRT_PERFORMANCE;
-            c.options |= FXRT_HALF_FLOW;
-        }
+        c.shaderVariant = variant;
+        if (variant == FXRT_PERFORMANCE) c.options |= FXRT_HALF_FLOW;
         ok(create(api, c, &stream, limit), api);
     }
     void init(U adapter) {
@@ -200,8 +198,8 @@ struct Test : Host {
         auto cut = [](U *dst, U width, U, U id, U, bool) {
             std::fill_n(dst, width, id == 1 ? 0xff000000u : 0xffffffffu);
         };
-        for (bool fast : {false, true}) {
-            start(fast);
+        for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) {
+            start(variant);
             FxRtPhases empty{};
             frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, fillRow, &empty);
             begin();
@@ -248,8 +246,8 @@ struct Test : Host {
         }
     }
     void hdr() {
-        for (bool fp16 : {false, true}) for (bool fast : {false, true}) {
-            start(fast, 0, false, fp16 ? FXRT_SCRGB : FXRT_HDR10_PQ);
+        for (bool fp16 : {false, true}) for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) {
+            start(variant, 0, false, fp16 ? FXRT_SCRGB : FXRT_HDR10_PQ);
             U flags;
             ok(api.queryFormat(stream, fp16 ? rgb10 : float16, &flags), api);
             require(!flags, "HDR mismatch");
@@ -365,8 +363,16 @@ struct Test : Host {
 #endif
     }
     void run() {
+        FxRtConfig bad{sizeof(bad)};
+        Stream* unused = nullptr;
+        bad.shaderVariant = FXRT_BALANCED;
+        bad.options = FXRT_HALF_FLOW;
+        require(create(api, bad, &unused, 0) == FXRT_UNSUPPORTED && !unused, "balanced half flow accepted");
+        bad.options = 0;
+        bad.lumaMode = FX_LUMA_MIXED;
+        require(create(api, bad, &unused, 0) == FXRT_UNSUPPORTED && !unused, "balanced luma override accepted");
         delayedFence();
-        start(false, 1);
+        start(FXRT_STANDARD, 1);
         begin();
         auto in = input(1, 2, 1);
         FxRtResult r{sizeof(r)};
@@ -425,14 +431,14 @@ struct Test : Host {
             compare(high, baseline(14, 15, 2), 1);
         }
         resize(813, 183, rgba);
-        for (bool fast : {false, true}) {
-            start(fast);
+        for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) {
+            start(variant);
             cuts();
             for (U rate : {3u, 4u, 5u, 6u}) {
                 frame(0, 1, rate, 0, FXRT_RESET_BEFORE);
                 auto all = frame(1, 2, rate, (1u << (rate - 1)) - 1);
                 const U full = (1u << (rate - 1)) - 1;
-                if (!fast) compare(all, baseline(1, 2, rate), full);
+                if (variant == FXRT_STANDARD) compare(all, baseline(1, 2, rate), full);
                 for (U mask = 1; mask < full; ++mask) {
                     frame(0, 1, rate, 0, FXRT_RESET_BEFORE);
                     compare(frame(1, 2, rate, mask), all, mask);
@@ -446,7 +452,7 @@ struct Test : Host {
         frame(0, 1, 3, 0, FXRT_RESET_BEFORE);
         auto automatic = frame(1, 2, 3, 3);
         compare(automatic, baseline(1, 2, 3), 3);
-        start(false, 0, true);
+        start(FXRT_STANDARD, 0, true);
         frame(0, 1, 3, 0, FXRT_RESET_BEFORE);
         auto manual = frame(1, 2, 3, 2);
 #ifdef FX_AUTO_PAN

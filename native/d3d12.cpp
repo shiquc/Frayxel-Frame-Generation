@@ -94,10 +94,10 @@ struct Dispatch {
             }
             for (U i = 0; i < 4; ++i) {
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-                uav.Format = dxgiFormats[p.images[pass.output].format];
+                const U id = pass.storage(i);
+                uav.Format = dxgiFormats[p.images[id ? id : pass.output].format];
                 uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-                auto target = i == pass.slot ? images[pass.output].Get() : nullptr;
-                if (i == 3 && pass.mirror) target = images[pass.mirror].Get();
+                auto target = id ? images[id].Get() : nullptr;
                 d->CreateUnorderedAccessView(target, nullptr, &uav, cpu);
                 cpu.ptr += stride;
             }
@@ -139,9 +139,10 @@ struct Dispatch {
             cmd->SetComputeRootConstantBufferView(0, constants->GetGPUVirtualAddress() + i * sizeof(Settings));
             cmd->SetComputeRootDescriptorTable(1, gpu);
             cmd->Dispatch(pass.x, pass.y, 1);
-            if (pass.slot != 2)
-                transition(cmd, images[pass.output].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            pass.forScratchWrites([&](U id) {
+                transition(cmd, images[id].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            });
             gpu.ptr += stride * 8;
         }
         if (timer) cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 2);
@@ -247,13 +248,13 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
         next = std::make_unique<Slot12>(d, U(desc.Width), desc.Height, input, n,
                                         fx->weights.empty() ? nullptr : fx->weights.data(), fx->pipelines, fx->variants);
         // Check once per format on a new layout, not per texture on every frame.
-        std::array<bool, Luma + 1> checked{};
+        std::array<bool, dxgiFormats.size()> checked{};
         for (const auto &im : next->graph.images) {
             if (checked[im.format]) continue;
             checked[im.format] = true;
             D3D12_FEATURE_DATA_FORMAT_SUPPORT caps{dxgiFormats[im.format]};
             check(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &caps, sizeof(caps)));
-            const bool scratch = im.format == Luma || im.format == Half;
+            const bool scratch = im.format == Luma || im.format == ByteLuma || im.format == Half;
             if (((scratch || im.format == input) && !(caps.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE)) ||
                 ((scratch || im.format == outputFormat(input)) &&
                  !(caps.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)))

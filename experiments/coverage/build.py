@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 def prepare(root, src):
     shutil.copy2(root / "CMakeLists.txt", src)
-    for folder, patterns in (("frayxel", ("midpoint.hlsl", "*.json")), ("cmake", ("*.cmake*",)),
+    for folder, patterns in (("frayxel", ("midpoint.hlsl", "balanced.hlsl", "*.json")), ("cmake", ("*.cmake*",)),
                              ("native", ("*.cpp", "*.h")), ("tests", ("*.cpp", "*.h"))):
         (src / folder).mkdir()
         for pattern in patterns:

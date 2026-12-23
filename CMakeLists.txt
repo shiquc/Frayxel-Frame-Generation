@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Frayxel VERSION 0.7.5 LANGUAGES CXX)
+project(Frayxel VERSION 0.8.0 LANGUAGES CXX)
 option(FRAYXEL_AUTO_PAN "Use guarded long-range matches for standard full-resolution flow" ON)
 if(FRAYXEL_AUTO_PAN)
     add_compile_definitions(FX_AUTO_PAN)
@@ -45,8 +45,9 @@ add_custom_command(OUTPUT "${shader_bundle}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>"
     COMMAND frayxel_pack_shaders
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl"
-        "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl" "${shader_bundle}"
-    DEPENDS frayxel_pack_shaders native/shader_variants.h frayxel/midpoint.hlsl
+        "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/balanced.hlsl" "${shader_bundle}"
+    DEPENDS frayxel_pack_shaders native/shader_variants.h frayxel/midpoint.hlsl frayxel/balanced.hlsl
         "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
     VERBATIM)
 target_sources(frayxel_gpu PRIVATE "${shader_bundle}")

@@ -1,6 +1,6 @@
 # Frayxel 三后端实时接入指南
 
-v0.7.5 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
+v0.8.0 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
 
 | 后端 | DLL | 头文件 | V2 入口 | CMake 目标 |
 | --- | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ Frayxel SDK 采用 [MIT 许可证](../LICENSE)，允许商用和闭源集成。�
 
 ## 任意时刻插帧
 
-v0.7.5 在三个后端各加一个独立导出，原 V2 函数表和输入结构大小不变。使用同一条实时流，可逐批切换固定倍率和指定时刻。标准版、性能版均支持纯光流 SDR、scRGB 和 HDR10 PQ。D3D11 的模型与像素画模式不支持该扩展。原双帧、CPU 图片和命令行入口继续使用固定倍率。
+从 v0.7.5 起，三个后端各提供一个独立导出，原 V2 函数表和输入结构大小不变。使用同一条实时流，可逐批切换固定倍率和指定时刻。标准、平衡和性能档均支持纯光流 SDR、scRGB 和 HDR10 PQ。D3D11 的模型与像素画模式不支持该扩展。原双帧、CPU 图片和命令行入口继续使用固定倍率。
 
 | 后端 | 独立导出 | 动态加载函数类型 |
 | --- | --- | --- |
@@ -110,26 +110,32 @@ dev19 起，三个后端的内置标准版在全分辨率纯光流达到六层�
 
 ## 合成档位
 
-Frayxel 在用户界面只提供一个专属设置 **合成档位**，默认选择 **标准版**。倍率、自适应目标帧率和缓冲沿用宿主的通用设置。两个档位都支持固定 2×～6× 和自适应生成。
+宿主界面提供一个 **合成档位** 设置，默认选择 **标准**。三档都使用 `FXRT_FLOW`，支持固定 2×～6×、按需输出和自定义插帧时刻。倍率、自适应目标帧率和缓冲沿用宿主的通用设置。
 
 | 档位 | 界面说明 | 运动搜索 | `shaderVariant` | `options` 基础值 |
 | --- | --- | --- | --- | --- |
-| 标准版（默认） | 优先保证画面质量 | 8 候选，全分辨率光流 | `FXRT_STANDARD` | `0` |
-| 性能版 | 降低 GPU 开销 | 4 候选，半分辨率光流 | `FXRT_PERFORMANCE` | `FXRT_HALF_FLOW` |
+| 标准（默认） | 优先保证画面质量 | 8 候选，全分辨率光流 | `FXRT_STANDARD` (0) | `0` |
+| 平衡 | 减少 SDR 亮度读写 | 8 候选，全分辨率光流 | `FXRT_BALANCED` (2) | `0` |
+| 性能 | 降低 GPU 开销 | 4 候选，半分辨率光流 | `FXRT_PERFORMANCE` (1) | `FXRT_HALF_FLOW` |
 
-两个档位都使用 `FXRT_FLOW`。性能版由宿主同时设置着色器和半分辨率标志，单独设置 `FXRT_PERFORMANCE` 只会减少搜索候选。半分辨率只影响运动估计，生成帧保持原始尺寸。
+平衡档从 v0.8.0 起支持 D3D11、D3D12 和 Vulkan。启用时请同步更新 V2 头文件和 DLL。旧档位的数值保持不变，界面应显式映射枚举值。若宿主允许加载旧版 V2 DLL，创建平衡档时旧版会返回 `FXRT_INVALID`，可用标准档重试。
+
+标准和性能档沿用 FP32 计算及 FP16 中间存储。平衡档在一次调度中生成最细两层 SDR 搜索亮度，用双通道 UNORM8 存储。粗层从独立的 FP16 半分辨率亮度继续生成。光流向量、输入和输出格式沿用标准档。细节匹配可能有小幅变化，收益因设备和场景而异。显式设置 `FXRT_HDR10_PQ` 或 `FXRT_SCRGB`，或输入短边小于 40 像素时，平衡档走标准路径。
+
+平衡档要求 `lumaMode = 0`，不能叠加 `FXRT_HALF_FLOW`、`FXRT_PIXEL_ART` 或模型模式。设备不支持所需的 R8G8_UNORM 读写时，创建 SDR 流返回 `FXRT_UNSUPPORTED`，宿主可改用标准档。性能档需同时设置着色器和半分辨率标志，单独设置 `FXRT_PERFORMANCE` 只会减少搜索候选。半分辨率只影响运动估计，生成帧保持原始尺寸。
 
 ```cpp
-// performance 来自合成档位。collectTiming 由宿主的诊断逻辑决定。
-FxRtConfig11 config{};
+// 按界面顺序映射。modeIndex 为 0、1、2，越界时使用标准档。
+constexpr uint32_t modes[] = {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE};
+FxRtConfig config{};
 config.structSize = sizeof(config);
 config.algorithm = FXRT_FLOW;
-config.shaderVariant = performance ? FXRT_PERFORMANCE : FXRT_STANDARD;
-if (performance) config.options |= FXRT_HALF_FLOW;
+config.shaderVariant = static_cast<uint32_t>(modeIndex) < 3 ? modes[modeIndex] : FXRT_STANDARD;
+if (config.shaderVariant == FXRT_PERFORMANCE) config.options |= FXRT_HALF_FLOW;
 if (collectTiming && (caps.flags & FXRT_CAP_TIMING)) config.options |= FXRT_TIMING;
 ```
 
-切换档位时用新配置重建流，首帧直通。两个档位均无需加载或分发 `motion.json`。界面不提供 AI 融合、半分辨率开关、宽运动搜索、像素优化或亮度精度设置。
+切换档位时用新配置重建流，首帧直通。三档均无需加载或分发 `motion.json`，也无需额外提供亮度精度开关。
 
 迁移旧配置时保留原来的标准版或性能版选择，包括原先使用 AI 融合的配置。忽略旧的独立半分辨率开关。没有有效档位时使用标准版。只保存合成档位，避免旧开关覆盖新配置。
 

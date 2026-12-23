@@ -140,8 +140,8 @@ struct SlotVk : VkResources {
                     if (j == 5)
                         infos[j].sampler = sampler;
                     else {
-                        U id = j <= 4 ? pass.inputs[j - 1] : pass.output;
-                        if (j == 9 && pass.mirror) id = pass.mirror;
+                        U id = j <= 4 ? pass.inputs[j - 1] : pass.storage(j - 6);
+                        if (j >= 6 && !id) id = pass.output;
                         infos[j].imageView = textures[id].view;
                         infos[j].imageLayout =
                             j <= 4 ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
@@ -196,15 +196,17 @@ struct SlotVk : VkResources {
             }
             // Only scratch images can discard their previous contents. The
             // compute dependency orders earlier reads before the next write.
-            if (pass.slot != 2)
-                barrier(pass.output, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, compute, compute, 0,
+            pass.forScratchWrites([&](U id) {
+                barrier(id, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, compute, compute, 0,
                         VK_ACCESS_SHADER_WRITE_BIT);
+            });
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, phases.select(p, pass, pipelines[i]));
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, root, 0, 1, &sets[i], 0, nullptr);
             vkCmdDispatch(cmd, pass.x, pass.y, 1);
-            if (pass.slot != 2)
-                barrier(pass.output, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute,
+            pass.forScratchWrites([&](U id) {
+                barrier(id, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute,
                         compute, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+            });
         }
         if (timer) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, timer, base+2);
     }

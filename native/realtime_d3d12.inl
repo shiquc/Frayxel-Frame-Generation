@@ -173,6 +173,13 @@ int32_t create12(ID3D12CommandQueue *q, const FxRtConfig *c, uint64_t budget, Fx
     if (auto rc = caps12(q, &caps)) return rc;
     ComPtr<ID3D12Device> d;
     check(q->GetDevice(IID_PPV_ARGS(&d)));
+    if (v.balanced) {
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT luma{dxgiFormats[ByteLuma]};
+        check(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &luma, sizeof(luma)));
+        if (!(luma.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) ||
+            !(luma.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))
+            return rt::fail(FXRT_UNSUPPORTED, "Balanced luminance unavailable on this device");
+    }
     auto s = std::make_unique<FxRtStream12>(d.Get(), q);
     s->budget = budget;
     s->gpu.fx.variants = v;

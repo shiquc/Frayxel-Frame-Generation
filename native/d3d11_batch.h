@@ -6,6 +6,7 @@
 // Private to frayxel_gpu. Validation is shared by both C APIs, including
 // warmup requests that must reject invalid outputs without changing history.
 namespace fx11 {
+bool enableBalanced(FxContext*);
 struct Queries {
     Microsoft::WRL::ComPtr<ID3D11Query> disjoint, start, flowEnd, end;
 };

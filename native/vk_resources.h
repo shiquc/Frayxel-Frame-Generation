@@ -5,7 +5,8 @@
 namespace sdr {
 constexpr VkFormat vkFormats[]{VK_FORMAT_R8G8B8A8_UNORM,           VK_FORMAT_B8G8R8A8_UNORM,
                                VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_UNORM,
-                               VK_FORMAT_R16G16B16A16_SFLOAT,      VK_FORMAT_R16G16_SFLOAT};
+                               VK_FORMAT_R16G16B16A16_SFLOAT,      VK_FORMAT_R16G16_SFLOAT,
+                               VK_FORMAT_R8G8_UNORM};
 constexpr VkImageSubresourceRange color{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 static void check(VkResult result) {
     if (result != VK_SUCCESS) throw std::runtime_error("Vulkan failure " + std::to_string(result));

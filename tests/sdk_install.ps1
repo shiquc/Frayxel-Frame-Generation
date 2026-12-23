@@ -16,14 +16,17 @@ function Test-FrayxelSample([string]$Exe, [int]$Expected) {
     $lines = @(& $Exe)
     if ($LASTEXITCODE -or $lines[-1] -ne "generated total: $Expected") { throw "Sample failed: $Exe" }
     $originals = @($lines | Where-Object { $_ -like 'original *' })
-    if (($originals -join ',') -ne ((1..7 | ForEach-Object { "original $_" }) -join ',')) {
+    if (($originals -join ',') -ne ((1..9 | ForEach-Object { "original $_" }) -join ',')) {
         throw "Original order mismatch"
     }
     if ($Expected) {
         $expectedLines = @('original 1','generated 1->2 at 1/2','original 2',
-            'generated 2->3 at 1/4','generated 2->3 at 2/4','generated 2->3 at 3/4','original 3',
+            'generated 2->3 at 0.18','generated 2->3 at 0.47','generated 2->3 at 0.76','original 3',
             'original 4','generated 4->5 at 1/3','generated 4->5 at 2/3','original 5','original 6',
-            'generated 6->7 at 1/2','original 7','generated total: 7')
+            'generated 6->7 at 1/2','original 7',
+            'generated 7->8 at 1/5','generated 7->8 at 2/5','generated 7->8 at 3/5','generated 7->8 at 4/5','original 8',
+            'generated 8->9 at 1/6','generated 8->9 at 2/6','generated 8->9 at 3/6','generated 8->9 at 4/6',
+            'generated 8->9 at 5/6','original 9','generated total: 16')
         if (($lines -join ',') -ne ($expectedLines -join ',')) { throw "Output order mismatch" }
     }
 }
@@ -49,7 +52,7 @@ foreach ($backend in $Backends) {
         $out = Join-Path $stage "sample-$backend-$dynamic"
         Invoke-FrayxelCmake -S $source -B $out -A x64 "-DCMAKE_PREFIX_PATH=$prefix" "-DFRAYXEL_DYNAMIC=$dynamic" @options
         Invoke-FrayxelCmake --build $out --config Release
-        Test-FrayxelSample "$out/Release/realtime.exe" 7
+        Test-FrayxelSample "$out/Release/realtime.exe" 16
         if ($dynamic -eq 'ON') {
             $fallback = Join-Path $out 'no dll'
             New-Item -ItemType Directory -Path $fallback | Out-Null

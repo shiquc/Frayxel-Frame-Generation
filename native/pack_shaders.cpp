@@ -16,7 +16,7 @@ void emit(std::ostream& out, const std::string& id, const void* data, size_t len
 } // namespace
 
 int wmain(int argc, wchar_t** argv) try {
-    if (argc != 4) return 2;
+    if (argc != 5) return 2;
     std::ostringstream out;
     out << "namespace fxshader {\n";
     for (int i = 1; i <= 2; ++i) {
@@ -53,10 +53,13 @@ int wmain(int argc, wchar_t** argv) try {
         }
         out << "}};\n";
     }
+    auto balanced = fxshader::compile(fxshader::readSource(argv[3]), fxshader::Luma, true);
+    out << "#define FX_EMBED_BALANCED 1\n";
+    emit(out, "balancedLuma", balanced->GetBufferPointer(), balanced->GetBufferSize());
     out << "}\n";
     std::ofstream file;
     file.exceptions(std::ios::failbit | std::ios::badbit);
-    file.open(std::filesystem::path(argv[3]), std::ios::binary);
+    file.open(std::filesystem::path(argv[4]), std::ios::binary);
     file << out.str();
     file.close();
     return 0;
