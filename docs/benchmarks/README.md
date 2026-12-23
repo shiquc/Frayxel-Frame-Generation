@@ -6,6 +6,7 @@
 
 | 主题 | 版本 | 明细 |
 | --- | --- | --- |
+| [标准、平衡和性能](balanced/) | v0.8.0 | [三后端回归与 D3D11 耗时](balanced/results/) |
 | [任意时刻插帧](timestamps/) | v0.7.5 | [位置、兼容性与耗时](timestamps/results/) |
 | [HDR](hdr/) | v0.7.4 | [scRGB 与 HDR10](hdr/results/) |
 | [5×、6× 与 V2](multipliers/) | v0.7.3 | [倍率对照](multipliers/results/) |

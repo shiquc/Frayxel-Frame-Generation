@@ -1,0 +1,17 @@
+api,adapter,method,test,exit_code
+d3d12,1,base,realtime,0
+d3d12,1,base,resize,0
+d3d12,1,two,realtime,0
+d3d12,1,two,resize,0
+vk,1,base,realtime,0
+vk,1,base,resize,0
+vk,1,two,realtime,0
+vk,1,two,resize,0
+d3d12,0,base,realtime,0
+d3d12,0,base,resize,0
+d3d12,0,two,realtime,0
+d3d12,0,two,resize,0
+vk,0,base,realtime,0
+vk,0,base,resize,0
+vk,0,two,realtime,0
+vk,0,two,resize,0

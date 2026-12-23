@@ -1,0 +1,47 @@
+#version 450
+#if MODE == 1
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#define T float16_t
+#elif MODE == 3
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+#define T int8_t
+#elif MODE == 2
+#define T int
+#else
+#define T float
+#endif
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) readonly buffer Frames { uint pair[]; };
+layout(binding=1) writeonly buffer Matches { uint result[]; };
+
+int idx(ivec2 p) {
+    p = clamp(p, ivec2(0), ivec2(1919,1079));
+    return p.y*1920+p.x;
+}
+void main() {
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (block.y >= 270) return;
+    ivec2 center = 4*block + 2;
+    uint best = 0xffffffffu;
+    for (int j=0; j<9; ++j) {
+        ivec2 d = ivec2(j%3,j/3)-1;
+#if MODE == 3
+        int cost = 0;
+#else
+        T cost = T(0);
+#endif
+        for (int i=0; i<9; ++i) {
+            ivec2 p = center + 2*(ivec2(i%3,i/3)-1);
+            T a = T(int(pair[idx(p)] & 255u)-128);
+            T b = T(int(pair[idx(p+d)] >> 8)-128);
+#if MODE == 3
+            // Difference is 0..255. Retain the low byte and widen before summation.
+            cost += int(uint8_t(max(a,b)) - uint8_t(min(a,b)));
+#else
+            cost += abs(a-b);
+#endif
+        }
+        best = min(best, uint(cost)*16u + uint(j));
+    }
+    result[block.y*480+block.x] = best;
+}

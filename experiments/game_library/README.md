@@ -18,6 +18,8 @@ python -m experiments.game_library.seen "$clips/5.mp4" --span 220 224
 - dynamic_ui4_start 和 auto_ui4_start 分别记录[已知区域对照](../dynamic_ui/)和[自动识别实验](../dynamic_ui/auto/)的 4× 回归起点，终点为起点加 4。
 - natural_ui4_starts 为[普通游戏实录](../dynamic_ui/auto/NATURAL.md)的 4× 固定抽样起点，ui_event2_4_starts 为额外复查自然变化的起点，分别测 2× 和 4×。
 - [局部发光和爆炸](../effects/cases.csv)复用 scan4 已登记窗口，按起点列出取色诊断与普通运动对照的区域，未新增录像或帧段。
+- [亮度分层复测](../luma_layers/)为早期 8 段各补登记起点 137、380、525 的 2× 和 4× 窗口，见 other_start+n。同一起点的两种倍率共享部分原帧。
+- [横移与亮度精度](../pan_luma/)对 26 段录像筛查 1612 个输入窗口，实际插帧 652 批，含 70 个相邻窗口。此前清单没有同起点同倍率记录的 395 批已补入 other_start+n。仅做运动筛选的区间见[扫描记录](../pan_luma/results/scan.csv)。
 - ui_flicker_start_end 为[固定 UI 闪烁](../ui_flicker/)连续区间，含首尾。2×～6× 分别从首帧起按倍率步进，前后批共享一帧。
 - 查重同时读取 [HDR 视频清单](../hdr_display/clips.csv)，其中两段非游戏视频按完整播放窗口登记，不计入 26 段游戏录像。
 

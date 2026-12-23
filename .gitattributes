@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.png binary
 *.npz binary
+# Preserve the original bytes of recorded reports used for duplicate detection.
+experiments/native_luma/reports/*.txt -text whitespace=cr-at-eol
+experiments/luma_layers/results/hud-*.csv -text whitespace=cr-at-eol

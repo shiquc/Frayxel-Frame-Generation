@@ -2,6 +2,7 @@
 
 | 用途 | 入口 | 运行环境 |
 | --- | --- | --- |
+| 对比三后端标准档 SDR 两层 8 位亮度 | [分层亮度便携测试](luma_test/) | Windows x64，解压双击 |
 | 在多台电脑对比原版和分块版 | [便携 GPU 测试](gpu_test/) | Windows x64，解压双击 |
 | 排查 pixel mismatch，复查单槽和整批输出 | [像素差异诊断](gpu_test/README.md#定位像素差异) | Windows x64，解压双击 |
 | 验证 scRGB 和 HDR10 插帧、显示状态与实际呈现 | [便携 HDR 测试](hdr_display/) | Windows x64，解压双击 |

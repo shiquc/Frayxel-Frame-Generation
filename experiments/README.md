@@ -57,6 +57,10 @@
 
 | 主题 | 状态 | 目录 |
 | --- | --- | --- |
+| [亮度存储与匹配精度](precision/) | 混合亮度省时，局部有退步，保留默认精度 | `precision` |
+| [亮度金字塔分层存储](luma_layers/) | 最细两层使用 8 位在两卡均省时，保留为 SDR 候选 | `luma_layers` |
+| [D3D12 与 Vulkan 分层亮度](native_luma/) | 两卡标准档 SDR 耗时均下降，个别帧有局部退步 | `native_luma` |
+| [快速横移与亮度精度](pan_luma/) | 合并前两层计算的方案用于 v0.8.0 平衡档，重复纹理仍需验证 | `pan_luma` |
 | [GPU 分块访问](fusion081/) | 暂缓 | `fusion081` |
 | [D3D11 窗口呈现](presentation/) | 60 Hz 实测 | `presentation` |
 | [HDR 窗口呈现](hdr_display/) | 两种格式已呈现，观感未评价 | `hdr_display` |
