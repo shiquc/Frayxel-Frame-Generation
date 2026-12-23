@@ -10,13 +10,15 @@
 
 **[下载 v0.8.0 完整 SDK](packages/Frayxel-SDK-0.8.0-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.0-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.0-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.0-Vulkan-win64.zip)
 
-[最近三个版本](packages/)均提供完整包及单后端包。开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
+[最新三个正式版本及永久保留的稳定版 v0.7.5](packages/)均提供完整包及单后端包。开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
-| 档位 | 适用场景 | 光流 |
-| --- | --- | --- |
-| 标准（默认） | 优先保留运动细节 | 全分辨率 |
-| 平衡 | 降低 SDR 亮度数据的读写开销 | 全分辨率，最细两层亮度使用 UNORM8 |
-| 性能 | 高分辨率或 GPU 预算有限 | 半分辨率，输出保持原尺寸 |
+| 档位 | 适用场景 | 光流（计算与存储精度） | 相对画质 | 相对性能 |
+| --- | --- | --- | ---: | ---: |
+| 标准（默认） | 优先保留运动细节 | 全分辨率（FP16 + FP32） | 1 | 1 |
+| 平衡 | 降低 SDR 亮度数据的读写开销 | 全分辨率（FP16 + FP32 + UNORM8） | 0.9996 | 1.19× |
+| 性能 | 高分辨率或 GPU 预算有限 | 半分辨率（FP16 + FP32），输出保持原尺寸 | 0.9108 | 1.57× |
+
+[实测估算](docs/benchmarks/balanced/)以标准档为 1，两列均越高越好。画质指数为标准档与各档的总平方误差之比，覆盖 26 段 SDR 录像、两张显卡、三个后端的 2× 和 4×，不能直接换算成肉眼画质损失。性能指数取两张显卡在 D3D11 1080p、2×～6× 下的 GPU 耗时中位数之比（标准档 ÷ 各档），各组等权平均。平衡档仅在 SDR 最细两层用 UNORM8 存储搜索亮度。
 
 v0.8.0 为三个后端的 V2 实时接口新增[平衡档](docs/integration.md#合成档位)。更新头文件和 DLL 后，设置 `shaderVariant = FXRT_BALANCED` 即可启用。HDR 下沿用标准档精度。
 
@@ -72,13 +74,15 @@ The image above shows 4× generation in Standard mode. From left to right, each 
 
 **[Download the full v0.8.0 SDK](packages/Frayxel-SDK-0.8.0-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.0-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.0-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.0-Vulkan-win64.zip)
 
-The [last three releases](packages/) are available as full SDKs and individual backend packages. Each package includes DLLs, headers, import libraries, CMake configuration files, and examples. See the [integration guide](docs/integration.md) for backend requirements. The host application handles capture, frame scheduling, and presentation.
+The [three latest releases and the permanently retained stable release v0.7.5](packages/) are available as full SDKs and individual backend packages. Each package includes DLLs, headers, import libraries, CMake configuration files, and examples. See the [integration guide](docs/integration.md) for backend requirements. The host application handles capture, frame scheduling, and presentation.
 
-| Mode | Best suited for | Optical flow |
-| --- | --- | --- |
-| Standard (default) | Preserving motion detail | Full resolution |
-| Balanced | Reducing SDR luminance bandwidth | Full resolution, with UNORM8 luminance at the two finest levels |
-| Performance | High resolutions or a limited GPU budget | Half resolution, with full-resolution output |
+| Mode | Best suited for | Optical flow (compute and storage formats) | Relative quality | Relative speed |
+| --- | --- | --- | ---: | ---: |
+| Standard (default) | Preserving motion detail | Full resolution (FP16 + FP32) | 1 | 1 |
+| Balanced | Reducing SDR luminance bandwidth | Full resolution (FP16 + FP32 + UNORM8) | 0.9996 | 1.19× |
+| Performance | High resolutions or a limited GPU budget | Half resolution (FP16 + FP32), full-resolution output | 0.9108 | 1.57× |
+
+Both indices use Standard as 1. Higher is better. Quality divides the total squared error of Standard by that of each mode across 26 SDR clips, two GPUs and three backends at 2× and 4×. It does not measure perceived quality loss. Speed averages the ratios of median GPU times (Standard divided by each mode) across both GPUs and 2×–6× at 1080p in D3D11. Balanced uses UNORM8 only to store search luminance at the two finest SDR levels.
 
 Version 0.8.0 adds Balanced to the V2 real-time API on all three backends. Update the headers and DLLs and set `shaderVariant = FXRT_BALANCED`. HDR retains Standard precision. See the [quality and timing results](docs/benchmarks/balanced/).
 

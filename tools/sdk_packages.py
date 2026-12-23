@@ -1,4 +1,4 @@
-"""Check the three newest complete SDK releases. Only --prune removes older tracked ZIPs."""
+"""Check the three newest SDK releases and pinned stable releases. Only --prune removes older tracked ZIPs."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,7 @@ import subprocess
 from zipfile import ZipFile, BadZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+PINNED = frozenset({"0.7.5"})
 BACKENDS = ("D3D11", "D3D12", "Vulkan")
 NAME = re.compile(r"Frayxel-SDK-(\d+\.\d+\.\d+)(-dev\d+)?(?:-(D3D11|D3D12|Vulkan))?-win64\.zip")
 
@@ -39,14 +40,19 @@ def plan(folder):
     versions = sorted(releases, key=lambda s: tuple(map(int, s.split("."))), reverse=True)
     if len(versions) < 3:
         raise ValueError("Expected at least three SDK releases")
-    for version in versions[:3]:
+    missing = PINNED.difference(releases)
+    if missing:
+        raise ValueError("Missing pinned SDK: " + ", ".join(sorted(missing)))
+    keep = versions[:3] + [v for v in versions[3:] if v in PINNED]
+    for version in keep:
         if set(releases[version]) != {None, *BACKENDS}:
             raise ValueError(f"Incomplete release: {version}")
         for backend, path in releases[version].items():
             verify(path, version, backend)
     for version in versions[3:]:
-        old.extend(releases[version].values())
-    return versions[:3], old
+        if version not in PINNED:
+            old.extend(releases[version].values())
+    return keep, old
 
 
 def main():
