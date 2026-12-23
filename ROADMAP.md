@@ -1,11 +1,12 @@
 # Frayxel 开发路线
 
-当前版本为 **v0.7.5**。SDK 负责运动估计和帧合成，宿主负责采集、调度与呈现。
+当前版本为 **v0.8.0**。SDK 负责运动估计和帧合成，宿主负责采集、调度与呈现。
 
 ## 已交付
 
 | 版本 | 能力 | 验证 |
 | --- | --- | --- |
+| v0.8.0 | 三后端新增全分辨率平衡档，保留标准和性能档 | [画质、兼容性与耗时](docs/benchmarks/balanced/) |
 | v0.7.5 | 一次指定最多五个非等距插帧时刻 | [位置与耗时](docs/benchmarks/timestamps/) |
 | v0.7.4 | scRGB、HDR10 PQ | [高光与纹理回读](docs/benchmarks/hdr/) |
 | v0.7.3 | 五槽 V2、5× 和 6× | [三后端对照](docs/benchmarks/multipliers/) |

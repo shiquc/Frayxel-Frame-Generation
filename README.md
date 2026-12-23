@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [任意时刻实测](docs/benchmarks/timestamps/README.md)
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [三档实测](docs/benchmarks/balanced/)
 
 ![Frayxel 4× 游戏插帧对比：上排为行驶中的赛车，下排为墙上的雪人标志。每排从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B。](docs/images/fxfg-4x-gameplay.webp)
 
@@ -8,18 +8,21 @@
 
 ## 下载与接入
 
-**[下载 v0.7.5 完整 SDK](packages/Frayxel-SDK-0.7.5-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.5-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.5-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.5-Vulkan-win64.zip)
+**[下载 v0.8.0 完整 SDK](packages/Frayxel-SDK-0.8.0-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.0-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.0-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.0-Vulkan-win64.zip)
 
 [最近三个版本](packages/)均提供完整包及单后端包。开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
 | 档位 | 适用场景 | 光流 |
 | --- | --- | --- |
-| 标准版（默认） | 优先保留运动细节 | 全分辨率 |
-| 性能版 | 高分辨率或 GPU 预算有限 | 半分辨率，输出保持原尺寸 |
+| 标准（默认） | 优先保留运动细节 | 全分辨率 |
+| 平衡 | 降低 SDR 亮度数据的读写开销 | 全分辨率，最细两层亮度使用 UNORM8 |
+| 性能 | 高分辨率或 GPU 预算有限 | 半分辨率，输出保持原尺寸 |
 
-v0.7.5 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)，例如 18%、47%、76%。沿用五输出槽 V2，支持 SDR 和 [HDR](docs/integration.md#hdr-接入)。V1 宿主需更新头文件和 DLL，改用 `FXRT_ABI_V2` 并重新编译。
+v0.8.0 为三个后端的 V2 实时接口新增[平衡档](docs/integration.md#合成档位)。更新头文件和 DLL 后，设置 `shaderVariant = FXRT_BALANCED` 即可启用。HDR 下沿用标准档精度。
 
-标准版沿用[遮挡边缘取色](docs/integration.md#遮挡边缘取色)。标准版继续保护[固定亮色准星、血条和文字](docs/integration.md#彩色-hud-保护)，保留[快速横移优化](docs/integration.md#快速横移)。两个档位均支持[自动转场检测](docs/integration.md#自动转场检测)。
+v0.8.0 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)，例如 18%、47%、76%。沿用五输出槽 V2，支持 SDR 和 [HDR](docs/integration.md#hdr-接入)。V1 宿主需更新头文件和 DLL，改用 `FXRT_ABI_V2` 并重新编译。
+
+标准和平衡档共用[遮挡边缘取色](docs/integration.md#遮挡边缘取色)、[固定亮色准星、血条和文字保护](docs/integration.md#彩色-hud-保护)及[快速横移优化](docs/integration.md#快速横移)。三档均支持[自动转场检测](docs/integration.md#自动转场检测)。
 
 ## 应用集成案例（博主/个人集成）
 
@@ -67,18 +70,21 @@ The image above shows 4× generation in Standard mode. From left to right, each 
 
 ### Download and integration
 
-**[Download the full v0.7.5 SDK](packages/Frayxel-SDK-0.7.5-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.7.5-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.7.5-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.7.5-Vulkan-win64.zip)
+**[Download the full v0.8.0 SDK](packages/Frayxel-SDK-0.8.0-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.0-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.0-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.0-Vulkan-win64.zip)
 
 The [last three releases](packages/) are available as full SDKs and individual backend packages. Each package includes DLLs, headers, import libraries, CMake configuration files, and examples. See the [integration guide](docs/integration.md) for backend requirements. The host application handles capture, frame scheduling, and presentation.
 
 | Mode | Best suited for | Optical flow |
 | --- | --- | --- |
 | Standard (default) | Preserving motion detail | Full resolution |
+| Balanced | Reducing SDR luminance bandwidth | Full resolution, with UNORM8 luminance at the two finest levels |
 | Performance | High resolutions or a limited GPU budget | Half resolution, with full-resolution output |
 
-With v0.7.5, you can [choose when to generate each frame](docs/integration.md#任意时刻插帧). For example, a single request can generate frames at 18%, 47%, and 76% of the interval between A and B. The V2 API provides five output slots and supports SDR, [scRGB, and HDR10 PQ](docs/integration.md#hdr-接入). To migrate from V1, update the headers and DLLs, switch to `FXRT_ABI_V2`, and rebuild your application.
+Version 0.8.0 adds Balanced to the V2 real-time API on all three backends. Update the headers and DLLs and set `shaderVariant = FXRT_BALANCED`. HDR retains Standard precision. See the [quality and timing results](docs/benchmarks/balanced/).
 
-Standard mode improves [color selection at occlusion edges](docs/integration.md#遮挡边缘取色), protects [stationary HUD elements](docs/integration.md#彩色-hud-保护) such as bright crosshairs, health bars, and text, and extends motion search during [fast horizontal pans](docs/integration.md#快速横移). Both modes support [automatic scene cut detection](docs/integration.md#自动转场检测).
+With v0.8.0, you can [choose when to generate each frame](docs/integration.md#任意时刻插帧). For example, a single request can generate frames at 18%, 47%, and 76% of the interval between A and B. The V2 API provides five output slots and supports SDR, [scRGB, and HDR10 PQ](docs/integration.md#hdr-接入). To migrate from V1, update the headers and DLLs, switch to `FXRT_ABI_V2`, and rebuild your application.
+
+Standard and Balanced share [color selection at occlusion edges](docs/integration.md#遮挡边缘取色), protection for [stationary HUD elements](docs/integration.md#彩色-hud-保护), and extended motion search during [fast horizontal pans](docs/integration.md#快速横移). All three modes support [automatic scene cut detection](docs/integration.md#自动转场检测).
 
 ### Integration example (independent creators and developers)
 
