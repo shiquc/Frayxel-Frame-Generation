@@ -13,10 +13,10 @@ def lookup(row, start, end):
         first, last = map(int, row['ui_flicker_start_end'].split(':'))
         spans.append((first, last))
         spans.extend((i, i+n) for n in range(2, 7) for i in range(first, last-n+1, n))
-    if row['scan4_start_last_stride']:
+    if row.get('scan4_start_last_stride'):
         first, last, step = map(int, row['scan4_start_last_stride'].split(':'))
         spans.extend((i, i+4) for i in range(first, last+1, step))
-    spans.extend((int(s), int(s)+4) for s in row['selected4_starts'].split())
+    spans.extend((int(s), int(s)+4) for s in row.get('selected4_starts', '').split())
     spans.extend((int(s), int(s)+4) for s in row.get('natural_ui4_starts', '').split())
     spans.extend((int(s), int(s)+n) for s in row.get('ui_event2_4_starts', '').split()
                  for n in (2, 4))
@@ -27,8 +27,8 @@ def lookup(row, start, end):
         return 'EXACT'
     if any(i <= end and start <= j for i, j in spans):
         return 'OVERLAP'
-    points = set(map(int, row['legacy_mid'].split()))
-    if row['cut_guard'].endswith(' still'):
+    points = set(map(int, row.get('legacy_mid', '').split()))
+    if row.get('cut_guard', '').endswith(' still'):
         points.add(int(row['cut_guard'].split()[0]))
     if any(start <= i <= end for i in points):
         return 'USED_FRAME'
@@ -42,6 +42,8 @@ def main():
     args = p.parse_args()
     with Path(__file__).with_name('tested.csv').open(encoding='utf8') as f:
         index = {r['sha256']: r for r in csv.DictReader(f)}
+    with (Path(__file__).parents[1] / 'hdr_display/clips.csv').open(encoding='utf8') as f:
+        index.update({r['sha256']: r for r in csv.DictReader(f)})
     paths = sorted(args.file.rglob('*.mp4')) if args.file.is_dir() else [args.file]
     if not paths:
         p.error('No MP4 files')

@@ -10,6 +10,8 @@
 
 [突发画面异常](bursts/)记录连续镜头误触切镜、界面消失和短时特效的逐帧复查。
 
+[局部发光、光束与爆炸](effects/)已分阶段复查。按原位置补亮会留下多余亮边，暂缓。
+
 ## 画面与遮挡
 
 | 主题 | 状态 | 目录 |
@@ -44,6 +46,12 @@
 | [快速横移](flow19/) | 标准档已采用 | `flow19` |
 | [亮度近分时复核颜色](search_probe/COLOR.md) | 收益小，暂缓 | `search_probe` |
 | [自适应远距离搜索](search_probe/AXIS.md) | 竖移有效，普通转镜有退步 | `search_probe` |
+| [稀疏光流与搜索开销](sparse_budget/) | 简单区域少搜在 1080p 2× 小幅提速，困难区域加搜暂缓 | `sparse_budget` |
+| [最细层光流候选筛选](sparse_candidates/) | 循环外判断在两卡 1080p 2× 小幅提速，4× 收益不稳定 | `sparse_candidates` |
+| [中间层光流候选筛选](middle_screen/) | 测试帧逐字节一致，T600 小幅提速，核显收益不稳定，暂缓 | `middle_screen` |
+| [运动分歧区域的差异化搜索](motion_regions/) | 补搜 8 处略有改善，部分场景开销偏高，暂缓 | `motion_regions` |
+| [多运动分层与逐时刻取色](motion_bank/) | 局部亮边改善，第二层额外收益小，积极取色有退步，暂缓 | `motion_bank` |
+| [微型运动选择器](tiny_choice/) | 平方误差下降，1080p 轮廓与时序退步，暂缓 | `tiny_choice` |
 
 ## 性能与后端
 

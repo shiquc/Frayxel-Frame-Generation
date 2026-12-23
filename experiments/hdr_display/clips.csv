@@ -1,0 +1,3 @@
+id,game,frames,sha256,other_start+n,source
+hdr-trailer,Apple TV HLS HDR10 example,400,665c416a3cae0c78884e20e89560e886e411c59b9071bce82a1e424c100b0a40,48+288,https://developer.apple.com/streaming/examples/advanced-stream-dv-atmos.html
+hdr-motion,Jellyfin 1080p HEVC HDR10 3M,1797,d43f639286308c5f90f79d7df93828e995a674e9bb6cf54653d146bc72d360e9,300+480,https://mirrors.nju.edu.cn/jellyfin/test-videos/HDR/HDR10/HEVC/Test%20Jellyfin%201080p%20HEVC%20HDR10%203M.mp4
