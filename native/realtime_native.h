@@ -129,7 +129,9 @@ template <class S> struct Api {
         return recordBatch(s, &batch, out, times);
     }
 
-    static int32_t recordBatch(S *s, const Input *in, FxRtResult *out, const float *times) try {
+    template<class... ViewFormats>
+    static int32_t recordBatch(S *s, const Input *in, FxRtResult *out, const float *times,
+                               ViewFormats... formats) try {
         if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
         *out = {sizeof(*out)};
         if (!s || !fits(in) || !in->commands || !in->current || in->slot >= FXRT_SLOT_COUNT ||
@@ -146,7 +148,7 @@ template <class S> struct Api {
                 if (dst == in->outputs[k]) return fail(FXRT_INVALID, "Aliased outputs");
         }
         auto &gpu = s->gpu;
-        Image desc = gpu.validate(*in);
+        Image desc = gpu.validate(*in, formats...);
         auto snapshot = s->history;
         bool resize = !snapshot || snapshot->desc.w != desc.w || snapshot->desc.h != desc.h ||
                       snapshot->desc.format != desc.format;

@@ -38,25 +38,32 @@ struct Native12 {
             flags |= FX_SDR_OUTPUT;
         return flags;
     }
-    Image validate(const Input &in) {
+    Image validate(const Input &in, DXGI_FORMAT inputView = DXGI_FORMAT_UNKNOWN,
+                   DXGI_FORMAT outputView = DXGI_FORMAT_UNKNOWN) {
         auto *d = fx.device.Get();
         check(d->GetDeviceRemovedReason());
         validateDevice(d, in.commands);
         if (in.commands->GetType() != type) throw std::invalid_argument("Wrong command list type");
         auto desc = in.current->GetDesc();
+        bool explicitViews = inputView != DXGI_FORMAT_UNKNOWN;
+        if (explicitViews) desc.Format = inputView;
         if (desc.Width < 32 || desc.Height < 32 || desc.Width > 16384 || desc.Height > 16384 ||
             !(support(desc.Format) & FX_SDR_INPUT))
             throw std::invalid_argument("Invalid D3D12 input");
         Format f = Format(std::find(dxgiFormats.begin(), dxgiFormats.end(), desc.Format) - dxgiFormats.begin());
         auto dst = dxgiFormats[outputFormat(f)];
+        if (explicitViews && dst != outputView)
+            throw std::invalid_argument("Incompatible D3D12 output view format");
         if (in.outputMask && !(support(dst) & FX_SDR_OUTPUT))
             throw std::invalid_argument("Unsupported D3D12 output");
         auto validateImage = [&](ID3D12Resource *image, bool output) {
             validateDevice(d, image);
             auto t = image->GetDesc();
+            const auto view = output ? dst : desc.Format;
             if (t.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || t.DepthOrArraySize != 1 ||
                 t.MipLevels != 1 || t.SampleDesc.Count != 1 || t.Width != desc.Width ||
-                t.Height != desc.Height || t.Format != (output ? dst : desc.Format) ||
+                t.Height != desc.Height ||
+                (explicitViews ? !matchesView(t.Format, view) : t.Format != view) ||
                 (output ? !(t.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
                         : !!(t.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)))
                 throw std::invalid_argument("Invalid D3D12 texture");
@@ -156,8 +163,13 @@ int32_t caps12(ID3D12CommandQueue *q, FxRtCaps *out) try {
         sm.HighestShaderModel < D3D_SHADER_MODEL_6_0)
         return rt::fail(FXRT_UNSUPPORTED, "Requires Direct/Compute and shader model 6.0");
     UINT64 hz = 0;
-    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
+    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES |
+                 FXRT_CAP_TYPED_VIEWS;
     if (SUCCEEDED(q->GetTimestampFrequency(&hz)) && hz) out->flags |= FXRT_CAP_TIMING;
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT luma{dxgiFormats[ByteLuma]};
+    if (SUCCEEDED(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &luma, sizeof(luma))) &&
+        (luma.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) &&
+        (luma.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)) out->flags |= FXRT_CAP_BALANCED;
     out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;
 } catch (...) {
@@ -174,10 +186,7 @@ int32_t create12(ID3D12CommandQueue *q, const FxRtConfig *c, uint64_t budget, Fx
     ComPtr<ID3D12Device> d;
     check(q->GetDevice(IID_PPV_ARGS(&d)));
     if (v.compactLuma) {
-        D3D12_FEATURE_DATA_FORMAT_SUPPORT luma{dxgiFormats[ByteLuma]};
-        check(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &luma, sizeof(luma)));
-        v.compactLuma = (luma.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) &&
-                        (luma.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE);
+        v.compactLuma = (caps.flags & FXRT_CAP_BALANCED) != 0;
         if (!v.compactLuma && !v.performance)
             return rt::fail(FXRT_UNSUPPORTED, "Balanced luminance unavailable on this device");
     }
@@ -208,6 +217,22 @@ int32_t submitted12(FxRtStream12 *s, U i, ID3D12Fence *fence, uint64_t value) tr
 int32_t fxRecordPhasesD3D12(FxRtStream12 *s, const FxRtInput12 *in,
                               const FxRtPhases *phases, FxRtResult *out) {
     return rt::Api<FxRtStream12>::recordPhases(s, in, phases, out);
+}
+
+int32_t fxRecordViewsD3D12(FxRtStream12 *s, const FxRtInput12 *in, U inputFormat, U outputFormat,
+                            const FxRtPhases *phases, FxRtResult *out) {
+    if (!rt::fits(out)) return rt::fail(FXRT_INVALID, "Expected FxRtResult");
+    *out = {sizeof(*out)};
+    if (!inputFormat || !outputFormat)
+        return rt::fail(FXRT_INVALID, "Explicit typed DXGI formats required");
+    FxRtInput12 batch;
+    const float *times = nullptr;
+    if (phases) {
+        if (!fxphase::prepare(in, phases, batch, times))
+            return rt::fail(FXRT_INVALID, "Invalid view phases");
+        in = &batch;
+    }
+    return rt::Api<FxRtStream12>::recordBatch(s, in, out, times, DXGI_FORMAT(inputFormat), DXGI_FORMAT(outputFormat));
 }
 
 int32_t fxGetRealtimeApiD3D12(U abi, FxRtApi12 *api) {

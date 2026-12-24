@@ -50,6 +50,10 @@ struct Test : Host {
         bad.options = FXRT_SCRGB | FXRT_HDR10_PQ;
         require(create(api, bad, &stream, 0) == FXRT_INVALID && !stream, "ambiguous HDR accepted");
         require(info.flags & FXRT_CAP_PHASES, "phase capability");
+        require(info.flags & FXRT_CAP_BALANCED, "Missing balanced support");
+#ifndef SAMPLE_VULKAN
+        require(info.flags & FXRT_CAP_TYPED_VIEWS, "Missing typed views");
+#endif
         timed = (info.flags & FXRT_CAP_TIMING) != 0;
         start();
         U flags;
@@ -167,7 +171,16 @@ struct Test : Host {
         in.flags = flags;
         FxRtResult r{sizeof(r)};
         if (times) in.multiplier = in.outputMask = 0;
-        int rc = times ? recordTimes(stream, &in, times, &r) : api.record(stream, &in, &r);
+        int rc;
+#ifndef SAMPLE_VULKAN
+        if (format == DXGI_FORMAT_R8G8B8A8_TYPELESS) {
+            require(api.record(stream, &in, &r) == FXRT_INVALID, "implicit typeless format");
+            require(fxRecordViewsD3D12(stream, &in, rgb10, rgb10, times, &r) == FXRT_INVALID, "wrong family");
+            require(fxRecordViewsD3D12(stream, &in, rgba, rgb10, times, &r) == FXRT_INVALID, "wrong UAV");
+            rc = fxRecordViewsD3D12(stream, &in, rgba, rgba, times, &r);
+        } else
+#endif
+            rc = times ? recordTimes(stream, &in, times, &r) : api.record(stream, &in, &r);
         if (rc < 0) ok(rc, api);
         require(rc == (!previous ? FXRT_WARMUP
                        : mask    ? FXRT_OK
@@ -372,6 +385,20 @@ struct Test : Host {
         bad.lumaMode = FX_LUMA_MIXED;
         require(create(api, bad, &unused, 0) == FXRT_UNSUPPORTED && !unused, "balanced luma override accepted");
         delayedFence();
+#ifndef SAMPLE_VULKAN
+        start();
+        resize(251, 143, rgba);
+        frame(0, 1, 4, 7);
+        auto typed = frame(1, 2, 4, 7);
+        FxRtPhases custom{2, {0.25f, 0.6f}};
+        auto phaseRef = frame(2, 3, 3, 3, 0, false, fillRow, &custom);
+        start();
+        resize(251, 143, DXGI_FORMAT_R8G8B8A8_TYPELESS);
+        frame(0, 1, 4, 7);
+        compare(frame(1, 2, 4, 7), typed, 7);
+        compare(frame(2, 3, 3, 3, 0, false, fillRow, &custom), phaseRef, 3);
+        resize(251, 143, rgba);
+#endif
         start(FXRT_STANDARD, 1);
         begin();
         auto in = input(1, 2, 1);

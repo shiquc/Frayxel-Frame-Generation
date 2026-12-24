@@ -13,9 +13,22 @@ using namespace sdr;
 using Microsoft::WRL::ComPtr;
 using Resource = ComPtr<ID3D12Resource>;
 
+// Explicit typed views are constrained to the supported resource family.
+static bool matchesView(DXGI_FORMAT resource, DXGI_FORMAT view) {
+    if (resource == view) return true;
+    switch (resource) {
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS: return view == DXGI_FORMAT_R8G8B8A8_UNORM;
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS: return view == DXGI_FORMAT_B8G8R8A8_UNORM;
+    case DXGI_FORMAT_R10G10B10A2_TYPELESS: return view == DXGI_FORMAT_R10G10B10A2_UNORM;
+    case DXGI_FORMAT_R16G16B16A16_TYPELESS:
+        return view == DXGI_FORMAT_R16G16B16A16_UNORM || view == DXGI_FORMAT_R16G16B16A16_FLOAT;
+    default: return false;
+    }
+}
+
 static void check(HRESULT hr) {
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
-        throw rt::DeviceLost("D3D12 device lost");
+        throw rt::DeviceLost("D3D12 device lost, HRESULT=" + std::to_string(hr));
     if (FAILED(hr)) throw std::runtime_error("D3D12 failure " + std::to_string(hr));
 }
 
@@ -89,7 +102,12 @@ struct Dispatch {
         auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
         for (const auto &pass : p.passes) {
             for (auto id : pass.inputs) {
-                d->CreateShaderResourceView(images[id].Get(), nullptr, cpu);
+                D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+                view.Format = dxgiFormats[p.images[id].format];
+                view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                view.Texture2D.MipLevels = 1;
+                d->CreateShaderResourceView(images[id].Get(), &view, cpu);
                 cpu.ptr += stride;
             }
             for (U i = 0; i < 4; ++i) {
@@ -237,7 +255,8 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
         auto info = images[i]->GetDesc();
         if (info.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || info.MipLevels != 1 ||
             info.DepthOrArraySize != 1 || info.SampleDesc.Count != 1 || info.Width != im.w ||
-            info.Height != im.h || info.Format != format ||
+            info.Height != im.h ||
+            (fx->variants.realtime ? !matchesView(info.Format, format) : info.Format != format) ||
             (i < 2 ? (info.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) != 0
                    : !(info.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)))
             throw std::invalid_argument("D3D12 texture size, format or binding mismatch");

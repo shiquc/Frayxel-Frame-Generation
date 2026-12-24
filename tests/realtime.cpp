@@ -22,6 +22,63 @@ Stream open(Host& host, FxRtConfig11 config) {
     return Stream(stream, api.destroy);
 }
 
+void compatibility(UINT adapter, UINT deviceFlags) {
+    Host host(FX_SHADER_STANDARD, adapter, deviceFlags);
+    FxRtCaps caps{sizeof(caps)};
+    expect(api.getCaps(host.device.Get(), &caps), FXRT_OK);
+    constexpr UINT required = FXRT_CAP_PREPARE | FXRT_CAP_SKIP_TIMING | FXRT_CAP_SCENE_CUT | FXRT_CAP_BALANCED;
+    require((caps.flags & required) == required, "Missing compatibility capabilities");
+    FxRtConfig c{sizeof(c)};
+    c.options = FXRT_TIMING;
+    auto stream = open(host, c);
+    auto* s = stream.get();
+    constexpr auto fmt = DXGI_FORMAT_R8G8B8A8_UNORM;
+    expect(fxPrepareD3D11(s, 0, 64, fmt), FXRT_INVALID);
+    expect(fxPrepareD3D11(s, 64, 64, DXGI_FORMAT_UNKNOWN), FXRT_UNSUPPORTED);
+    expect(fxPrepareD3D11(s, 64, 64, fmt), FXRT_OK);
+    Pair pair(host, 64, 64);
+    Pixels white(64*64*4, 255);
+    pair.upload(Pixels(white.size(), 0), white);
+    FxRtInput11 in{sizeof(in)};
+    in.flags = FXRT_READ_SCENE_CUT | FXRT_SKIP_TIMING;
+    in.current = pair.a.Get();
+    in.multiplier = 2;
+    in.outputMask = 1;
+    in.outputs[0] = pair.output.Get();
+    FxRtResult out{sizeof(out)};
+    FxRtSceneCut11 cut{sizeof(cut)};
+    in.frameId = 8;
+    expect(api.submit(s, &in, &out), FXRT_WARMUP);
+    expect(fxPollSceneCutD3D11(s, &cut), FXRT_NOT_READY);
+    expect(fxPrepareD3D11(s, 128, 72, fmt), FXRT_OK);
+    in.frameId = 9;
+    in.current = pair.b.Get();
+    host.ctx->CSSetShaderResources(0, 1, pair.a.GetAddressOf());
+    host.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+    ComPtr<ID3D11Query> clock;
+    D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+    check(host.device->CreateQuery(&q, &clock));
+    host.ctx->Begin(clock.Get());
+    expect(api.submit(s, &in, &out), FXRT_OK);
+    host.ctx->End(clock.Get());
+    require(out.previousId == 8, "prepare changed history");
+    ComPtr<ID3D11ShaderResourceView> saved;
+    host.ctx->CSGetShaderResources(0, 1, &saved);
+    D3D11_PRIMITIVE_TOPOLOGY topology{};
+    host.ctx->IAGetPrimitiveTopology(&topology);
+    require(saved.Get() == pair.a.Get() && topology == D3D11_PRIMITIVE_TOPOLOGY_LINELIST, "host state lost");
+    in.frameId = 10;
+    expect(api.submit(s, &in, &out), FXRT_OK);
+    pair.compare(white); // blocking readback only in the test
+    expect(fxPollSceneCutD3D11(s, &cut), FXRT_OK);
+    require(cut.sceneCut && cut.previousId == 8 && cut.currentId == 9, "missing cut");
+    expect(fxPollSceneCutD3D11(s, &cut), FXRT_OK);
+    require(!cut.sceneCut && cut.currentId == 10, "spurious cut");
+    expect(fxPollSceneCutD3D11(s, &cut), FXRT_NOT_READY);
+    FxRtTiming t{sizeof(t)};
+    expect(api.pollTiming(s, &t), FXRT_NOT_READY);
+}
+
 void sequence(Host& host, bool performance) {
     FxRtConfig11 config{sizeof(config)};
     config.shaderVariant = performance ? FXRT_PERFORMANCE : FXRT_STANDARD;
@@ -339,6 +396,8 @@ int main(int argc, char** argv) try {
     api.structSize = sizeof(api);
     require(fxGetRealtimeApiD3D11(FXRT_ABI_V2, &api) == FXRT_OK && api.abiVersion == FXRT_ABI_V2,
             "API unavailable");
+    for (UINT flags : {0u, UINT(D3D11_CREATE_DEVICE_SINGLETHREADED)})
+        compatibility(argc > 1 ? std::stoul(argv[1]) : 0, flags);
     for (bool performance : {false, true}) {
         Host host(performance ? FX_SHADER_PERFORMANCE : FX_SHADER_STANDARD, argc > 1 ? std::stoul(argv[1]) : 0);
         FxRtCaps11 caps{sizeof(caps)};

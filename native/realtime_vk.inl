@@ -201,6 +201,11 @@ int32_t capsVk(VkPhysicalDevice gpu, VkDevice d, U family, FxRtCaps *out) try {
     U bits = timestampBits(gpu, family);
     out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
     if (bits && bits <= 64 && props.limits.timestampPeriod > 0) out->flags |= FXRT_CAP_TIMING;
+    VkFormatProperties luma{};
+    vkGetPhysicalDeviceFormatProperties(gpu, vkFormats[ByteLuma], &luma);
+    constexpr auto required = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    if ((luma.optimalTilingFeatures & required) == required) out->flags |= FXRT_CAP_BALANCED;
     out->maxFlowMultiplier = FX_MAX_FLOW_MULTIPLIER;
     return FXRT_OK;
 } catch (...) {
@@ -216,11 +221,7 @@ int32_t createVk(VkPhysicalDevice gpu, VkDevice d, U family, const FxRtConfig *c
     FxRtCaps caps{sizeof(caps)};
     if (auto rc = capsVk(gpu, d, family, &caps)) return rc;
     if (v.compactLuma) {
-        VkFormatProperties luma{};
-        vkGetPhysicalDeviceFormatProperties(gpu, vkFormats[ByteLuma], &luma);
-        constexpr auto required = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-                                  VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-        v.compactLuma = (luma.optimalTilingFeatures & required) == required;
+        v.compactLuma = (caps.flags & FXRT_CAP_BALANCED) != 0;
         if (!v.compactLuma && !v.performance)
             return rt::fail(FXRT_UNSUPPORTED, "Balanced luminance unavailable on this device");
     }

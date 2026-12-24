@@ -6,7 +6,8 @@
 #include "embedded_shaders.h"
 #endif
 
-#include <d3d11.h>
+#include <d3d11_1.h>
+#include <type_traits>
 #include "sdr_formats.h"
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -251,6 +252,8 @@ struct FxContext {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11DeviceContext> immediate;
+    ComPtr<ID3D11DeviceContext1> single;
+    ComPtr<ID3DDeviceContextState> isolated;
     ComPtr<ID3D11ComputeShader> luminance, shrink, estimate, coarseFlow, refine, compose, composeFlow, gather;
     ComPtr<ID3D11ComputeShader> composeAt, sparse, packRgb, packRgbPair;
     ComPtr<ID3D11ComputeShader> detectCut;
@@ -260,6 +263,9 @@ struct FxContext {
     ComPtr<ID3D11ComputeShader> phaseSingle[2], phasePair[2];
     const fxshader::Bundle* bundle = nullptr;
     std::string customSource;
+#ifdef FX_OPTIONAL_COMPILER
+    std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> compiler{nullptr, FreeLibrary};
+#endif
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Query> disjoint;
@@ -302,7 +308,18 @@ struct FxContext {
         check(adapter->GetDesc(&desc), "Host adapter description");
         name = desc.Description;
         host->GetImmediateContext(&immediate);
-        check(host->CreateDeferredContext(0, &ctx), "Deferred context");
+        if (host->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED) {
+            ComPtr<ID3D11Device1> d1;
+            check(device.As(&d1), "Single-threaded mode requires D3D11.1");
+            check(immediate.As(&single), "Immediate context state isolation");
+            auto level = host->GetFeatureLevel();
+            check(d1->CreateDeviceContextState(D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED,
+                  &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), nullptr, &isolated),
+                  "Single-threaded context state");
+            ctx = immediate;
+        } else {
+            check(host->CreateDeferredContext(0, &ctx), "Deferred context");
+        }
         for (size_t i = 0; i < usages.size(); ++i)
             usages[i] = queryUsage(host, sdr::dxgiFormats[i]);
         initialize(file);
@@ -314,7 +331,14 @@ struct FxContext {
         if (bundle) {
             bytes = color && bundle->hdr[pass].data ? bundle->hdr[pass] : bundle->passes[pass];
         } else {
+#ifdef FX_OPTIONAL_COMPILER
+            if (!compiler) compiler.reset(LoadLibraryExW(L"d3dcompiler_47.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+            auto compile = compiler ? reinterpret_cast<decltype(&D3DCompile)>(
+                GetProcAddress(compiler.get(), "D3DCompile")) : nullptr;
+            code = fxshader::compile(customSource, pass, false, compile);
+#else
             code = fxshader::compile(customSource, pass);
+#endif
             bytes = {static_cast<const unsigned char*>(code->GetBufferPointer()), code->GetBufferSize()};
         }
         check(device->CreateComputeShader(bytes.data, bytes.size, nullptr, &shader),
@@ -683,12 +707,30 @@ int fxSetPixelArt(FxContext* context, int enabled) {
     }
 }
 
+void fx11::prepare(FxContext* gpu, UINT width, UINT height, bool pure) {
+    gpu->resize(width, height, pure);
+    if (!pure) return;
+    const auto half = gpu->firstLevel(true);
+    auto& single = half ? gpu->halfSingleTime : gpu->singleTime;
+    if (!single) gpu->loadShader(half ? fxshader::HalfSingleTime : fxshader::SingleTime, single);
+    if (!gpu->phaseSingle[half])
+        gpu->loadShader(half ? fxshader::HalfPhaseSingle : fxshader::PhaseSingle, gpu->phaseSingle[half]);
+    if (!gpu->phasePair[half])
+        gpu->loadShader(half ? fxshader::HalfPhasePair : fxshader::PhasePair, gpu->phasePair[half]);
+}
+
+ID3D11Texture2D* fx11::sceneCut(FxContext* gpu) { return gpu->cut.resource.Get(); }
+
+bool fx11::supportsCompactLuma(ID3D11Device* device) {
+    constexpr UINT required = FX_SDR_INPUT | FX_SDR_OUTPUT;
+    return (queryUsage(device, DXGI_FORMAT_R8G8_UNORM) & required) == required;
+}
+
 bool fx11::enableCompactLuma(FxContext* context) {
     // Historical probes also compile this file with older shader bundles.
 #ifdef FX_EMBED_BALANCED
     auto* device = context->device.Get();
-    constexpr UINT required = FX_SDR_INPUT | FX_SDR_OUTPUT;
-    if ((queryUsage(device, DXGI_FORMAT_R8G8_UNORM) & required) != required) return false;
+    if (!supportsCompactLuma(device)) return false;
     if (context->useHalf) {
 #ifdef FX_EMBED_COMPACT_HALF
         return SUCCEEDED(device->CreateComputeShader(fxshader::compactHalfLuma, sizeof(fxshader::compactHalfLuma),
@@ -810,6 +852,19 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
                 if (!gpu.halfSingleTime) gpu.loadShader(fxshader::HalfSingleTime, gpu.halfSingleTime);
             } else if (!gpu.singleTime) gpu.loadShader(fxshader::SingleTime, gpu.singleTime);
         }
+        // A single-threaded device cannot create deferred contexts. Isolate all
+        // pipeline stages (including conflicting host SRV/UAV bindings) instead.
+        struct StateScope {
+            ID3D11DeviceContext1* ctx;
+            ComPtr<ID3DDeviceContextState> saved;
+            ~StateScope() {
+                if (ctx) {
+                    ctx->ClearState();
+                    ctx->SwapDeviceContextState(saved.Get(), nullptr);
+                }
+            }
+        } state{gpu.single.Get(), {}};
+        if (state.ctx) state.ctx->SwapDeviceContextState(gpu.isolated.Get(), &state.saved);
         if (timing) {
             gpu.ctx->Begin(timing->disjoint.Get());
             gpu.ctx->End(timing->start.Get());
@@ -821,9 +876,11 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
             gpu.ctx->End(timing->end.Get());
             gpu.ctx->End(timing->disjoint.Get());
         }
-        ComPtr<ID3D11CommandList> commands;
-        check(gpu.ctx->FinishCommandList(FALSE, &commands), "Record midpoint commands");
-        gpu.immediate->ExecuteCommandList(commands.Get(), TRUE);
+        if (!state.ctx) {
+            ComPtr<ID3D11CommandList> commands;
+            check(gpu.ctx->FinishCommandList(FALSE, &commands), "Record midpoint commands");
+            gpu.immediate->ExecuteCommandList(commands.Get(), TRUE);
+        }
         check(gpu.device->GetDeviceRemovedReason(), "Submit midpoint commands");
         return 0;
     } catch (const std::invalid_argument& error) {

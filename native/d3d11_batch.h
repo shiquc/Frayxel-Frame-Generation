@@ -6,6 +6,9 @@
 // Private to frayxel_gpu. Validation is shared by both C APIs, including
 // warmup requests that must reject invalid outputs without changing history.
 namespace fx11 {
+void prepare(FxContext*, UINT width, UINT height, bool pure);
+ID3D11Texture2D* sceneCut(FxContext*);
+bool supportsCompactLuma(ID3D11Device*);
 bool enableCompactLuma(FxContext*);
 struct Queries {
     Microsoft::WRL::ComPtr<ID3D11Query> disjoint, start, flowEnd, end;

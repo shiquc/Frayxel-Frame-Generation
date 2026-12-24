@@ -11,6 +11,19 @@ extern "C" {
 // One stream per source. Serialize calls on the immediate-context owner thread.
 typedef struct FxRtStream11 FxRtStream11;
 
+// Per-submit flags. Opt in only when the corresponding capability is advertised.
+enum { FXRT_SKIP_TIMING = 2u, FXRT_READ_SCENE_CUT = 4u };
+typedef struct FxRtSceneCut11 {
+    uint32_t structSize, sceneCut;
+    uint64_t previousId, currentId;
+} FxRtSceneCut11;
+
+// Both optional exports preserve the V2 API table. prepare never advances history.
+typedef int32_t (*FxRtPrepare11Fn)(FxRtStream11*, uint32_t, uint32_t, uint32_t);
+FX_API int32_t fxPrepareD3D11(FxRtStream11*, uint32_t width, uint32_t height, uint32_t inputFormat);
+typedef int32_t (*FxRtPollSceneCut11Fn)(FxRtStream11*, FxRtSceneCut11*);
+FX_API int32_t fxPollSceneCutD3D11(FxRtStream11*, FxRtSceneCut11*);
+
 typedef struct FxRtInput11 {
     uint32_t structSize, flags, multiplier, outputMask;
     uint64_t frameId, timestampNs; // timestamp 0 disables continuity check

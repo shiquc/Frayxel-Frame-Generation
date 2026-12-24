@@ -23,13 +23,13 @@ struct Host {
     ComPtr<ID3D11DeviceContext> ctx;
     Context direct{nullptr, fxDestroy}, memory{nullptr, fxDestroy};
 
-    Host(const wchar_t* shader, UINT index) {
+    Host(const wchar_t* shader, UINT index, UINT flags = 0) {
         ComPtr<IDXGIFactory1> factory;
         ComPtr<IDXGIAdapter1> adapter;
         check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
         check(factory->EnumAdapters1(index, &adapter));
         check(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
-              D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+              D3D11_CREATE_DEVICE_BGRA_SUPPORT | flags, nullptr, 0, D3D11_SDK_VERSION,
               &device, nullptr, &ctx));
         direct.reset(fxCreateD3D11(shader, device.Get()));
         if (!direct) throw std::runtime_error(fxLastError());

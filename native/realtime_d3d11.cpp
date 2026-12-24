@@ -2,6 +2,8 @@
 #include "d3d11_batch.h"
 #include "phase_times.h"
 #include <array>
+#include <exception>
+#include <d3d11_1.h>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -27,6 +29,12 @@ struct FxRtStream11 {
     };
     std::array<Sample, 8> ring;
     size_t head = 0, pending = 0;
+    struct Cut {
+        ComPtr<ID3D11Texture2D> staging;
+        uint64_t previous, current;
+    };
+    std::array<Cut, 8> cuts{};
+    size_t cutHead = 0, cutPending = 0;
 };
 
 namespace {
@@ -38,8 +46,11 @@ int32_t fail(int32_t status, const char* message) noexcept {
 }
 
 int32_t failure(ID3D11Device* device, const char* message) noexcept {
-    if (device && FAILED(device->GetDeviceRemovedReason()))
-        return fail(FXRT_DEVICE_LOST, "D3D11 device removed; recreate device and stream");
+    const HRESULT reason = device ? device->GetDeviceRemovedReason() : S_OK;
+    if (FAILED(reason)) {
+        std::snprintf(diagnostic, sizeof diagnostic, "Device removed (0x%08lX): %s", (unsigned long)reason, message);
+        return FXRT_DEVICE_LOST;
+    }
     return fail(FXRT_FAILED, message);
 }
 
@@ -51,10 +62,16 @@ int32_t getCaps(ID3D11Device* d, FxRtCaps11* caps) {
     if (!fits(caps) || !d) return fail(FXRT_INVALID, "Expected device and FxRtCaps11");
     *caps = {sizeof(*caps), 0, 0, 0};
     if (FAILED(d->GetDeviceRemovedReason())) return failure(d, "Device unavailable");
-    if (d->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0 ||
-        (d->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
-        return fail(FXRT_UNSUPPORTED, "Requires feature level 11.0 and deferred context support");
+    if (d->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
+        return fail(FXRT_UNSUPPORTED, "Requires feature level 11.0");
+    if (d->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED) {
+        ComPtr<ID3D11Device1> d1;
+        if (FAILED(d->QueryInterface(IID_PPV_ARGS(&d1))))
+            return fail(FXRT_UNSUPPORTED, "Single-threaded device requires D3D11.1");
+    }
     caps->flags = FXRT_CAP_FLOW | FXRT_CAP_MODEL_2X | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
+    caps->flags |= FXRT_CAP_PREPARE | FXRT_CAP_SCENE_CUT | FXRT_CAP_SKIP_TIMING;
+    if (fx11::supportsCompactLuma(d)) caps->flags |= FXRT_CAP_BALANCED;
     D3D11_QUERY_DESC desc{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
     ComPtr<ID3D11Query> clock, stamp;
     if (SUCCEEDED(d->CreateQuery(&desc, &clock))) {
@@ -129,6 +146,8 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
     }
     *result = s.release();
     return FXRT_OK;
+} catch (const std::exception& e) {
+    return failure(d, e.what());
 } catch (...) {
     return failure(d, "Stream creation failed");
 }
@@ -139,10 +158,31 @@ int32_t queryFormat(FxRtStream11* s, uint32_t format, uint32_t* flags) {
     return fxQueryFormatD3D11(s->gpu.get(), format, flags) ? failure(s->device.Get(), fxLastError()) : FXRT_OK;
 }
 
+int32_t allocateHistory(FxRtStream11* s, UINT width, UINT height, DXGI_FORMAT format) {
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = format;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    ComPtr<ID3D11Texture2D> next;
+    ComPtr<ID3D11ShaderResourceView> srv;
+    if (FAILED(s->device->CreateTexture2D(&desc, nullptr, &next)) ||
+        FAILED(s->device->CreateShaderResourceView(next.Get(), nullptr, &srv)))
+        return failure(s->device.Get(), "History texture allocation failed");
+    s->snapshot = std::move(next);
+    s->previous = std::move(srv);
+    s->format = format;
+    s->width = width;
+    s->height = height;
+    return FXRT_OK;
+}
+
 int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out, const float* times) try {
     if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult11");
     *out = {sizeof(*out), 0, 0, 0};
-    if (!s || !fits(in) || !in->current || (in->flags & ~FXRT_RESET_BEFORE) ||
+    constexpr UINT validFlags = FXRT_RESET_BEFORE | FXRT_SKIP_TIMING | FXRT_READ_SCENE_CUT;
+    if (!s || !fits(in) || !in->current || (in->flags & ~validFlags) ||
         in->multiplier < 2 || in->multiplier > (s->model ? 2u : FX_MAX_FLOW_MULTIPLIER) ||
         in->outputMask >= (1u << (in->multiplier - 1)))
         return fail(FXRT_INVALID, "Invalid stream, input, flags, multiplier or mask");
@@ -180,7 +220,21 @@ int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out,
     const auto previousId = warm ? 0 : s->id;
     if (in->outputMask) {
         auto& sample = s->ring[(s->head + s->pending) % s->ring.size()];
-        auto* timing = s->timed && !warm && s->pending < s->ring.size() ? &sample.queries : nullptr;
+        auto* timing = s->timed && !warm && !(in->flags & FXRT_SKIP_TIMING) &&
+                       s->pending < s->ring.size() ? &sample.queries : nullptr;
+        FxRtStream11::Cut* cut = nullptr;
+        if (!warm && (in->flags & FXRT_READ_SCENE_CUT) && s->cutPending < s->cuts.size()) {
+            cut = &s->cuts[(s->cutHead + s->cutPending) % s->cuts.size()];
+            if (!cut->staging) {
+                D3D11_TEXTURE2D_DESC staging{};
+                fx11::sceneCut(s->gpu.get())->GetDesc(&staging);
+                staging.Usage = D3D11_USAGE_STAGING;
+                staging.BindFlags = 0;
+                staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                if (FAILED(d->CreateTexture2D(&staging, nullptr, &cut->staging)))
+                    return failure(d, "Cannot allocate scene cut readback");
+            }
+        }
         // On warmup validate both bindings against the new image, without dispatch.
         int rc = fx11::submitBatch(s->gpu.get(), warm ? in->current : s->previous.Get(), in->current,
             s->model ? s->weights.data() : nullptr, in->multiplier, in->outputs,
@@ -190,32 +244,24 @@ int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out,
             s->valid = false;
             return failure(d, fxLastError());
         }
+        if (cut) {
+            s->immediate->CopyResource(cut->staging.Get(), fx11::sceneCut(s->gpu.get()));
+            cut->previous = previousId;
+            cut->current = in->frameId;
+            ++s->cutPending;
+        }
         if (timing) {
             sample.batch = {sizeof(FxRtResult11), in->outputMask, previousId, in->frameId};
             ++s->pending;
         }
     }
     if (resize) {
-        D3D11_TEXTURE2D_DESC history{};
-        history.Width = desc.Width;
-        history.Height = desc.Height;
-        history.MipLevels = history.ArraySize = history.SampleDesc.Count = 1;
-        history.Format = view.Format;
-        history.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        ComPtr<ID3D11Texture2D> next;
-        ComPtr<ID3D11ShaderResourceView> srv;
-        if (FAILED(d->CreateTexture2D(&history, nullptr, &next)) ||
-            FAILED(d->CreateShaderResourceView(next.Get(), nullptr, &srv))) {
+        if (auto rc = allocateHistory(s, desc.Width, desc.Height, view.Format)) {
             s->valid = false;
-            return failure(d, "History texture allocation failed");
+            return rc;
         }
-        s->snapshot = std::move(next);
-        s->previous = std::move(srv);
-        s->format = view.Format;
-        s->width = desc.Width;
-        s->height = desc.Height;
     }
-    // Ordered after ExecuteCommandList on the same immediate context. This
+    // Ordered after GPU dispatch on the same immediate context. This
     // freezes B even if the host overwrites its input texture next frame.
     s->immediate->CopySubresourceRegion(s->snapshot.Get(), 0, 0, 0, 0, source.Get(), 0, nullptr);
     if (FAILED(d->GetDeviceRemovedReason())) {
@@ -227,6 +273,9 @@ int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out,
     s->valid = true;
     *out = {sizeof(*out), warm ? 0u : in->outputMask, previousId, s->id};
     return warm ? FXRT_WARMUP : in->outputMask ? FXRT_OK : FXRT_HISTORY_ONLY;
+} catch (const std::exception& e) {
+    if (s) s->valid = false;
+    return failure(s ? s->device.Get() : nullptr, e.what());
 } catch (...) {
     if (s) s->valid = false;
     return failure(s ? s->device.Get() : nullptr, "Frame submission failed");
@@ -265,6 +314,40 @@ int32_t pollTiming(FxRtStream11* s, FxRtTiming11* out) {
     return FXRT_NOT_READY;
 }
 } // namespace
+
+int32_t fxPrepareD3D11(FxRtStream11* s, UINT width, UINT height, UINT format) try {
+    if (!s || width < 32 || height < 32 || width > 16384 || height > 16384)
+        return fail(FXRT_INVALID, "Expected a stream and dimensions in [32,16384]");
+    UINT flags = 0;
+    if (queryFormat(s, format, &flags) || !(flags & FX_SDR_INPUT))
+        return fail(FXRT_UNSUPPORTED, "Unsupported preparation input format");
+    fx11::prepare(s->gpu.get(), width, height, !s->model);
+    // Never replace a live previous frame, even when preparing a different size.
+    if (!s->valid && (s->width != width || s->height != height || s->format != DXGI_FORMAT(format)))
+        return allocateHistory(s, width, height, DXGI_FORMAT(format));
+    return FXRT_OK;
+} catch (const std::exception& e) {
+    return failure(s->device.Get(), e.what());
+} catch (...) {
+    return failure(s->device.Get(), "Resource preparation failed");
+}
+
+int32_t fxPollSceneCutD3D11(FxRtStream11* s, FxRtSceneCut11* out) {
+    if (!s || !fits(out)) return fail(FXRT_INVALID, "Expected stream and scene cut result");
+    *out = {sizeof(*out)};
+    if (!s->cutPending) return FXRT_NOT_READY;
+    auto& cut = s->cuts[s->cutHead];
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    HRESULT hr = s->immediate->Map(cut.staging.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+    if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return FXRT_NOT_READY;
+    if (FAILED(hr)) return failure(s->device.Get(), "Scene cut readback failed");
+    // detectCut writes exactly 0 or 1 in the first R16G16_FLOAT channel.
+    *out = {sizeof(*out), *static_cast<const uint16_t*>(mapped.pData) != 0, cut.previous, cut.current};
+    s->immediate->Unmap(cut.staging.Get(), 0);
+    s->cutHead = (s->cutHead + 1) % s->cuts.size();
+    --s->cutPending;
+    return FXRT_OK;
+}
 
 int32_t fxSubmitPhasesD3D11(FxRtStream11* s, const FxRtInput11* in,
                             const FxRtPhases* phases, FxRtResult* out) {

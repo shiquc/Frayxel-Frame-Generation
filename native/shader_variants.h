@@ -63,7 +63,13 @@ inline std::string readSource(const std::filesystem::path& path) {
     return source;
 }
 
-inline ComPtr<ID3DBlob> compile(const std::string& source, Pass pass, bool embedded = false) {
+inline ComPtr<ID3DBlob> compile(const std::string& source, Pass pass, bool embedded = false,
+#ifdef FX_OPTIONAL_COMPILER
+                                decltype(&D3DCompile) compiler = nullptr) {
+    if (!compiler) throw std::runtime_error("Custom HLSL requires D3DCompiler_47.dll");
+#else
+                                decltype(&D3DCompile) compiler = D3DCompile) {
+#endif
     // Embedded shaders can change group sizes and bind a second output.
     // Keep the 8x8 single-output contract for custom HLSL.
     constexpr Variant paired{"estimate", {{"FX_FLOW_COARSE", "1"}, {"FX_PAIRED_COARSE", "1"}}};
@@ -72,7 +78,7 @@ inline ComPtr<ID3DBlob> compile(const std::string& source, Pass pass, bool embed
     const auto& v = !embedded ? variants[pass] : pass == Coarse ? paired :
                     pass == Timed ? timedPair : variants[pass];
     ComPtr<ID3DBlob> code, diagnostics;
-    HRESULT hr = D3DCompile(source.data(), source.size(), nullptr, v.defines, nullptr, v.entry,
+    HRESULT hr = compiler(source.data(), source.size(), nullptr, v.defines, nullptr, v.entry,
                             "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);
     if (FAILED(hr)) {
         if (diagnostics) throw std::runtime_error(static_cast<const char*>(diagnostics->GetBufferPointer()));

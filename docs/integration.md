@@ -1,6 +1,6 @@
 # Frayxel 三后端实时接入指南
 
-v0.8.1 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
+本指南适用于 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一张原帧并生成中间帧。宿主负责采集、显卡选择、原帧寿命、队列、呈现和设备重建。SDK 不创建窗口或交换链。
 
 | 后端 | DLL | 头文件 | V2 入口 | CMake 目标 |
 | --- | --- | --- | --- | --- |
@@ -11,6 +11,35 @@ v0.8.1 支持 Windows x64，使用五输出槽 V2 函数表。SDK 保存上一�
 Frayxel SDK 采用 [MIT 许可证](../LICENSE)，允许商用和闭源集成。随应用分发 SDK 或其 DLL 时，请将包内的 `LICENSE` 一并附上，或将其全文收录在应用的第三方许可声明中。无需公开修改后的源码。[查看源代码](https://github.com/shiquc/Frayxel-Frame-Generation)
 
 结构体清零，设置 `structSize` 并使用默认对齐。请求 `FXRT_ABI_V2`，检查返回值、表大小、版本及所需函数指针。三个接口共用 `FxRtConfig`、`FxRtCaps`、`FxRtResult`、`FxRtTiming` 与状态码。用 `getCaps` 查询能力，再用 `queryFormat` 检查输入与输出。设备或格式不支持时直通原帧。
+
+## 版本与兼容性扩展
+
+以下版本号指源码构建。使用已发布的 v0.8.1 包时，仍可走原来的 V2 路径。所有新增导出都独立于函数表，不改变现有结构大小。动态加载时从创建该流的 DLL 解析函数，检查能力位和函数指针。兼容旧包的宿主不要静态导入可选函数。
+
+### v0.8.2 分发与查询
+
+- MSVC 构建的三个 SDK DLL 默认使用静态 CRT。需要动态 CRT 时配置 `-DFRAYXEL_STATIC_CRT=OFF`。宿主和示例程序自行选择运行库。SDK 返回的字符串由 SDK 持有，流和上下文使用原 DLL 的销毁函数释放。
+- D3D11 内嵌路径使用 `FX_SHADER_STANDARD` 或 `FX_SHADER_PERFORMANCE`。只有编译不匹配内嵌源码的外部 HLSL 时，才从系统目录加载 `D3DCompiler_47.dll`。离线打包工具仍需要编译器。
+- 三个 DLL 均有文件版本及 `fxGetVersion` 导出，返回值高 8 位为主版本，中间 8 位为次版本，低 16 位为补丁号。缺少导出时版本未知，继续按 ABI 和能力探测。版本查询不能替代 `fxGetRealtimeApi*` 的 ABI 校验。
+- `FXRT_CAP_BALANCED` 表示当前设备支持 SDR 平衡档亮度格式。旧 DLL 未报告该位时，可尝试创建平衡档，不支持时回退到标准档。HDR 沿用标准亮度精度。
+
+```cpp
+auto getVersion = reinterpret_cast<FxGetVersionFn>(GetProcAddress(module, "fxGetVersion"));
+uint32_t version = getVersion ? getVersion() : 0;  // 0.8.2 = 0x00080002
+```
+
+### v0.8.3 D3D11 扩展
+
+- 单线程设备需要 D3D11.1 上下文状态接口。SDK 在即时上下文上切换独立状态，提交后恢复宿主状态。所有调用须在设备所属线程串行执行。普通设备仍用延迟上下文。
+- `FXRT_CAP_PREPARE` 对应 `fxPrepareD3D11(stream, width, height, inputFormat)`，最后一项为实际 SRV 的 DXGI 格式。创建流后或切换尺寸前调用，预分配工作纹理并加载合成着色器。无有效历史时也准备历史纹理。已有历史时保留原帧，首次新尺寸输入仍需分配历史并返回 `FXRT_WARMUP`。预热不会提交假帧或保证驱动零延迟。
+- `FXRT_CAP_SKIP_TIMING` 允许给单次输入的 `flags` 加 `FXRT_SKIP_TIMING`。宿主自己的 disjoint 查询尚未结束时使用，SDK 将跳过该批计时。需由宿主判断查询区间，SDK 不自动探测。
+- `FXRT_CAP_SCENE_CUT` 允许在输入的 `flags` 加 `FXRT_READ_SCENE_CUT`。用 `FxRtSceneCut11 cut{sizeof(cut)}` 调用 `fxPollSceneCutD3D11(stream, &cut)`。返回 `FXRT_OK` 时按 `previousId/currentId` 关联 `sceneCut`。返回 `FXRT_NOT_READY` 时待后续帧再查，不能当成未转场。仅生成批次产生样本，按顺序最多缓存八条，满时跳过新样本。普通提交不创建或复制回读纹理。历史重置不清空待取样本，建议帧号保持唯一。
+
+### v0.8.3 D3D12 视图格式
+
+设备报告 `FXRT_CAP_TYPED_VIEWS` 时，可以使用 `fxRecordViewsD3D12(stream, &input, inputFormat, outputFormat, phases, &result)`。两个格式必须是明确的 DXGI 视图格式。固定倍率时 `phases` 传空，指定时刻时按下节设置输入。原 `record` 的类型限制、提交、取消、围栏及资源状态约定保持不变。
+
+例如 `R8G8B8A8_TYPELESS` 输入和输出均传 `DXGI_FORMAT_R8G8B8A8_UNORM`。还支持 BGRA8、RGB10A2、RGBA16 对应的类型族。RGBA16 需明确选 UNORM 或 FLOAT，BGRA8 输入仍须输出 RGBA8。类型族、流的颜色编码或输出格式不匹配时拒绝提交。先用 `queryFormat` 查询有类型的视图格式。
 
 ## 任意时刻插帧
 
@@ -98,7 +127,7 @@ dev13 起，三个后端的内置着色器默认检测硬切。沿用现有接�
 
 检测到硬切时，GPU 跳过运动匹配，按时间选取较近的原帧，正中间沿用前帧 A。输入为 A、B 时，2× 生成 A，3× 生成 A、B，4× 生成 A、A、B，5× 生成 A、A、B、B，6× 生成 A、A、A、B、B。各输出保持原有时间位置与不透明 Alpha。只请求部分输出时，选择规则不变。下一对仍以 B 为历史帧。
 
-检测每对输入执行一次，计入 `flowMs`。每个工作槽增加一张 1×1 的内部纹理，实际显存占用受设备对齐影响。若限制了临时显存预算，升级后请复核用量。无需 CPU 回读，`validMask` 仍表示已提交的输出，V2 不单独返回转场信号。
+检测每对输入执行一次，计入 `flowMs`。每个工作槽增加一张 1×1 的内部纹理，实际显存占用受设备对齐影响。若限制了临时显存预算，升级后请复核用量。默认无需 CPU 回读，`validMask` 仍表示已提交的输出。D3D11 可通过上面的可选扩展异步查询。
 
 检测依据亮度分布、变化范围和色彩差异。全屏闪光或强烈变色可能触发回退，颜色和布局接近的硬切、渐变与叠化可能漏检。已知跳转、换源或长时间暂停后，仍建议显式重置历史。
 
@@ -190,7 +219,7 @@ cmake --build demo-vk --config Release
 ## D3D11 和 GameFrame 对接顺序
 
 1. 在 `src/common/types.h` 的 `FrameGenerationModel` 新增独立值，保留原编号。在控制器、配置读写、QML 及 `FramePlayback` 工厂中注册。新建继承 `FrameInterpolator` 的适配器。要启用零队列低延迟策略，需同步检查 `lowLatencyOpticalFlow()` 及相关调度分支。
-2. 在拥有即时上下文的线程，给每个视频源创建一个流。传入 `graphics.device.Get()`，禁用 D3D11_CREATE_DEVICE_SINGLETHREADED，因为内部需录制延迟上下文。所有操作串行执行。用 `getCaps` 确认支持 `FXRT_CAP_FLOW`，按上方合成档位填写配置，调用 `create` 创建流，再用 `queryFormat` 验证输入输出格式。
+2. 在拥有即时上下文的线程，给每个视频源创建一个流。传入 `graphics.device.Get()`，旧版 DLL 需要禁用 `D3D11_CREATE_DEVICE_SINGLETHREADED`，v0.8.3 可先用 `getCaps` 验证单线程设备。所有操作串行执行。用 `getCaps` 确认支持 `FXRT_CAP_FLOW`，按上方合成档位填写配置，调用 `create` 创建流，再用 `queryFormat` 验证输入输出格式。
 3. 用 `GpuFrame.view.Get()` 作为 `current`，本地递增 `frameId`。若适配器没有采集时间戳，填 0 并沿用 `FramePlayback` 的重置逻辑。提供时间时应使用同源、递增的纳秒值，连续两个非零时间戳停止递增会重新预热。帧号仅作标识。跳转、暂停恢复、长间隔时调用 `reset` 或设置 `FXRT_RESET_BEFORE`。切换设备须销毁重建。
 4. 使用 `d3d::ComputeTexture` 备好带 SRV 和 UAV 的独立输出，最多五张。按下表填写输入。成功时按槽号递增将相应 SRV 交给 `InterpolatedFrames.generated`，原帧 B 放在 `real`。每个批次都保留原帧。预热或仅更新历史时生成数为零。宿主若已提前调用 reset 并跳过提交，下次会预热。
 5. 在宿主释放或改写输入前提交。SDK 会在同一即时上下文内先读取历史 A 和当前 B，再复制 B 覆盖私有历史。宿主需另行保证待呈现的 B 一直有效，必要时用 `d3d::CopyTexture` 留存。按在途批次数分配输出池，避免覆盖尚未消费的生成帧。提交成功只表示命令已排队。
