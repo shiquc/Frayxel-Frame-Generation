@@ -40,6 +40,12 @@ v0.8.0 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)�
 
 [下载 FluxScale](https://github.com/kldhsh123/FluxScale/releases) · [中文使用指南](https://github.com/kldhsh123/FluxScale/blob/main/readme/README.zh-CN.md) · [博主：开朗的火山河123 的 B 站主页](https://b23.tv/qoFEgpC)
 
+---
+
+**[FrameGen Manager-Next](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next)** 是一款 Windows 游戏帧生成管理工具，可扫描游戏库，为不同游戏部署和配置帧生成/超分方案，并支持一键还原。
+
+[下载 FrameGen Manager-Next](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next/releases/latest) · [中文项目说明](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next#readme) · [博主：老表是饭桶 的 B 站主页](https://space.bilibili.com/627382426)
+
 ## 从源码快速试用
 
 安装 Visual Studio C++ 桌面工具、Windows SDK 和 CMake 3.20+。在项目根目录构建 D3D11 命令行工具，用两张同尺寸图片试一次 4× 帧生成。
