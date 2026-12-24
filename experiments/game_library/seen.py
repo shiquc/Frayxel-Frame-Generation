@@ -44,9 +44,10 @@ def main():
         index = {r['sha256']: r for r in csv.DictReader(f)}
     with (Path(__file__).parents[1] / 'hdr_display/clips.csv').open(encoding='utf8') as f:
         index.update({r['sha256']: r for r in csv.DictReader(f)})
-    paths = sorted(args.file.rglob('*.mp4')) if args.file.is_dir() else [args.file]
+    paths = sorted(p for p in args.file.rglob('*') if p.is_file() and p.suffix.lower() in ('.h264', '.mp4')) \
+        if args.file.is_dir() else [args.file]
     if not paths:
-        p.error('No MP4 files')
+        p.error('No MP4 or H.264 files')
     for path in paths:
         h = hashlib.sha256()
         with path.open('rb') as stream:

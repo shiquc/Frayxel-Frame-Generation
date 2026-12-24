@@ -1,13 +1,13 @@
 # 游戏录像与查重
 
-[已测清单](tested.csv)合并 26 段录像。包含早期 8 段、下方补充集 13 段、OpenRA 三段和 Factorio 两段。不同录像分行，游戏相同也保留各自指纹。先查文件，再对照游戏名和画面。新实验优先换镜头，已有片段只做有明确目的的回归。
+[已测清单](tested.csv)合并 36 段录像，其中 10 段为[三档发布后的游戏实测](../showcase080/)，编号为 showcase-0 至 showcase-9。原 26 段包含早期 8 段、下方补充集 13 段、OpenRA 三段和 Factorio 两段。不同录像分行，游戏相同也保留各自指纹。先查文件，再对照游戏名和画面。新实验优先换镜头，已有片段只做有明确目的的回归。
 
 ~~~powershell
 python -m experiments.game_library.seen $clips
 python -m experiments.game_library.seen "$clips/5.mp4" --span 220 224
 ~~~
 
-目录递归查 MP4，也可指定单文件。KNOWN 表示已登记，改名仍可认出。指定首尾帧时，EXACT、OVERLAP、USED_FRAME 分别表示相同窗口、窗口交叠、用过其中的单帧。KNOWN_CLIP_UNCONFIRMED_RANGE 表示已知录像但区间不确定。UNLISTED_HASH 仍需排除重编码或重新剪辑的旧画面。
+目录递归查 MP4 和 H.264 裸流，也可指定单文件。KNOWN 表示已登记，改名仍可认出。指定首尾帧时，EXACT、OVERLAP、USED_FRAME 分别表示相同窗口、窗口交叠、用过其中的单帧。KNOWN_CLIP_UNCONFIRMED_RANGE 表示已知录像但区间不确定。UNLISTED_HASH 仍需排除重编码或重新剪辑的旧画面。
 
 帧号从 0 起，含首尾。新增测试同步更新清单，场景、结论及数据放在各自实验页。
 

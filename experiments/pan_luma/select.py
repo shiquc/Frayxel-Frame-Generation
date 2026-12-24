@@ -28,7 +28,7 @@ def inputs(root):
         assert row["id"] not in seen
         seen.add(row["id"])
         yield path, row
-    assert len(seen) == len(ledger) == 26
+    assert len(seen) == 26  # Fixed historical cohort, independent of new recordings.
 
 
 def motion(seq):
