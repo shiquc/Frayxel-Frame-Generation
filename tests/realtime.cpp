@@ -168,6 +168,27 @@ void resizeAndOptions(Host& host) {
     }
 }
 
+void performanceSizes(Host& host) {
+    FxRtConfig11 config{sizeof(config)};
+    config.shaderVariant = FXRT_PERFORMANCE;
+    config.options = FXRT_HALF_FLOW;
+    auto stream = open(host, config);
+    UINT id = 0;
+    // Half flow starts at 40. Two active search levels start at 79.
+    for (UINT h : {39u, 40u, 78u, 79u, 80u, 159u, 78u}) {
+        Pair p(host, 321, h);
+        Pixels pixels(p.w*h*4, 255);
+        p.upload(pixels, pixels);
+        FxRtInput11 in{sizeof(in), 0, 2, 1, ++id, 0, p.a.Get(), {p.output.Get()}};
+        FxRtResult11 result{sizeof(result)};
+        expect(api.submit(stream.get(), &in, &result), FXRT_WARMUP);
+        in.current = p.b.Get();
+        in.frameId = ++id;
+        expect(api.submit(stream.get(), &in, &result), FXRT_OK);
+        p.compare(pixels);
+    }
+}
+
 void phases(Host& host, UINT variant) {
     FxRtConfig11 c{sizeof(c)};
     c.shaderVariant = variant;
@@ -343,7 +364,8 @@ int main(int argc, char** argv) try {
             hdr(host, FXRT_BALANCED);
         }
         modelAndFormat(host);
-        if (!performance) resizeAndOptions(host);
+        if (performance) performanceSizes(host);
+        else resizeAndOptions(host);
         sequence(host, performance);
     }
     return 0;

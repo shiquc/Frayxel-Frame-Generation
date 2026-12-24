@@ -53,9 +53,13 @@ int wmain(int argc, wchar_t** argv) try {
         }
         out << "}};\n";
     }
-    auto balanced = fxshader::compile(fxshader::readSource(argv[3]), fxshader::Luma, true);
+    const auto source = fxshader::readSource(argv[3]);
+    auto balanced = fxshader::compile(source, fxshader::Luma, true);
     out << "#define FX_EMBED_BALANCED 1\n";
     emit(out, "balancedLuma", balanced->GetBufferPointer(), balanced->GetBufferSize());
+    auto half = fxshader::compile("#define FX_HALF_FLOW 1\n" + source, fxshader::Luma, true);
+    out << "#define FX_EMBED_COMPACT_HALF 1\n";
+    emit(out, "compactHalfLuma", half->GetBufferPointer(), half->GetBufferSize());
     out << "}\n";
     std::ofstream file;
     file.exceptions(std::ios::failbit | std::ios::badbit);

@@ -107,8 +107,13 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
         ((c->options & FXRT_WIDE_MOTION) && fxSetWideMotion(gpu, 1)) ||
         fxSetPixelArt(gpu, !!(c->options & FXRT_PIXEL_ART)))
         return failure(d, fxLastError());
-    if (balanced && color == FX_COLOR_SDR && !fx11::enableBalanced(gpu))
-        return fail(FXRT_UNSUPPORTED, "Balanced luminance unavailable on this device");
+    const bool compactHalf = c->shaderVariant == FXRT_PERFORMANCE && (c->options & FXRT_HALF_FLOW) &&
+                             !c->lumaMode && !s->pixelArt;
+    if (color == FX_COLOR_SDR && (balanced || compactHalf)) {
+        // Existing performance callers can still use FP16 on older devices.
+        if (!fx11::enableCompactLuma(gpu) && balanced)
+            return fail(FXRT_UNSUPPORTED, "Balanced luminance unavailable on this device");
+    }
     s->timed = (c->options & FXRT_TIMING) != 0;
     if (s->timed) {
         if (!(caps.flags & FXRT_CAP_TIMING)) return fail(FXRT_UNSUPPORTED, "GPU timestamps unavailable");

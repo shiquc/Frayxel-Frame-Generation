@@ -62,7 +62,7 @@
 | [D3D12 与 Vulkan 分层亮度](native_luma/) | 两卡标准档 SDR 耗时均下降，个别帧有局部退步 | `native_luma` |
 | [快速横移与亮度精度](pan_luma/) | 合并前两层计算的方案用于 v0.8.0 平衡档，重复纹理仍需验证 | `pan_luma` |
 | [十款游戏标准与平衡档对照](showcase080/) | 640 批中 1 批平方误差增加超过 1%，两卡 4× 复测均省时 | `showcase080` |
-| [性能档半分辨率亮度](half_luma/) | 最细两层使用 UNORM8 在两卡均省时，保留为 D3D11 SDR 候选 | `half_luma` |
+| [性能档半分辨率亮度](half_luma/) | 最细两层使用 UNORM8 的方案用于 v0.8.1 实时性能档 | `half_luma` |
 | [GPU 分块访问](fusion081/) | 暂缓 | `fusion081` |
 | [D3D11 窗口呈现](presentation/) | 60 Hz 实测 | `presentation` |
 | [HDR 窗口呈现](hdr_display/) | 两种格式已呈现，观感未评价 | `hdr_display` |

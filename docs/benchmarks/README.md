@@ -6,6 +6,7 @@
 
 | 主题 | 版本 | 明细 |
 | --- | --- | --- |
+| [半分辨率性能档](half_luma/) | v0.8.1 | [三后端回归与三档计时](half_luma/results/) |
 | [标准、平衡和性能](balanced/) | v0.8.0 | [三后端回归与 D3D11 耗时](balanced/results/) |
 | [任意时刻插帧](timestamps/) | v0.7.5 | [位置、兼容性与耗时](timestamps/results/) |
 | [HDR](hdr/) | v0.7.4 | [scRGB 与 HDR10](hdr/results/) |

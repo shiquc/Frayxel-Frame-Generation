@@ -16,7 +16,8 @@ class PackageTests(unittest.TestCase):
         folder = sdk.ROOT / "packages"
         versions, extra = sdk.plan(folder)
         self.assertEqual(extra, [])
-        self.assertEqual(len(versions), 3)
+        self.assertEqual(set(versions), set(versions[:3]) | sdk.PINNED)
+        self.assertGreaterEqual(len(versions), 3)
         page = (folder / "README.md").read_text(encoding="utf8")
         for path in folder.glob("*.zip"):
             self.assertIn(f"({path.name})", page)
@@ -25,13 +26,13 @@ class PackageTests(unittest.TestCase):
     def test_numeric_order_and_incomplete_release(self, verify):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for version in ("0.7.8", "0.7.9", "0.7.10", "0.8.0"):
+            for version in ("0.7.5", "0.7.8", "0.7.9", "0.7.10", "0.8.0"):
                 for suffix in ("", "-D3D11", "-D3D12", "-Vulkan"):
                     (root / f"Frayxel-SDK-{version}{suffix}-win64.zip").touch()
             (root / "Frayxel-SDK-0.9.0-dev1-win64.zip").touch()
             keep, old = sdk.plan(root)
-            self.assertEqual(keep, ["0.8.0", "0.7.10", "0.7.9"])
-            self.assertEqual(verify.call_count, 12)
+            self.assertEqual(keep, ["0.8.0", "0.7.10", "0.7.9", "0.7.5"])
+            self.assertEqual(verify.call_count, 16)
             self.assertEqual(len(old), 5)
             (root / "Frayxel-SDK-0.8.0-D3D12-win64.zip").unlink()
             with self.assertRaisesRegex(ValueError, "Incomplete"):

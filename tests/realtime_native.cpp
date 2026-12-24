@@ -430,6 +430,14 @@ struct Test : Host {
             auto high = frame(14, 15, 2, 1);
             compare(high, baseline(14, 15, 2), 1);
         }
+        start(FXRT_PERFORMANCE);
+        for (U height : {39u, 40u, 78u, 79u, 80u, 159u, 78u}) {
+            resize(321, height, rgba);
+            frame(0, 1, 4, 0, FXRT_RESET_BEFORE);
+            auto full = frame(1, 2, 4, 7);
+            frame(0, 1, 4, 0, FXRT_RESET_BEFORE);
+            compare(frame(1, 2, 4, 5), full, 5);
+        }
         resize(813, 183, rgba);
         for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) {
             start(variant);

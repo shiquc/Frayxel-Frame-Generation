@@ -46,7 +46,8 @@ inline int32_t configure(const FxRtConfig *c, Variants &v) {
          !!(c->options & FXRT_WIDE_MOTION)};
     if (c->options & FXRT_SCRGB) v.color = FX_COLOR_SCRGB;
     if (c->options & FXRT_HDR10_PQ) v.color = FX_COLOR_HDR10_PQ;
-    v.balanced = c->shaderVariant == FXRT_BALANCED && v.color == FX_COLOR_SDR;
+    v.compactLuma = v.color == FX_COLOR_SDR &&
+                    (c->shaderVariant == FXRT_BALANCED || (v.performance && v.half));
     return FXRT_OK;
 }
 

@@ -127,16 +127,17 @@ struct Frames {
         return compact ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R16G16_FLOAT;
     }
 
-    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages, int lumaMode, bool half, bool balanced)
+    Frames(ID3D11Device* d, UINT w, UINT h, bool cpuImages, int lumaMode, bool half, bool compact)
         : mode(lumaMode) {
         if (cpuImages) transfers = std::make_unique<Transfers>(d, w, h);
-        if (balanced && std::min(w, h) >= 40)
-            halfSource = Texture(d, (w + 1) / 2, (h + 1) / 2, DXGI_FORMAT_R16G16_FLOAT, readWrite);
+        const UINT fineW = half ? (w + 1) / 2 : w, fineH = half ? (h + 1) / 2 : h;
+        if (compact && std::min(fineW, fineH) >= 40)
+            halfSource = Texture(d, (fineW + 1) / 2, (fineH + 1) / 2, DXGI_FORMAT_R16G16_FLOAT, readWrite);
         for (;;) {
             // Keep the original dimensions even when motion starts at level 1.
             if (half && levels.empty() && std::min(w,h) >= 40)
                 levels.emplace_back(w, h);
-            else if (halfSource.resource && levels.size() < 2)
+            else if (halfSource.resource && levels.size() < (half ? 3u : 2u))
                 levels.emplace_back(d, w, h, DXGI_FORMAT_R8G8_UNORM);
             else
                 levels.emplace_back(d, w, h, lumaFormat(mode, levels.size()));
@@ -266,7 +267,7 @@ struct FxContext {
     std::unique_ptr<Frames> frames;
     ComPtr<ID3D11ComputeShader> sprite, wideCoarse;
     ComPtr<ID3D11ComputeShader> halfLuma, halfRefine, halfFlow, halfPair, halfRgb, halfRgbPair;
-    ComPtr<ID3D11ComputeShader> balancedLuma;
+    ComPtr<ID3D11ComputeShader> compactLuma;
     bool useHalf = false;
     enum class PanMode { Automatic, Local, Wide };
     PanMode panMode = PanMode::Automatic;
@@ -397,7 +398,7 @@ struct FxContext {
             throw std::invalid_argument("Invalid image dimensions");
         if (!frames || frames->levels[0].width != w || frames->levels[0].height != h)
             frames = std::make_unique<Frames>(device.Get(), w, h, !immediate, lumaMode, useHalf && pure,
-                                              balancedLuma != nullptr);
+                                              compactLuma != nullptr);
         else if (frames->mode != lumaMode)
             frames->updateLuma(device.Get(), lumaMode);
         auto& full = frames->levels.front();
@@ -427,13 +428,14 @@ struct FxContext {
         return useHalf && pure && frames->levels.size() > 1 ? 1 : 0;
     }
 
-    void prepareBalancedLuma() {
+    void prepareCompactLuma(size_t first) {
         const auto& full = frames->levels[0];
-        const auto& mid = frames->levels[1];
+        const auto& fine = frames->levels[first];
+        const auto& mid = frames->levels[first + 1];
         ID3D11UnorderedAccessView* extra[]{mid.luma.uav.Get(), frames->halfSource.uav.Get()};
         ctx->CSSetUnorderedAccessViews(1, 2, extra, nullptr);
-        run(balancedLuma.Get(), {full.width, full.height}, (mid.width + 7) / 8, (mid.height + 7) / 8,
-            nullptr, nullptr, 0, full.luma.uav.Get());
+        run(compactLuma.Get(), {fine.width, fine.height, full.width, full.height},
+            (mid.width + 7) / 8, (mid.height + 7) / 8, nullptr, nullptr, 0, fine.luma.uav.Get());
         ID3D11UnorderedAccessView* clear[2]{};
         ctx->CSSetUnorderedAccessViews(1, 2, clear, nullptr);
     }
@@ -449,9 +451,9 @@ struct FxContext {
         const auto& full = frames->levels.front();
         size_t start = first;
         if (frames->halfSource.resource) {
-            prepareBalancedLuma();
+            prepareCompactLuma(first);
             previous = frames->halfSource.srv.Get();
-            start = 2;
+            start = first + 2;
         }
         for (size_t i = start; i < frames->levels.size(); ++i) {
             auto& level = frames->levels[i];
@@ -681,14 +683,22 @@ int fxSetPixelArt(FxContext* context, int enabled) {
     }
 }
 
-bool fx11::enableBalanced(FxContext* context) {
+bool fx11::enableCompactLuma(FxContext* context) {
     // Historical probes also compile this file with older shader bundles.
 #ifdef FX_EMBED_BALANCED
     auto* device = context->device.Get();
     constexpr UINT required = FX_SDR_INPUT | FX_SDR_OUTPUT;
     if ((queryUsage(device, DXGI_FORMAT_R8G8_UNORM) & required) != required) return false;
+    if (context->useHalf) {
+#ifdef FX_EMBED_COMPACT_HALF
+        return SUCCEEDED(device->CreateComputeShader(fxshader::compactHalfLuma, sizeof(fxshader::compactHalfLuma),
+                                                      nullptr, &context->compactLuma));
+#else
+        return false;
+#endif
+    }
     return SUCCEEDED(device->CreateComputeShader(fxshader::balancedLuma, sizeof(fxshader::balancedLuma),
-                                                  nullptr, &context->balancedLuma));
+                                                  nullptr, &context->compactLuma));
 #else
     return false;
 #endif

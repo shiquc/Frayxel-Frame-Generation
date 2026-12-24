@@ -1,6 +1,6 @@
 # Frayxel Frame Generation
 
-[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [三档实测](docs/benchmarks/balanced/)
+[作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [三档实测](docs/benchmarks/half_luma/)
 
 ![Frayxel 4× 游戏插帧对比：上排为行驶中的赛车，下排为墙上的雪人标志。每排从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B。](docs/images/fxfg-4x-gameplay.webp)
 
@@ -8,7 +8,7 @@
 
 ## 下载与接入
 
-**[下载 v0.8.0 完整 SDK](packages/Frayxel-SDK-0.8.0-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.0-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.0-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.0-Vulkan-win64.zip)
+**[下载 v0.8.1 完整 SDK](packages/Frayxel-SDK-0.8.1-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.1-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.1-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.1-Vulkan-win64.zip)
 
 [最新三个正式版本及永久保留的稳定版 v0.7.5](packages/)均提供完整包及单后端包。开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
@@ -16,17 +16,17 @@
 | --- | --- | --- | ---: | ---: |
 | 标准（默认） | 优先保留运动细节 | 全分辨率（FP16 + FP32） | 1 | 1 |
 | 平衡 | 降低 SDR 亮度数据的读写开销 | 全分辨率（FP16 + FP32 + UNORM8） | 0.9996 | 约 1.17× |
-| 性能 | 高分辨率或 GPU 预算有限 | 半分辨率（FP16 + FP32），输出保持原尺寸 | 0.9108 | 约 1.54× |
+| 性能 | 高分辨率或 GPU 预算有限 | 半分辨率（FP16 + FP32 + UNORM8），输出保持原尺寸 | 0.9110 | 约 1.62× |
 
-[实测估算](docs/benchmarks/balanced/)以标准档为 1，两列均越高越好。画质指数为标准档与各档的总平方误差之比，覆盖 26 段 SDR 录像、两张显卡、三个后端的 2× 和 4×，不能直接换算成肉眼画质损失。
+[实测估算](docs/benchmarks/half_luma/)以标准档为 1，两列均越高越好。画质指数为标准档与各档的总平方误差之比，覆盖 26 段 SDR 录像、两张显卡、三个后端的 2× 和 4×，不能直接换算成肉眼画质损失。
 
-性能只统计插帧 GPU 耗时。T600 和 AMD Radeon 核显在 D3D11 1080p 下各测 3 个场景、2×～6× 共 5 个倍率。每组先用标准档耗时中位数除以对应档位耗时中位数，再取 30 组比值的中位数。实测范围为平衡档 1.09×～1.36×、性能档 1.19×～1.83×，其他显卡和场景可能更低。
+性能只统计插帧 GPU 耗时。T600 和 AMD Radeon 核显在 D3D11 1080p 下各测 3 个场景、2×～6× 共 5 个倍率。每组先用标准档耗时中位数除以对应档位耗时中位数，再取 30 组比值的中位数。实测范围为平衡档 1.08×～1.36×、性能档 1.28×～2.18×，其他显卡和场景可能更低。
 
-平衡档仅在 SDR 最细两层用 UNORM8 存储搜索亮度。
+平衡档和性能档仅在 SDR 下用 UNORM8 存储最细两层的搜索亮度。HDR10 PQ 和 scRGB 沿用原精度。
 
-v0.8.0 为三个后端的 V2 实时接口新增[平衡档](docs/integration.md#合成档位)。更新头文件和 DLL 后，设置 `shaderVariant = FXRT_BALANCED` 即可启用。HDR 下沿用标准档精度。
+v0.8.1 更新三个后端的 V2 [性能档](docs/integration.md#合成档位)。已使用 `FXRT_PERFORMANCE` 和 `FXRT_HALF_FLOW`、且 `lumaMode = 0` 的宿主只需更新 DLL。标准档和平衡档保持不变。
 
-v0.8.0 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)，例如 18%、47%、76%。沿用五输出槽 V2，支持 SDR 和 [HDR](docs/integration.md#hdr-接入)。V1 宿主需更新头文件和 DLL，改用 `FXRT_ABI_V2` 并重新编译。
+v0.8.1 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)，例如 18%、47%、76%。沿用五输出槽 V2，支持 SDR 和 [HDR](docs/integration.md#hdr-接入)。V1 宿主需更新头文件和 DLL，改用 `FXRT_ABI_V2` 并重新编译。
 
 标准和平衡档共用[遮挡边缘取色](docs/integration.md#遮挡边缘取色)、[固定亮色准星、血条和文字保护](docs/integration.md#彩色-hud-保护)及[快速横移优化](docs/integration.md#快速横移)。三档均支持[自动转场检测](docs/integration.md#自动转场检测)。
 
@@ -82,7 +82,7 @@ The image above shows 4× generation in Standard mode. From left to right, each 
 
 ### Download and integration
 
-**[Download the full v0.8.0 SDK](packages/Frayxel-SDK-0.8.0-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.0-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.0-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.0-Vulkan-win64.zip)
+**[Download the full v0.8.1 SDK](packages/Frayxel-SDK-0.8.1-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.1-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.1-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.1-Vulkan-win64.zip)
 
 The [three latest releases and the permanently retained stable release v0.7.5](packages/) are available as full SDKs and individual backend packages. Each package includes DLLs, headers, import libraries, CMake configuration files, and examples. See the [integration guide](docs/integration.md) for backend requirements. The host application handles capture, frame scheduling, and presentation.
 
@@ -90,17 +90,17 @@ The [three latest releases and the permanently retained stable release v0.7.5](p
 | --- | --- | --- | ---: | ---: |
 | Standard (default) | Preserving motion detail | Full resolution (FP16 + FP32) | 1 | 1 |
 | Balanced | Reducing SDR luminance bandwidth | Full resolution (FP16 + FP32 + UNORM8) | 0.9996 | ≈1.17× |
-| Performance | High resolutions or a limited GPU budget | Half resolution (FP16 + FP32), full-resolution output | 0.9108 | ≈1.54× |
+| Performance | High resolutions or a limited GPU budget | Half resolution (FP16 + FP32 + UNORM8), full-resolution output | 0.9110 | ≈1.62× |
 
 Both indices use Standard as 1. Higher is better. Quality divides the total squared error of Standard by that of each mode across 26 SDR clips, two GPUs and three backends at 2× and 4×. It does not measure perceived quality loss.
 
-Speed covers GPU frame generation time only. At 1080p in D3D11, we tested the T600 and integrated AMD Radeon GPU across three scenes and five multipliers (2×–6×). For each combination, we divided the median Standard time by the median time for the selected mode. The table reports the median of these 30 ratios. Results ranged from 1.09× to 1.36× for Balanced and 1.19× to 1.83× for Performance. Other GPUs and scenes may see smaller gains.
+Speed covers GPU frame generation time only. At 1080p in D3D11, we tested the T600 and integrated AMD Radeon GPU across three scenes and five multipliers (2×–6×). For each combination, we divided the median Standard time by the median time for the selected mode. The table reports the median of these 30 ratios. Results ranged from 1.08× to 1.36× for Balanced and 1.28× to 2.18× for Performance. Other GPUs and scenes may see smaller gains.
 
-Balanced uses UNORM8 only to store search luminance at the two finest SDR levels.
+Balanced and Performance use UNORM8 for the two finest search luminance levels in SDR. HDR10 PQ and scRGB retain their previous precision.
 
-Version 0.8.0 adds Balanced to the V2 real-time API on all three backends. Update the headers and DLLs and set `shaderVariant = FXRT_BALANCED`. HDR retains Standard precision. See the [quality and timing results](docs/benchmarks/balanced/).
+Version 0.8.1 updates the V2 Performance preset on all three backends. Hosts already using `FXRT_PERFORMANCE` with `FXRT_HALF_FLOW` and `lumaMode = 0` only need to update the DLL. Standard and Balanced are unchanged. See the [quality and timing results](docs/benchmarks/half_luma/).
 
-With v0.8.0, you can [choose when to generate each frame](docs/integration.md#任意时刻插帧). For example, a single request can generate frames at 18%, 47%, and 76% of the interval between A and B. The V2 API provides five output slots and supports SDR, [scRGB, and HDR10 PQ](docs/integration.md#hdr-接入). To migrate from V1, update the headers and DLLs, switch to `FXRT_ABI_V2`, and rebuild your application.
+With v0.8.1, you can [choose when to generate each frame](docs/integration.md#任意时刻插帧). For example, a single request can generate frames at 18%, 47%, and 76% of the interval between A and B. The V2 API provides five output slots and supports SDR, [scRGB, and HDR10 PQ](docs/integration.md#hdr-接入). To migrate from V1, update the headers and DLLs, switch to `FXRT_ABI_V2`, and rebuild your application.
 
 Standard and Balanced share [color selection at occlusion edges](docs/integration.md#遮挡边缘取色), protection for [stationary HUD elements](docs/integration.md#彩色-hud-保护), and extended motion search during [fast horizontal pans](docs/integration.md#快速横移). All three modes support [automatic scene cut detection](docs/integration.md#自动转场检测).
 

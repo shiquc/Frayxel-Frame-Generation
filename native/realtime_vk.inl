@@ -215,12 +215,13 @@ int32_t createVk(VkPhysicalDevice gpu, VkDevice d, U family, const FxRtConfig *c
     if (auto rc = rt::configure(c, v)) return rc;
     FxRtCaps caps{sizeof(caps)};
     if (auto rc = capsVk(gpu, d, family, &caps)) return rc;
-    if (v.balanced) {
+    if (v.compactLuma) {
         VkFormatProperties luma{};
         vkGetPhysicalDeviceFormatProperties(gpu, vkFormats[ByteLuma], &luma);
         constexpr auto required = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                                   VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-        if ((luma.optimalTilingFeatures & required) != required)
+        v.compactLuma = (luma.optimalTilingFeatures & required) == required;
+        if (!v.compactLuma && !v.performance)
             return rt::fail(FXRT_UNSUPPORTED, "Balanced luminance unavailable on this device");
     }
     auto s = std::make_unique<FxRtStreamVk>(gpu, d);

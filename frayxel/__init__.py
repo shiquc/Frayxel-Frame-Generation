@@ -1,6 +1,6 @@
 """Frayxel Frame Generation: two RGB images in, D3D11, D3D12 and Vulkan support 2x to 6x."""
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 
 from .core import interpolate
 from .model import load_model
