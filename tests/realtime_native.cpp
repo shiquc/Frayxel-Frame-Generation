@@ -53,6 +53,7 @@ struct Test : Host {
         require(info.flags & FXRT_CAP_BALANCED, "Missing balanced support");
 #ifndef SAMPLE_VULKAN
         require(info.flags & FXRT_CAP_TYPED_VIEWS, "Missing typed views");
+        require(info.flags & FXRT_CAP_ENHANCED_HUD_PROTECTION, "Missing enhanced HUD capability");
 #endif
         timed = (info.flags & FXRT_CAP_TIMING) != 0;
         start();
@@ -188,6 +189,9 @@ struct Test : Host {
                     r.previousId == previous && r.currentId == id && r.validMask == (previous ? mask : 0),
                 "frame status/IDs/mask");
         require(api.reset(stream) == FXRT_NOT_READY, "reset of staged slot");
+#ifndef SAMPLE_VULKAN
+        require(fxSetEnhancedHudProtectionD3D12(stream, 1) == FXRT_NOT_READY, "HUD change during staged slot");
+#endif
         if (cancel) {
             discard();
             ok(api.cancel(stream, in.slot), api);
@@ -375,7 +379,36 @@ struct Test : Host {
         vkFreeMemory(d, oldMem, nullptr);
 #endif
     }
+#ifndef SAMPLE_VULKAN
+    void enhancedHud() {
+        // With the opt-in disabled, the original realtime output agrees with
+        // the unchanged dual-frame path. Changing the option preserves IDs,
+        // input history and fixed/arbitrary phase contracts.
+        require(fxSetEnhancedHudProtectionD3D12(nullptr, 1) == FXRT_INVALID,
+                "null HUD stream");
+        resize(253, 141, rgba);
+        start();
+        require(fxSetEnhancedHudProtectionD3D12(stream, 2) == FXRT_INVALID,
+                "invalid HUD option");
+        frame(0, 1, 3, 0);
+        compare(frame(1, 2, 3, 3), baseline(1, 2, 3), 3);
+        ok(fxSetEnhancedHudProtectionD3D12(stream, 1), api);
+        auto enabled = frame(2, 3, 3, 3);
+        const FxRtPhases custom{2, {0.2f, 0.7f}};
+        frame(3, 4, 3, 3, 0, false, fillRow, &custom);
+        ok(fxSetEnhancedHudProtectionD3D12(stream, 0), api);
+        compare(frame(4, 5, 3, 3), baseline(4, 5, 3), 3);
+        start();
+        ok(fxSetEnhancedHudProtectionD3D12(stream, 1), api);
+        frame(0, 2, 3, 0);
+        compare(frame(2, 3, 3, 3), enabled, 3);
+    }
+#endif
     void run() {
+#ifndef SAMPLE_VULKAN
+        enhancedHud();
+        start();
+#endif
         FxRtConfig bad{sizeof(bad)};
         Stream* unused = nullptr;
         bad.shaderVariant = FXRT_BALANCED;

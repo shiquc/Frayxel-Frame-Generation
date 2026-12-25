@@ -164,7 +164,7 @@ int32_t caps12(ID3D12CommandQueue *q, FxRtCaps *out) try {
         return rt::fail(FXRT_UNSUPPORTED, "Requires Direct/Compute and shader model 6.0");
     UINT64 hz = 0;
     out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES |
-                 FXRT_CAP_TYPED_VIEWS;
+                 FXRT_CAP_TYPED_VIEWS | FXRT_CAP_ENHANCED_HUD_PROTECTION;
     if (SUCCEEDED(q->GetTimestampFrequency(&hz)) && hz) out->flags |= FXRT_CAP_TIMING;
     D3D12_FEATURE_DATA_FORMAT_SUPPORT luma{dxgiFormats[ByteLuma]};
     if (SUCCEEDED(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &luma, sizeof(luma))) &&
@@ -213,6 +213,15 @@ int32_t submitted12(FxRtStream12 *s, U i, ID3D12Fence *fence, uint64_t value) tr
     return rt::exception();
 }
 } // namespace
+
+int32_t fxSetEnhancedHudProtectionD3D12(FxRtStream12 *s, U enabled) {
+    if (!s || enabled > 1) return rt::fail(FXRT_INVALID, "Expected stream and boolean HUD protection");
+    if (s->staged != FXRT_SLOT_COUNT) return FXRT_NOT_READY;
+    // The following record discards only idle stale layouts. Submitted layouts
+    // retain their resources; the previous real image/history is unchanged.
+    s->gpu.fx.variants.additionalHud = enabled != 0;
+    return FXRT_OK;
+}
 
 int32_t fxRecordPhasesD3D12(FxRtStream12 *s, const FxRtInput12 *in,
                               const FxRtPhases *phases, FxRtResult *out) {

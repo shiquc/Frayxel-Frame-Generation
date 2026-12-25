@@ -54,6 +54,11 @@ typedef int32_t (*FxRtRecordViews12Fn)(FxRtStream12*, const FxRtInput12*, uint32
 FX12_API int32_t fxRecordViewsD3D12(FxRtStream12*, const FxRtInput12*, uint32_t inputFormat,
     uint32_t outputFormat, const FxRtPhases*, FxRtResult*);
 
+// Optional enhanced game HUD protection. Default false. Serialize with record/submitted;
+// a staged, not yet submitted batch returns NOT_READY. History stays valid.
+typedef int32_t (*FxRtSetEnhancedHudProtection12Fn)(FxRtStream12*, uint32_t enabled);
+FX12_API int32_t fxSetEnhancedHudProtectionD3D12(FxRtStream12*, uint32_t enabled);
+
 FX12_API int32_t fxGetRealtimeApiD3D12(uint32_t requestedAbi, FxRtApi12 *api);
 #ifdef __cplusplus
 }

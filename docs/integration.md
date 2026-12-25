@@ -41,6 +41,18 @@ uint32_t version = getVersion ? getVersion() : 0;  // 0.8.2 = 0x00080002
 
 例如 `R8G8B8A8_TYPELESS` 输入和输出均传 `DXGI_FORMAT_R8G8B8A8_UNORM`。还支持 BGRA8、RGB10A2、RGBA16 对应的类型族。RGBA16 需明确选 UNORM 或 FLOAT，BGRA8 输入仍须输出 RGBA8。类型族、流的颜色编码或输出格式不匹配时拒绝提交。先用 `queryFormat` 查询有类型的视图格式。
 
+### D3D12 增强 HUD 保护（可选）
+
+设备报告 `FXRT_CAP_ENHANCED_HUD_PROTECTION` 时，可使用独立导出
+`fxSetEnhancedHudProtectionD3D12(stream, enabled)`（函数类型 `FxRtSetEnhancedHudProtection12Fn`，参数为 0 或 1）。
+默认关闭，保留原有 HUD 处理；开启后对已合成进颜色帧的固定／移动文字、交互提示及离散菜单选中状态进行额外保护。
+同一对输入提取一次局部轮廓及运动证据，多个插帧时刻复用；确认属于离散状态切换的区域采用较近原帧，恰好 50% 取 B，其他区域仍按原方式插值。
+
+在同一流的两个批次之间串行调用即可切换，不需要重建流或清空历史。已有尚未提交的录制返回 `FXRT_NOT_READY`，待 `submitted` 或 `cancel` 后重试；已提交的资源继续按围栏及 `retire` 约定回收。
+动态加载宿主先检查能力位，再从创建流的同一 DLL 查询可选导出；无需更新 V2 函数表。适用于 D3D12 实时纯光流 SDR、scRGB、HDR10 PQ；D3D11、Vulkan、双帧及其他入口的默认行为不变。
+
+额外检测会增加 GPU 开销；独立 HUD 图层能直接在插帧后合成时，仍优先使用独立图层。已经合成进画面的半透明彩色 HUD 或快速场景变化不一定能准确分离。
+
 ## 任意时刻插帧
 
 从 v0.7.5 起，三个后端各提供一个独立导出，原 V2 函数表和输入结构大小不变。使用同一条实时流，可逐批切换固定倍率和指定时刻。标准、平衡和性能档均支持纯光流 SDR、scRGB 和 HDR10 PQ。D3D11 的模型与像素画模式不支持该扩展。原双帧、CPU 图片和命令行入口继续使用固定倍率。

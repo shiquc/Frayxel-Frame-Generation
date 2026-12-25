@@ -17,6 +17,9 @@ Texture2D<float4> imageA : register(t0);
 Texture2D<float4> imageB : register(t1);
 Texture2D<float2> luma : register(t2);
 Texture2D<float4> vectors : register(t3);
+#ifdef FX_PAIR_HUD
+Texture2D<float4> hudMotion : register(t2);
+#endif
 StructuredBuffer<uint> indices : register(t4);
 SamplerState linearClamp : register(s0);
 #ifdef __spirv__
@@ -141,7 +144,15 @@ void detectCut(uint2 p : SV_GroupThreadID, uint lane : SV_GroupIndex) {
         // A strong hue change can leave luminance almost unchanged.
         float tint = max(avg.r, max(avg.g, avg.b)) - min(avg.r, min(avg.g, avg.b));
         bool cut = (avg.w > 0.115 && cutCount[0] >= 140 && distance >= 108) || tint > 0.32;
+#ifdef FX_PAIR_HUD
+        // A coarse inexpensive gate: only nearly static pairs merit the
+        // detailed localized selection-state analysis. The detailed pass
+        // checks stationary structure; this flag alone changes no output.
+        bool uiCandidate = !cut && avg.w > 0.00005 && avg.w < 0.035 && cutCount[0] < 30;
+        nextLuma[uint2(0, 0)] = float2(cut ? 1 : 0, uiCandidate ? 1 : 0);
+#else
         nextLuma[uint2(0, 0)] = float2(cut ? 1 : 0, 0);
+#endif
     }
 }
 #endif
@@ -688,7 +699,13 @@ struct Candidate {
     float4 f0;
     float4 f1;
     float3 rgb;
+#ifdef FX_PAIR_HUD
+    float2 samplePos;
+#endif
     float2 opposite;
+#ifdef FX_PAIR_HUD
+    float2 repairMix; // other endpoint on own trajectory, then same endpoint from the other trajectory
+#endif
 };
 
 // Timed pure flow uses weights 121 and 122 for the first phase.
@@ -753,6 +770,10 @@ Candidate warp(float2 p, bool reverse) {
 #else
     c.opposite = 2 * p - samplePos;
 #endif
+#ifdef FX_PAIR_HUD
+    c.repairMix = 0;
+    c.samplePos = samplePos;
+#endif
     c.rgb = colorAt(samplePos, reverse);
 #ifdef FX_HALF_FLOW
     // Only the pure-flow composer consumes these candidates.
@@ -804,11 +825,22 @@ float2 repairPair(inout Candidate a, inout Candidate b, float delta) {
     float uncertainty = saturate(16 * min(delta, min(errA, errB)) - 0.25);
     replaceA *= 1 - uncertainty * saturate(0.25 * b.f0.z - 0.25);
     replaceB *= 1 - uncertainty * saturate(0.25 * a.f0.z - 0.25);
+#ifdef FX_PAIR_HUD
+    a.repairMix.y = replaceA;
+    b.repairMix.y = replaceB;
+#endif
     a.rgb = lerp(a.rgb, fromB, replaceA);
     b.rgb = lerp(b.rgb, fromA, replaceB);
 #else
+#ifdef FX_PAIR_HUD
+    a.repairMix.y = repairWeight(errB, errA, mismatch);
+    b.repairMix.y = repairWeight(errA, errB, mismatch);
+    a.rgb = lerp(a.rgb, fromB, a.repairMix.y);
+    b.rgb = lerp(b.rgb, fromA, b.repairMix.y);
+#else
     a.rgb = lerp(a.rgb, fromB, repairWeight(errB, errA, mismatch));
     b.rgb = lerp(b.rgb, fromA, repairWeight(errA, errB, mismatch));
+#endif
 #endif
     // Reuse both opposite samples after repair. At the frame edge these
     // measure agreement with the clamped colors, not geometric visibility.
@@ -821,8 +853,15 @@ float2 repairPair(inout Candidate a, inout Candidate b, float delta) {
 #ifdef FX_CUSTOM_PHASES
     support *= saturate(6 * min(PHASE.x, PHASE.y));
 #endif
+#ifdef FX_PAIR_HUD
+    a.repairMix.x = errA < 1 ? support : 0;
+    b.repairMix.x = errB < 1 ? support : 0;
+    a.rgb = lerp(a.rgb, fromA, a.repairMix.x);
+    b.rgb = lerp(b.rgb, fromB, b.repairMix.x);
+#else
     a.rgb = lerp(a.rgb, fromA, errA < 1 ? support : 0);
     b.rgb = lerp(b.rgb, fromB, errB < 1 ? support : 0);
+#endif
 #endif
     return residual;
 }
@@ -868,6 +907,625 @@ bool colorStroke(uint2 p, float3 left, float3 right, float delta) {
         }
     }
     return false;
+}
+#endif
+
+#ifdef FX_PAIR_HUD
+// Fixed game HUD is often already baked into both endpoints. Protect
+// screen-space edges rather than only near-white and saturated ink, and
+// suppress the same ink when the motion field transports it elsewhere.
+// Compare in a bounded perceptual domain, including PQ code and scRGB.
+float3 hudSample(int2 p, bool reverse) {
+    p = clamp(p, int2(0, 0), int2(size) - 1);
+    float3 value = reverse ? imageB[p].rgb : imageA[p].rgb;
+#ifdef FX_HDR
+    if (!isPQ()) value = contrast(value);
+#endif
+    return value;
+}
+
+float hudMagnitude(float3 v) {
+    v = abs(v);
+    return max(v.r, max(v.g, v.b));
+}
+
+float hudEdge(float2 position) {
+    if (outside(position)) return 0;
+    int2 p = int2(round(position));
+    float3 centerA = hudSample(p, false), centerB = hudSample(p, true);
+    float temporal = hudMagnitude(centerA - centerB);
+    // Stable contrast edges survive the pan even over translucent UI.
+    // A large unwarped color mismatch is evidence against fixed ink.
+    [branch] if (temporal > 0.12) return 0;
+    float evidence = 0;
+    [unroll] for (int axis = 0; axis < 4; ++axis) {
+        int2 offset = axis == 0 ? int2(1, 0) : axis == 1 ? int2(-1, 0) : axis == 2 ? int2(0, 1) : int2(0, -1);
+        float3 edgeA = centerA - hudSample(p + offset, false);
+        float3 edgeB = centerB - hudSample(p + offset, true);
+        // Same position, same direction, and similar spatial edge in both
+        // source images. A single matching pixel is not sufficient.
+        float strength = min(hudMagnitude(edgeA), hudMagnitude(edgeB));
+        float disagreement = hudMagnitude(edgeA - edgeB);
+        evidence = max(evidence, strength - 1.4 * disagreement - 0.65 * temporal);
+    }
+    return saturate((evidence - 0.045) * 12.0);
+}
+
+// Match a compact, similarly colored stroke at a hypothesized independent
+// displacement. Comparing signed high-pass signals avoids locking a flat
+// background or declaring a matching pixel to be a widget.
+static const uint HUD_TILE = 12;
+
+// Compute the nonzero support of the exact stationary-edge test once per
+// frame pair. An 8x8 tile occupies two FP16 texels (one exact 8-bit row per
+// lane). Fusion only re-evaluates the original shader where support exists.
+groupshared uint edgeRows[8];
+[numthreads(8, 8, 1)] void hudEdgeMap(uint2 group : SV_GroupID, uint2 local : SV_GroupThreadID,
+                                      uint lane : SV_GroupIndex) {
+    if (local.x == 0) edgeRows[local.y] = 0;
+    GroupMemoryBarrierWithGroupSync();
+    uint2 pixel = group * 8 + local;
+    // Copy the small motion/state region from the completed spread texture.
+    // The support atlas is a separate UAV so each pass has one writer and
+    // the existing scratch state transition remains valid.
+    uint tw, th;
+    vectors.GetDimensions(tw, th);
+    if (all(pixel < uint2(tw, th))) nextVectors[pixel] = vectors.Load(int3(pixel, 0));
+    if (all(pixel < size) && hudEdge(float2(pixel)) > 0.0) InterlockedOr(edgeRows[local.y], 1u << local.x);
+    GroupMemoryBarrierWithGroupSync();
+    if (lane < 2) {
+        uint k = lane * 4;
+        nextVectors[uint2(group.x * 2 + lane, group.y + (size.y + HUD_TILE - 1) / HUD_TILE)] =
+            float4(edgeRows[k], edgeRows[k + 1], edgeRows[k + 2], edgeRows[k + 3]);
+    }
+} float hudFixedEdge(float2 p) {
+    if (outside(p)) return 0;
+    uint2 pixel = uint2(round(p));
+    uint2 tile = pixel / 8, local = pixel % 8;
+    float4 e = hudMotion.Load(int3(tile.x * 2 + local.y / 4, tile.y + (size.y + HUD_TILE - 1) / HUD_TILE, 0));
+    if ((uint(e[local.y % 4]) & (1u << local.x)) == 0) return 0;
+    return hudEdge(p);
+}
+
+float3 hudColor(float2 p, bool reverse) {
+    float2 uv = (p + 0.5) / size;
+    float3 c = reverse ? imageB.SampleLevel(linearClamp, uv, 0).rgb : imageA.SampleLevel(linearClamp, uv, 0).rgb;
+#ifdef FX_HDR
+    if (!isPQ()) c = contrast(c);
+#endif
+    return c;
+}
+
+float inkValue(float3 c) {
+    float hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b));
+#ifdef FX_HDR
+    const float threshold = 0.46;
+    const float chroma = 0.006;
+#else
+    const float threshold = 0.70;
+    const float chroma = 0.080;
+#endif
+    return saturate((lo - threshold) * 18) * saturate(1 - (hi - lo) / chroma);
+}
+
+struct HudPattern {
+    float3 value[25];
+    float ink[25];
+};
+
+float patternCost(HudPattern pattern, float2 p, float2 d, bool reverse) {
+    if (outside(p + d)) return 4;
+    float err = 0, den = 0;
+    [unroll] for (uint i = 0; i < 25; ++i) {
+        float2 offset = (float2(i % 5, i / 5) - 2) * 4;
+        float3 q = hudColor(p + offset + d, !reverse);
+        float a = pattern.ink[i], b = inkValue(q);
+        // Compare the white-ink occupancy itself, not the changing
+        // world behind a text label or button. Missing and extra ink
+        // both contribute; an all-white tile cannot win by itself.
+        float strength = max(a, b);
+        err += abs(a - b) + 0.45 * strength * hudMagnitude(q - pattern.value[i]);
+        den += strength;
+    }
+    return err / max(den, 0.5);
+}
+
+[numthreads(8, 8, 1)] void hudMotionTiles(uint2 id : SV_DispatchThreadID) {
+    uint tileWidth = (size.x + HUD_TILE - 1) / HUD_TILE;
+    uint tileHeight = (size.y + HUD_TILE - 1) / HUD_TILE;
+    if (id.x >= 2 * tileWidth || id.y >= tileHeight) return;
+    bool reverse = id.x >= tileWidth;
+    uint2 cell = uint2(id.x % tileWidth, id.y);
+    float2 p = min(float2(cell) * HUD_TILE + (HUD_TILE - 1) * 0.5, size - 1);
+#ifdef FX_AUTO_CUT
+    if (motion(p, reverse).x >= CUT_MOTION) {
+        nextVectors[id] = 0;
+        return;
+    }
+#endif
+    HudPattern pattern;
+    float3 lo = 10, hi = -10;
+    float ink = 0;
+    [unroll] for (uint i = 0; i < 25; ++i) {
+        float2 q = p + (float2(i % 5, i / 5) - 2) * 4;
+        pattern.value[i] = hudColor(q, reverse);
+        lo = min(lo, pattern.value[i]);
+        hi = max(hi, pattern.value[i]);
+        float w = inkValue(pattern.value[i]);
+        ink += w;
+        pattern.ink[i] = w;
+    }
+    float structure = hudMagnitude(hi - lo);
+    if (ink < 0.65 || ink > 23.0 || structure < 0.045) {
+        nextVectors[id] = 0;
+        return;
+    }
+    float2 v = motion(p, reverse);
+    float cost = patternCost(pattern, p, v, reverse), baseCost = cost;
+    float2 best = v;
+    float trial = patternCost(pattern, p, 0, reverse);
+    if (trial < cost) {
+        best = 0;
+        cost = trial;
+    }
+    // Independently track compact high-contrast shapes. The scene flow is
+    // only one hypothesis: the overlay can move at a different velocity.
+    const float matchLimit = 0.32;
+    [branch] if (cost > 0.004) {
+        [loop] for (int y = -2; y <= 2; ++y) {
+            [loop] for (int x = -2; x <= 2; ++x) {
+                if (x == 0 && y == 0) continue;
+                float2 d = float2(x, y) * 8;
+                float c = patternCost(pattern, p, d, reverse) + 0.00012 * length(d);
+                if (c < cost) {
+                    cost = c;
+                    best = d;
+                }
+            }
+        }
+        float2 coarse = best;
+        [loop] for (int y = -1; y <= 1; ++y) {
+            [loop] for (int x = -1; x <= 1; ++x) {
+                if (x == 0 && y == 0) continue;
+                float2 d = coarse + float2(x, y) * 3;
+                float c = patternCost(pattern, p, d, reverse);
+                if (c < cost) {
+                    cost = c;
+                    best = d;
+                }
+            }
+        }
+        coarse = best;
+        [loop] for (int y = -1; y <= 1; ++y) {
+            [loop] for (int x = -1; x <= 1; ++x) {
+                if (x == 0 && y == 0) continue;
+                float2 d = coarse + float2(x, y);
+                float c = patternCost(pattern, p, d, reverse);
+                if (c < cost) {
+                    cost = c;
+                    best = d;
+                }
+            }
+        }
+    }
+    // Strong, truly matching ink is useful even when its independent
+    // motion agrees with the nearby geometry. Ambiguous scene texture is
+    // rejected by the temporal match and reverse agreement in composition.
+    float confidence = saturate((matchLimit - cost) / matchLimit) * saturate(ink / 2);
+    // Match contrast across A and B against the same patch, with an
+    // occupancy-specific cost. Nearest exact shapes remain eligible.
+    confidence *= max(saturate((baseCost - cost) * 5), saturate((0.13 - cost) * 10));
+    // The fourth component is reserved for positively confirmed rigid shapes.
+    nextVectors[id] = float4(best, confidence, 0);
+}
+
+static const uint COMPONENT_TILE = 80;
+groupshared int2 componentLoA, componentHiA, componentLoB, componentHiB;
+groupshared uint componentCountA, componentCountB, componentCoarseA, componentCoarseB;
+groupshared uint componentMismatch[9], componentUnion[9];
+
+bool componentInk(int2 p, bool reverse) {
+    if (any(p < 0) || any(p >= int2(size))) return false;
+    float3 c = hudSample(p, reverse);
+    float hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b));
+#ifdef FX_HDR
+    return lo >= 0.48 && hi - lo < 0.004;
+#else
+    return lo >= 0.78 && hi - lo < 0.035;
+#endif
+}
+
+// Confirm a compact, uncut ink footprint by its whole two-frame
+// silhouette. This is a separate per-pair estimate; no previous HUD image or
+// hidden alpha layer is fabricated. A pixel-snapped shape can be transferred
+// at an integer displacement without blurring its rasterized text.
+[numthreads(8, 8, 1)] void hudComponents(uint2 group : SV_GroupID, uint lane : SV_GroupIndex) {
+    int2 center = int2(group) * COMPONENT_TILE + COMPONENT_TILE / 2;
+    int2 begin = max(0, center - 96), end = min(int2(size), center + 96);
+    if (lane == 0) {
+        componentLoA = componentLoB = int2(size);
+        componentHiA = componentHiB = -1;
+        componentCountA = componentCountB = componentCoarseA = componentCoarseB = 0;
+    }
+    if (lane < 9) {
+        componentMismatch[lane] = 0;
+        componentUnion[lane] = 0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    int2 coarseSpan = (end - begin + 7) / 8;
+    uint coarse0 = 0, coarse1 = 0;
+    for (uint i = lane; i < uint(coarseSpan.x * coarseSpan.y); i += 64) {
+        int2 q = begin + 8 * int2(i % coarseSpan.x, i / coarseSpan.x);
+        coarse0 += componentInk(q, false);
+        coarse1 += componentInk(q, true);
+    }
+    if (coarse0) InterlockedAdd(componentCoarseA, coarse0);
+    if (coarse1) InterlockedAdd(componentCoarseB, coarse1);
+    GroupMemoryBarrierWithGroupSync();
+    if (componentCoarseA < 2 || componentCoarseB < 2) {
+        if (lane == 0) {
+            nextVectors[uint2(group.x * 2, group.y)] = 0;
+            nextVectors[uint2(group.x * 2 + 1, group.y)] = 0;
+        }
+        return;
+    }
+    int2 l0 = int2(size), l1 = int2(size), h0 = -1, h1 = -1;
+    uint n0 = 0, n1 = 0;
+    int2 span = (end - begin + 1) / 2;
+    for (uint i = lane; i < uint(span.x * span.y); i += 64) {
+        int2 q = begin + 2 * int2(i % span.x, i / span.x);
+        if (componentInk(q, false)) {
+            l0 = min(l0, q);
+            h0 = max(h0, q);
+            ++n0;
+        }
+        if (componentInk(q, true)) {
+            l1 = min(l1, q);
+            h1 = max(h1, q);
+            ++n1;
+        }
+    }
+    if (n0) {
+        InterlockedMin(componentLoA.x, l0.x);
+        InterlockedMin(componentLoA.y, l0.y);
+        InterlockedMax(componentHiA.x, h0.x);
+        InterlockedMax(componentHiA.y, h0.y);
+        InterlockedAdd(componentCountA, n0);
+    }
+    if (n1) {
+        InterlockedMin(componentLoB.x, l1.x);
+        InterlockedMin(componentLoB.y, l1.y);
+        InterlockedMax(componentHiB.x, h1.x);
+        InterlockedMax(componentHiB.y, h1.y);
+        InterlockedAdd(componentCountB, n1);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    int2 aSize = componentHiA - componentLoA, bSize = componentHiB - componentLoB;
+    bool valid = componentCountA >= 16 && componentCountB >= 16 && all(aSize >= 6) && all(bSize >= 6) &&
+                 all(aSize <= 145) && all(bSize <= 145) && all(abs(aSize - bSize) <= 4) &&
+                 all(componentLoA > begin + 3) && all(componentLoB > begin + 3) && all(componentHiA < end - 4) &&
+                 all(componentHiB < end - 4) &&
+                 abs(float(componentCountA) - float(componentCountB)) < 0.20 * max(componentCountA, componentCountB);
+    if (!valid) {
+        if (lane == 0) {
+            nextVectors[uint2(group.x * 2, group.y)] = 0;
+            nextVectors[uint2(group.x * 2 + 1, group.y)] = 0;
+        }
+        return;
+    }
+    int2 base = componentLoB - componentLoA;
+    int2 first = max(0, componentLoA - 3), last = min(int2(size) - 1, componentHiA + 3);
+    int2 shape = last - first + 1;
+    // Each candidate sees the entire footprint including its dark holes
+    // and immediate non-ink rim, not a single white-pixel match.
+    [loop] for (uint k = 0; k < 9; ++k) {
+        int2 d = base + int2(k % 3, k / 3) - 1;
+        uint mismatch = 0, united = 0;
+        for (uint i = lane; i < uint(shape.x * shape.y); i += 64) {
+            int2 q = first + int2(i % shape.x, i / shape.x);
+            bool a = componentInk(q, false), b = componentInk(q + d, true);
+            mismatch += a != b;
+            united += a || b;
+        }
+        InterlockedAdd(componentMismatch[k], mismatch);
+        InterlockedAdd(componentUnion[k], united);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (lane == 0) {
+        float best = 1;
+        uint chosen = 4;
+        [unroll] for (uint k = 0; k < 9; ++k) {
+            float c = float(componentMismatch[k]) / max(1u, componentUnion[k]);
+            if (c < best) {
+                best = c;
+                chosen = k;
+            }
+        }
+        // Strict matching keeps natural highlights or unrelated text out.
+        float confidence = saturate((0.12 - best) * 11);
+        nextVectors[uint2(group.x * 2, group.y)] = float4(componentLoA, componentHiA);
+        nextVectors[uint2(group.x * 2 + 1, group.y)] =
+            float4(base + int2(chosen % 3, chosen / 3) - 1, confidence, best);
+    }
+}
+
+// The UI may change selection state without any real movement of text.
+// Match oriented luminance edges in both original frames even when their
+// amplitudes change. Restrict this event path to a mainly flat, stationary
+// canvas with reciprocal local contrast changes; a moving image or object
+// is not identified as a state change from brightness alone.
+static const uint HUD_STATE_TILE = 64;
+groupshared uint stateLocal[5];
+
+float stateLuma(int2 p, bool reverse) {
+    float3 c = hudSample(p, reverse);
+#ifdef FX_HDR
+    return dot(c, float3(0.2627, 0.6780, 0.0593));
+#else
+    return dot(c, float3(0.299, 0.587, 0.114));
+#endif
+}
+
+[numthreads(16, 16, 1)] void hudStateTiles(uint2 group : SV_GroupID, uint2 local : SV_GroupThreadID,
+                                           uint lane : SV_GroupIndex) {
+    int2 p = int2(group * HUD_STATE_TILE + local * 4);
+    uint2 dst = uint2(group.x * 2, group.y);
+    if (luma.Load(int3(0, 0, 0)).y == 0) {
+        if (lane == 0) {
+            nextVectors[dst] = 0;
+            nextVectors[dst + uint2(1, 0)] = 0;
+        }
+        return;
+    }
+    if (lane < 5) stateLocal[lane] = 0;
+    GroupMemoryBarrierWithGroupSync();
+    if (all(p < int2(size))) {
+        float3 a = hudSample(p, false), b = hudSample(p, true);
+        float delta = hudMagnitude(a - b);
+        float2 ga = float2(stateLuma(p + int2(1, 0), false) - stateLuma(p - int2(1, 0), false),
+                           stateLuma(p + int2(0, 1), false) - stateLuma(p - int2(0, 1), false));
+        float2 gb = float2(stateLuma(p + int2(1, 0), true) - stateLuma(p - int2(1, 0), true),
+                           stateLuma(p + int2(0, 1), true) - stateLuma(p - int2(0, 1), true));
+        float ma = length(ga), mb = length(gb);
+        if (delta < 0.012 && ma < 0.012 && mb < 0.012) InterlockedAdd(stateLocal[1], 1);
+        if (delta > 0.025) {
+            InterlockedAdd(stateLocal[0], 1);
+            if (max(ma, mb) > 0.025) {
+                InterlockedAdd(stateLocal[2], 1);
+                if (min(ma, mb) > 0.025 && dot(ga, gb) > 0.87 * ma * mb && abs(ma - mb) > 0.02) {
+                    if (mb > ma)
+                        InterlockedAdd(stateLocal[3], 1);
+                    else
+                        InterlockedAdd(stateLocal[4], 1);
+                }
+            }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (lane == 0) {
+        nextVectors[dst] = float4(stateLocal[0], stateLocal[1], stateLocal[2], stateLocal[3]);
+        nextVectors[dst + uint2(1, 0)] = float4(stateLocal[4], 0, 0, 0);
+    }
+}
+
+groupshared uint stateGlobal[5];
+groupshared uint stateMinX, stateMinY, stateMaxX, stateMaxY;
+groupshared uint localMinX, localMinY, localMaxX, localMaxY;
+groupshared uint localSeeds, localInc, localDrop;
+[numthreads(256, 1, 1)] void hudStateRegion(uint lane : SV_GroupIndex) {
+    if (luma.Load(int3(0, 0, 0)).y == 0) {
+        if (lane == 0) nextVectors[uint2(0, 0)] = -1;
+        return;
+    }
+    if (lane < 5) stateGlobal[lane] = 0;
+    if (lane == 0) {
+        stateMinX = stateMinY = 0xffffffff;
+        stateMaxX = stateMaxY = 0;
+        localMinX = localMinY = 0xffffffff;
+        localMaxX = localMaxY = 0;
+        localSeeds = localInc = localDrop = 0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint width, height;
+    vectors.GetDimensions(width, height);
+    width /= 2;
+    uint4 total = 0;
+    uint dec = 0;
+    uint2 lo = uint2(0xffffffff, 0xffffffff), hi = 0;
+    uint2 nearLo = uint2(0xffffffff, 0xffffffff), nearHi = 0;
+    uint seeds = 0, nearInc = 0, nearDrop = 0;
+    for (uint i = lane; i < width * height; i += 256) {
+        uint2 at = uint2(i % width, i / width);
+        uint4 a = uint4(vectors.Load(int3(at.x * 2, at.y, 0)));
+        uint b = uint(vectors.Load(int3(at.x * 2 + 1, at.y, 0)).x);
+        total += a;
+        dec += b;
+        // Sparse monitor updates or one noisy sample do not extend the
+        // selected region across the screen.
+        if (a.x >= 8) {
+            lo = min(lo, at);
+            hi = max(hi, at);
+        }
+        // A discrete selected bar can lie over a live scene. Its changed
+        // tiles contain dense co-located contours, not isolated world noise.
+        // Use strong local evidence instead of loosening the full-canvas test.
+        if (a.x >= 160 && a.w + b >= 16 && a.w + b >= 0.20 * a.z) {
+            nearLo = min(nearLo, at);
+            nearHi = max(nearHi, at);
+            ++seeds;
+            nearInc += a.w;
+            nearDrop += b;
+        }
+    }
+    if (total.x) InterlockedAdd(stateGlobal[0], total.x);
+    if (total.y) InterlockedAdd(stateGlobal[1], total.y);
+    if (total.z) InterlockedAdd(stateGlobal[2], total.z);
+    if (total.w) InterlockedAdd(stateGlobal[3], total.w);
+    if (dec) InterlockedAdd(stateGlobal[4], dec);
+    if (lo.x != 0xffffffff) {
+        InterlockedMin(stateMinX, lo.x);
+        InterlockedMin(stateMinY, lo.y);
+        InterlockedMax(stateMaxX, hi.x);
+        InterlockedMax(stateMaxY, hi.y);
+    }
+    if (seeds) {
+        InterlockedAdd(localSeeds, seeds);
+        InterlockedAdd(localInc, nearInc);
+        InterlockedAdd(localDrop, nearDrop);
+        InterlockedMin(localMinX, nearLo.x);
+        InterlockedMin(localMinY, nearLo.y);
+        InterlockedMax(localMaxX, nearHi.x);
+        InterlockedMax(localMaxY, nearHi.y);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (lane == 0) {
+        float count = float(((size.x + 3) / 4) * ((size.y + 3) / 4));
+        float changed = stateGlobal[0], flat = stateGlobal[1], edges = stateGlobal[2];
+        float inc = stateGlobal[3], drop = stateGlobal[4];
+        bool valid = flat >= 0.90 * count && changed >= 0.001 * count && changed <= 0.08 * count &&
+                     inc + drop >= 0.32 * edges && min(inc, drop) >= max(4.0, 0.0001 * count) &&
+                     min(inc, drop) >= 0.2 * max(inc, drop) && stateMinX != 0xffffffff;
+        if (valid) {
+            uint area = (stateMaxX - stateMinX + 1) * (stateMaxY - stateMinY + 1);
+            // A single concentrated transition is different from unrelated
+            // moving regions spread through a scene. Leave them interpolated.
+            valid = area * 256.0 < 0.12 * count && changed > 0.20 * area * 256.0;
+        }
+        float4 region = -1;
+        if (valid) {
+            region = float4(max(int2(stateMinX, stateMinY) * 64 - 128, 0),
+                            min((int2(stateMaxX, stateMaxY) + 1) * 64 + 128, int2(size)));
+        } else if (localSeeds >= 2 && min(localInc, localDrop) >= 16 &&
+                   min(localInc, localDrop) >= 0.2 * max(localInc, localDrop)) {
+            uint area = (localMaxX - localMinX + 1) * (localMaxY - localMinY + 1);
+            // Reciprocal, densely grouped contrast changes are required.
+            // Keep the actual compact glyph region, not distant scene motion.
+            if (area <= max(24.0, 0.03 * width * height) && localSeeds >= 0.18 * area) {
+                region = float4(max(int2(localMinX, localMinY) * 64 - 128, 0),
+                                min((int2(localMaxX, localMaxY) + 1) * 64 + 128, int2(size)));
+            }
+        }
+        nextVectors[uint2(0, 0)] = region;
+    }
+}
+
+    [numthreads(8, 8, 1)] void hudSpread(uint2 id : SV_DispatchThreadID) {
+    uint w, h;
+    vectors.GetDimensions(w, h);
+    if (any(id >= uint2(w, h))) return;
+    const int halfWidth = int(w) / 2;
+    int start = (int(id.x) >= halfWidth) ? halfWidth : 0;
+    float4 best = vectors[id];
+    [unroll] for (int y = -2; y <= 2; ++y) {
+        [unroll] for (int x = -2; x <= 2; ++x) {
+            int2 q = clamp(int2(id) + int2(x, y), int2(start, 0), int2(start + halfWidth - 1, h - 1));
+            float4 v = vectors[q];
+            v.z *= max(0.28, 1 - 0.17 * length(float2(x, y)));
+            if (v.z > best.z) best = v;
+        }
+    }
+    bool reverse = id.x >= uint(halfWidth);
+    int2 local = int2(int(id.x) - start, int(id.y));
+    float2 p = float2(local) * HUD_TILE + (HUD_TILE - 1) * 0.5;
+    float4 eventRegion = imageA.Load(int3(0, 0, 0));
+    if (eventRegion.x >= 0 && all(p >= eventRegion.xy) && all(p < eventRegion.zw)) {
+        nextVectors[id] = float4(0, 0, 0, -1);
+        return;
+    }
+    uint cw, ch;
+    hudMotion.GetDimensions(cw, ch);
+    int2 componentCell = int2(p) / int(COMPONENT_TILE);
+    float componentScore = 0;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            int2 q = clamp(componentCell + int2(x, y), int2(0, 0), int2(cw / 2, ch) - 1);
+            float4 box = hudMotion.Load(int3(q.x * 2, q.y, 0));
+            float4 v = hudMotion.Load(int3(q.x * 2 + 1, q.y, 0));
+            float2 shift = reverse ? v.xy : 0;
+            if (v.z > 0.6 && v.z > componentScore && all(p >= box.xy + shift - 8) && all(p <= box.zw + shift + 8)) {
+                componentScore = v.z;
+                best = float4(reverse ? -v.xy : v.xy, v.z, 2);
+            }
+        }
+    }
+    nextVectors[id] = best;
+}
+
+float4 hudTileAt(float2 p, bool reverse) {
+    uint tilesX = (size.x + HUD_TILE - 1) / HUD_TILE, tilesY = (size.y + HUD_TILE - 1) / HUD_TILE;
+    if (outside(p)) return 0;
+    int2 cell = clamp(int2(p) / int(HUD_TILE), int2(0, 0), int2(tilesX, tilesY) - 1);
+    return hudMotion.Load(int3(cell + int2(reverse ? tilesX : 0, 0), 0));
+}
+
+float inkPixel(float2 p, bool reverse) {
+    float3 center = hudColor(p, reverse);
+    float bright = inkValue(center);
+    [branch] if (bright > 0.82) return saturate(bright);
+    // Preserve the dark interior of a key or glyph only when it is
+    // bracketed by actual bright ink on two opposite sides.
+    float a = min(inkValue(hudColor(p - float2(4, 0), reverse)), inkValue(hudColor(p + float2(4, 0), reverse)));
+    float b = min(inkValue(hudColor(p - float2(0, 4), reverse)), inkValue(hudColor(p + float2(0, 4), reverse)));
+    return saturate(max(bright, max(a, b) * 0.85));
+}
+
+float hudDonor(float2 p, bool reverse) {
+    // The opaque body of a truly stationary glyph has an exact same-position
+    // match in both source frames. It can still be transported by the
+    // surrounding world's flow, even when a whole tile lacks enough ink.
+    float4 v = hudTileAt(p, reverse);
+    if (v.w < -0.5) return 1;
+    float3 current = hudColor(p, reverse);
+    float ink = inkValue(current);
+    float edge = v.z < 0.08 ? hudFixedEdge(p) : 0;
+    // The fixed contribution never exceeds the current ink strength; it
+    // cannot improve a dominant exact edge or non-neutral pixel.
+    [branch] if (v.z < 0.08 && ink <= edge) return edge;
+    float3 other = hudColor(p, !reverse);
+    float fixed = min(ink, inkValue(other)) * saturate(1 - hudMagnitude(current - other) * 45);
+    // Matching a period of a moving wall at the same position is not enough.
+    // Look for independent world motion crossing an otherwise exact stroke.
+    [branch] if (fixed > 0.12) {
+        float2 v = motion(p, reverse);
+        float2 v0 = motion(p + float2(8, 0), reverse), v1 = motion(p - float2(8, 0), reverse);
+        float2 v2 = motion(p + float2(0, 8), reverse), v3 = motion(p - float2(0, 8), reverse);
+        if (length(v0) > length(v)) v = v0;
+        if (length(v1) > length(v)) v = v1;
+        if (length(v2) > length(v)) v = v2;
+        if (length(v3) > length(v)) v = v3;
+        float changed = hudMagnitude(current - hudColor(p + v, !reverse)) - hudMagnitude(current - other);
+        fixed *= saturate((changed - 0.012) * 15) * saturate(length(v) * 0.25);
+    }
+    if (v.z < 0.08) return max(fixed, edge);
+    float4 r = hudTileAt(p + v.xy, !reverse);
+    float consistency = saturate(1 - length(v.xy + r.xy) / 5);
+    if (r.z > 0.05) v.z *= max(0.35, consistency);
+    float3 d = hudColor(p + v.xy, !reverse);
+    float same = saturate(1 - hudMagnitude(current - d) * 10);
+    float found = max(fixed, inkPixel(p, reverse) * saturate(v.z * 3.5) * max(0.5, same));
+    return found > 0.12 ? found : max(found, hudFixedEdge(p));
+}
+
+float hudProjected(float2 p, float2 displacement, float confidence, bool snapped, out float3 color) {
+    color = 0;
+    if (confidence < 0.08) return 0;
+    float2 shift = snapped ? round(PHASE.x * displacement) : PHASE.x * displacement;
+    float2 q = p - shift, r = p - shift + displacement;
+    if (outside(q) || outside(r)) return 0;
+    float4 a = hudTileAt(q, false), b = hudTileAt(r, true);
+    float agree = saturate(1 - 0.12 * min(length(a.xy - displacement), length(b.xy + displacement)));
+    float3 c = hudColor(q, false), d = hudColor(r, true);
+    float err = hudMagnitude(c - d);
+    float mask = min(inkPixel(q, false), inkPixel(r, true));
+    if (snapped) mask = max(mask, saturate(1 - err * 35));
+#ifdef FX_HDR
+    float same = saturate(1 - err * 22);
+#else
+    float same = saturate(1 - err * 12);
+#endif
+    confidence = saturate(confidence * 4.0) * max(agree, 0.5) * mask * same;
+    color = colorAt(q, false) * PHASE.y + colorAt(r, true) * PHASE.x;
+    return confidence;
 }
 #endif
 
@@ -960,6 +1618,19 @@ void compose(uint2 id : SV_DispatchThreadID) {
 #endif
     }
 #endif
+#ifdef FX_PAIR_HUD
+    // Selection is a discrete UI state, not a spatial motion of its text.
+    // Keep the nearer original state in the confirmed event region only.
+    [branch] if (hudTileAt(id, false).w < -0.5) {
+        float4 endpoint = float4(PHASE.x < 0.5 ? imageA[id].rgb : imageB[id].rgb, 1);
+#if defined(FX_TIMED_PAIR) || defined(FX_PACK_RGB)
+        return endpoint;
+#else
+        outputImage[id] = endpoint;
+        return;
+#endif
+    }
+#endif
 #if defined(FX_FLOW_ONLY) && !defined(FX_HALF_FLOW) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK)
     // With both sampled vectors zero, every refinement stays at this pixel.
     // Equal endpoint colors then make repair, HUD protection and fallback
@@ -1015,6 +1686,57 @@ void compose(uint2 id : SV_DispatchThreadID) {
         rgb = a.rgb * alpha.x + b.rgb * alpha.y + raw * alpha.z;
     }
 #endif
+#ifdef FX_PAIR_HUD
+    float4 vA = hudTileAt(id, false), vB = hudTileAt(id, true);
+    float3 colorA = 0, colorB = 0;
+    float protectA = 0, protectB = 0;
+    [branch] if (max(vA.z, vB.z) > 0.07) {
+        protectA = hudProjected(id, vA.xy, vA.z, vA.w > 1.5, colorA);
+        protectB = hudProjected(id, -vB.xy, vB.z, vB.w > 1.5, colorB);
+    }
+    float keep = max(protectA, protectB);
+    float3 target = protectA >= protectB ? colorA : colorB;
+    float moved = max(length(a.samplePos - id), length(b.samplePos - id));
+    [branch] if (moved > 1 && difference(rgb, raw) > 0.025) {
+        float fixedInk = keep < 0.8 ? hudFixedEdge(id) : 0;
+        float a0 = length(a.samplePos - id) > 1 ? hudDonor(a.samplePos, false) : 0;
+        float b0 = length(b.samplePos - id) > 1 ? hudDonor(b.samplePos, true) : 0;
+        float a1 = 0, b1 = 0;
+        if (max(a.repairMix.x, b.repairMix.y) > 0.03 && length(a.opposite - id) > 1) a1 = hudDonor(a.opposite, true);
+        if (max(b.repairMix.x, a.repairMix.y) > 0.03 && length(b.opposite - id) > 1) b1 = hudDonor(b.opposite, false);
+        // A repaired candidate is a mixture of three physical pixels.
+        // Remove the contaminated contribution before normalizing the clean
+        // remainder, rather than substituting another already-mixed warp.
+        float wa = (1 - a.repairMix.x) * (1 - a.repairMix.y) * PHASE.y;
+        float wb = (1 - b.repairMix.x) * (1 - b.repairMix.y) * PHASE.x;
+        float wc = a.repairMix.x * PHASE.y + (1 - b.repairMix.x) * b.repairMix.y * PHASE.x;
+        float wd = b.repairMix.x * PHASE.x + (1 - a.repairMix.x) * a.repairMix.y * PHASE.y;
+        float strength = saturate(wa * a0 + wb * b0 + wc * a1 + wd * b1);
+        [branch] if (strength > 0.015) {
+            wa *= saturate(1 - 1.5 * a0);
+            wb *= saturate(1 - 1.5 * b0);
+            wc *= saturate(1 - 1.5 * a1);
+            wd *= saturate(1 - 1.5 * b1);
+            float sum = wa + wb + wc + wd;
+            float3 repaired = raw;
+            if (sum > 0.10) {
+                repaired = (wa * colorAt(a.samplePos, false) + wb * colorAt(b.samplePos, true) +
+                            wc * colorAt(a.opposite, true) + wd * colorAt(b.opposite, false)) /
+                           sum;
+            } else {
+                float left = hudDonor(id, false), right = hudDonor(id, true);
+                if (left < 0.15 && right > 0.4)
+                    repaired = colorAt(id, false);
+                else if (right < 0.15 && left > 0.4)
+                    repaired = colorAt(id, true);
+            }
+            rgb = lerp(rgb, repaired, saturate(strength * 3.0));
+        }
+        rgb = lerp(rgb, raw, fixedInk);
+    }
+    rgb = lerp(rgb, target, keep);
+#endif
+
 #ifdef FX_HDR
     rgb = outputCode(rgb);
 #endif

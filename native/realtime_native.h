@@ -160,7 +160,7 @@ template <class S> struct Api {
         for (U j = 0; j < FXRT_SLOT_COUNT; ++j) {
             auto &slot = gpu.fx.slots[j];
             if (slot && !s->frames[j].snapshot &&
-                (slot->graph.w != desc.w || slot->graph.h != desc.h || slot->graph.input != desc.format))
+                (slot->graph.w != desc.w || slot->graph.h != desc.h || slot->graph.input != desc.format || slot->graph.additionalHud != gpu.fx.variants.additionalHud))
                 slot.reset();
         }
         uint64_t available = s->budget ? s->budget - s->bytes() : UINT64_MAX;

@@ -28,6 +28,7 @@ struct Variants {
     bool realtime = false, performance = false, half = false, wide = false;
     U color = FX_COLOR_SDR;
     bool compactLuma = false;
+    bool additionalHud = false;
     bool accepts(Format f) const {
         return color == FX_COLOR_SDR || (color == FX_COLOR_SCRGB && f == Half) ||
                (color == FX_COLOR_HDR10_PQ && f == RGB10);
@@ -78,6 +79,7 @@ struct Graph {
     std::vector<Pass> passes;
     std::array<float, 121> weights{};
     bool model;
+    bool additionalHud;
 
     // Each realtime slot has its own upload buffer. Only patch the dense
     // fusion passes of an idle slot, never the original fixed settings.
@@ -100,7 +102,7 @@ struct Graph {
 
     Graph(U width, U height, Format format, U multiplier, const float *params, Variants variants = {})
         : w(width), h(height), n(multiplier), input(format), output(outputFormat(format)),
-          model(params != nullptr) {
+          model(params != nullptr), additionalHud(variants.additionalHud) {
         if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || (model && n != 2))
             throw std::invalid_argument("Invalid size, multiplier or model");
         if (!variants.accepts(format) || (model && variants.color))
@@ -117,6 +119,38 @@ struct Graph {
         build(variants);
     }
 
+    // The stock kernels come from the verified, unmodified upstream source.
+    // Opt into the enhanced baked-HUD graph without changing phase contracts.
+    const char *hudKernel(const char *name) const {
+#ifdef FX_PAIR_HUD
+        if (additionalHud) {
+            if (!std::strcmp(name, "cut")) return "enhanced_cut";
+            if (!std::strcmp(name, "hdr_cut")) return "enhanced_hdr_cut";
+            if (!std::strcmp(name, "flow")) return "enhanced_flow";
+            if (!std::strcmp(name, "paired")) return "enhanced_paired";
+            if (!std::strcmp(name, "single")) return "enhanced_single";
+            if (!std::strcmp(name, "half_flow")) return "enhanced_half_flow";
+            if (!std::strcmp(name, "half_pair")) return "enhanced_half_pair";
+            if (!std::strcmp(name, "half_single")) return "enhanced_half_single";
+            if (!std::strcmp(name, "hdr_flow")) return "enhanced_hdr_flow";
+            if (!std::strcmp(name, "hdr_paired")) return "enhanced_hdr_paired";
+            if (!std::strcmp(name, "hdr_single")) return "enhanced_hdr_single";
+            if (!std::strcmp(name, "hdr_half_flow")) return "enhanced_hdr_half_flow";
+            if (!std::strcmp(name, "hdr_half_pair")) return "enhanced_hdr_half_pair";
+            if (!std::strcmp(name, "hdr_half_single")) return "enhanced_hdr_half_single";
+            if (!std::strcmp(name, "phase_single")) return "enhanced_phase_single";
+            if (!std::strcmp(name, "phase_paired")) return "enhanced_phase_paired";
+            if (!std::strcmp(name, "phase_half_single")) return "enhanced_phase_half_single";
+            if (!std::strcmp(name, "phase_half_pair")) return "enhanced_phase_half_pair";
+            if (!std::strcmp(name, "phase_hdr_single")) return "enhanced_phase_hdr_single";
+            if (!std::strcmp(name, "phase_hdr_paired")) return "enhanced_phase_hdr_paired";
+            if (!std::strcmp(name, "phase_hdr_half_single")) return "enhanced_phase_hdr_half_single";
+            if (!std::strcmp(name, "phase_hdr_half_pair")) return "enhanced_phase_hdr_half_pair";
+        }
+#endif
+        return name;
+    }
+
     void build(Variants v) {
         std::vector<U> levels;
         const bool half = v.half && std::min(w, h) >= 40;
@@ -127,6 +161,8 @@ struct Graph {
             phaseSingle = half ? "phase_half_single" : "phase_single";
             phasePair = half ? "phase_half_pair" : "phase_paired";
         }
+        phaseSingle = hudKernel(phaseSingle);
+        phasePair = hudKernel(phasePair);
         U x = half ? (w + 1) / 2 : w, y = half ? (h + 1) / 2 : h;
         auto addLevel = [&](Format format) {
             U id = U(images.size());
@@ -178,6 +214,7 @@ struct Graph {
             passes.back().name = "hdr_cut";
             passes.back().data.weights[123] = float(v.color);
         }
+        passes.back().name = hudKernel(passes.back().name);
         U prior = 0;
         bool wide = v.wide;
 #ifdef FX_AUTO_PAN
@@ -209,6 +246,78 @@ struct Graph {
                               id + 1});
             prior = id + 1;
         }
+        U hud = 0;
+#ifdef FX_PAIR_HUD
+        if (additionalHud) {
+            constexpr U stateTile = 64;
+            const U stateW = (w + stateTile - 1) / stateTile, stateH = (h + stateTile - 1) / stateTile;
+            U stateEvidence = U(images.size());
+            images.push_back({2 * stateW, stateH, Half});
+            Settings stateSettings{w, h, 0, 0};
+            stateSettings.weights[123] = float(v.color);
+            passes.push_back({v.color ? "hud_state_hdr" : "hud_state",
+                              "hudStateTiles",
+                              stateSettings,
+                              stateW,
+                              stateH,
+                              {0, 1, cut, 0},
+                              1,
+                              stateEvidence});
+            U stateRegion = U(images.size());
+            images.push_back({1, 1, Half});
+            passes.push_back({"hud_state_reduce",
+                              "hudStateRegion",
+                              stateSettings,
+                              1,
+                              1,
+                              {0, 1, cut, stateEvidence},
+                              1,
+                              stateRegion});
+            hud = U(images.size());
+            constexpr U hudTile = 12;
+            const U hudW = 2 * ((w + hudTile - 1) / hudTile), hudH = (h + hudTile - 1) / hudTile;
+            images.push_back({hudW, hudH, Half});
+            Settings hs{w, h, 0, 0};
+            hs.weights[123] = float(v.color);
+            const char *hudName = v.color ? (half ? "hud_hdr_half" : "hud_hdr") : (half ? "hud_half" : "hud");
+            passes.push_back(
+                {hudName, "hudMotionTiles", hs, (hudW + 7) / 8, (hudH + 7) / 8, {0, 1, 0, prior}, 1, hud});
+            constexpr U componentTile = 80;
+            const U componentW = (w + componentTile - 1) / componentTile,
+                    componentH = (h + componentTile - 1) / componentTile;
+            U components = U(images.size());
+            images.push_back({2 * componentW, componentH, Half});
+            passes.push_back({v.color ? "hud_components_hdr" : "hud_components",
+                              "hudComponents",
+                              hs,
+                              componentW,
+                              componentH,
+                              {0, 1, 0, 0},
+                              1,
+                              components});
+            U spread = U(images.size());
+            images.push_back({hudW, hudH, Half});
+            passes.push_back({"hud_spread",
+                              "hudSpread",
+                              hs,
+                              (hudW + 7) / 8,
+                              (hudH + 7) / 8,
+                              {stateRegion, 1, components, hud},
+                              1,
+                              spread});
+            U support = U(images.size());
+            images.push_back({std::max(hudW, 2 * ((w + 7) / 8)), hudH + (h + 7) / 8, Half});
+            passes.push_back({v.color ? "hud_edge_map_hdr" : "hud_edge_map",
+                              "hudEdgeMap",
+                              hs,
+                              (w + 7) / 8,
+                              (h + 7) / 8,
+                              {0, 1, 0, spread},
+                              1,
+                              support});
+            hud = support;
+        }
+#endif
         auto fusion = [&](U rate, U i, bool pair) {
             Settings settings{w, h, 0, model ? 0u : 1u};
             if (model) std::copy(weights.begin(), weights.end(), settings.weights);
@@ -227,12 +336,12 @@ struct Graph {
                 else if (pair) name = half ? "hdr_half_pair" : "hdr_paired";
                 else name = half ? "hdr_half_single" : "hdr_single";
             }
-            passes.push_back({name,
+            passes.push_back({hudKernel(name),
                               timed ? "composeAt" : "compose",
                               settings,
                               pair ? (w + 15) / 16 : (w + 7) / 8,
                               pair ? (h + 3) / 4 : (h + 7) / 8,
-                              {0, 1, 0, prior},
+                              {0, 1, hud, prior},
                               2,
                               i + 1,
                               pair ? rate - i + 1 : 0,
