@@ -26,6 +26,7 @@ struct Settings {
 static_assert(sizeof(Settings) == 512);
 struct Variants {
     bool realtime = false, performance = false, half = false, wide = false;
+    bool bgraOutput = false; // keep BGRA8 outputs instead of RGBA8 (FXRT_BGRA_OUTPUT)
     U color = FX_COLOR_SDR;
     bool compactLuma = false;
     bool accepts(Format f) const {
@@ -99,7 +100,8 @@ struct Graph {
     }
 
     Graph(U width, U height, Format format, U multiplier, const float *params, Variants variants = {})
-        : w(width), h(height), n(multiplier), input(format), output(outputFormat(format)),
+        : w(width), h(height), n(multiplier), input(format),
+          output(format == BGRA8 && variants.bgraOutput ? BGRA8 : outputFormat(format)),
           model(params != nullptr) {
         if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || (model && n != 2))
             throw std::invalid_argument("Invalid size, multiplier or model");

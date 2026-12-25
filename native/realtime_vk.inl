@@ -50,7 +50,8 @@ struct NativeVk {
                                VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
                                VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
         U flags = (f & input) == input ? FX_SDR_INPUT : 0;
-        if (format != VK_FORMAT_B8G8R8A8_UNORM && (f & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
+        const bool bgraOut = format == VK_FORMAT_B8G8R8A8_UNORM && fx.variants.bgraOutput;
+        if ((format != VK_FORMAT_B8G8R8A8_UNORM || bgraOut) && (f & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
             flags |= FX_SDR_OUTPUT;
         return flags;
     }
@@ -59,7 +60,8 @@ struct NativeVk {
             !(support(in.format) & FX_SDR_INPUT))
             throw std::invalid_argument("Invalid Vulkan input");
         Format f = Format(std::find(vkFormats, vkFormats + Luma, in.format) - vkFormats);
-        if (in.outputMask && !(support(vkFormats[outputFormat(f)]) & FX_SDR_OUTPUT))
+        Format out = f == BGRA8 && fx.variants.bgraOutput ? BGRA8 : outputFormat(f);
+        if (in.outputMask && !(support(vkFormats[out]) & FX_SDR_OUTPUT))
             throw std::invalid_argument("Unsupported Vulkan output");
         return {in.width, in.height, f};
     }
@@ -200,6 +202,12 @@ int32_t capsVk(VkPhysicalDevice gpu, VkDevice d, U family, FxRtCaps *out) try {
         return rt::fail(FXRT_UNSUPPORTED, "Requires Vulkan 1.1, storage writes and compatible UBO alignment");
     U bits = timestampBits(gpu, family);
     out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
+    // BGRA8 views use Unknown-format storage writes (shaderStorageImageWriteWithoutFormat,
+    // checked above); the format feature bit confirms storage views of this format are valid.
+    VkFormatProperties bgra{};
+    vkGetPhysicalDeviceFormatProperties(gpu, VK_FORMAT_B8G8R8A8_UNORM, &bgra);
+    if (bgra.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)
+        out->flags |= FXRT_CAP_BGRA_OUTPUT;
     if (bits && bits <= 64 && props.limits.timestampPeriod > 0) out->flags |= FXRT_CAP_TIMING;
     VkFormatProperties luma{};
     vkGetPhysicalDeviceFormatProperties(gpu, vkFormats[ByteLuma], &luma);
@@ -220,6 +228,8 @@ int32_t createVk(VkPhysicalDevice gpu, VkDevice d, U family, const FxRtConfig *c
     if (auto rc = rt::configure(c, v)) return rc;
     FxRtCaps caps{sizeof(caps)};
     if (auto rc = capsVk(gpu, d, family, &caps)) return rc;
+    if (v.bgraOutput && !(caps.flags & FXRT_CAP_BGRA_OUTPUT))
+        return rt::fail(FXRT_UNSUPPORTED, "FXRT_BGRA_OUTPUT requires BGRA8 storage support");
     if (v.compactLuma) {
         v.compactLuma = (caps.flags & FXRT_CAP_BALANCED) != 0;
         if (!v.compactLuma && !v.performance)

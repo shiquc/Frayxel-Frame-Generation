@@ -91,6 +91,8 @@ int32_t create(ID3D11Device* d, const FxRtConfig11* c, FxRtStream11** result) tr
         c->shaderVariant > FXRT_BALANCED || c->lumaMode > FX_LUMA_MIXED ||
         (c->options & ~(flowOptions | FXRT_TIMING)))
         return fail(FXRT_INVALID, "Invalid stream config, device or destination");
+    if (c->options & FXRT_BGRA_OUTPUT)
+        return fail(FXRT_UNSUPPORTED, "FXRT_BGRA_OUTPUT is Vulkan only");
     if ((c->options & hdr) == hdr || ((c->options & hdr) && (c->options & FXRT_PIXEL_ART)))
         return fail(FXRT_INVALID, "Conflicting color modes or HDR pixel art");
     const unsigned color = c->options & FXRT_SCRGB ? FX_COLOR_SCRGB :

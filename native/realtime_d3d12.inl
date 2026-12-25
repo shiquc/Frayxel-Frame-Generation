@@ -181,6 +181,8 @@ int32_t create12(ID3D12CommandQueue *q, const FxRtConfig *c, uint64_t budget, Fx
     *out = nullptr;
     Variants v;
     if (auto rc = rt::configure(c, v)) return rc;
+    if (v.bgraOutput)
+        return rt::fail(FXRT_UNSUPPORTED, "FXRT_BGRA_OUTPUT is Vulkan only");
     FxRtCaps caps{sizeof(caps)};
     if (auto rc = caps12(q, &caps)) return rc;
     ComPtr<ID3D12Device> d;

@@ -207,6 +207,7 @@ cmake --build demo-vk --config Release
 - Vulkan 1.1 以上，在逻辑设备启用 `shaderStorageImageWriteWithoutFormat`。传入物理设备、逻辑设备和支持 compute 的队列族索引。宿主保证尺寸、格式、设备与实际图像一致。使用 optimal tiling，输入具有 `SAMPLED | TRANSFER_SRC` 用途，布局为 `SHADER_READ_ONLY_OPTIMAL`。输出具有 `STORAGE` 用途，布局为 `GENERAL`。宿主在调用前完成外部写入到计算读取的同步、布局变换和队列所有权转移，调用后为输出读取或重用设置依赖，重新绑定计算管线与描述符。
 - 两后端均在渲染通道外录制，返回时恢复输入状态或布局，输出状态或布局保持不变。每个源使用一个流，在同一条队列串行提交，单层、单 mip、单采样。多个命令间不得无序改写输入和输出。需要显示原帧时，宿主自己保留原帧到显示完成。
 - 创建时使用纯光流、默认亮度精度，可选 `FXRT_HALF_FLOW`、`FXRT_WIDE_MOTION`、`FXRT_TIMING` 和一种 HDR 编码。模型和像素模式只在 D3D11 实时接口提供。原生 `create` 的 `imageBudgetBytes` 为历史图像和临时图像分配上限，0 表示不限。`imageBytes` 统计当前占用，含对齐、尚未回收的旧尺寸及录制中的新历史，不含宿主资源、管线、查询和常量缓冲。超限时本次录制失败，保留已提交历史。
+- Vulkan SDR 可选 `FXRT_BGRA_OUTPUT`（先检查 `FXRT_CAP_BGRA_OUTPUT`）：BGRA8 输入时输出保持 BGRA8，省去宿主从 RGBA8 到 BGRA8 的逐帧转换；默认仍输出 RGBA8。HDR、非 BGRA8 输入以及 D3D11/D3D12 不支持，D3D 后端会以 `FXRT_UNSUPPORTED` 拒绝该选项。启用后输出图像使用 BGRA8 UNORM，仍需 `STORAGE` 用途与 `GENERAL` 布局；宿主按实际输出格式创建视图与绑定，`queryFormat` 的 `FX_SDR_OUTPUT` 表示该格式可作为输出。
 
 ### 每帧调用顺序
 
@@ -239,7 +240,7 @@ cmake --build demo-vk --config Release
 ## 纹理格式
 
 - 两边尺寸至少 32，非数组、单采样、Texture2D 的 mip 0。输出和输入同尺寸、同设备、互不重叠。尺寸或输入视图格式变化会自动预热。每种视图格式分别检查 `FX_FORMAT_INPUT`、`FX_FORMAT_OUTPUT`，原 `FX_SDR_*` 位值保留。查询成功但 flags 为零代表不支持。
-- SDR 下，WGC 的 BGRA8 UNORM 输入配 RGBA8 UNORM 输出。RGBA8、RGB10A2、RGBA16 UNORM、RGBA16 FLOAT 可按实际支持选用。输入颜色编码保持一致，RGB 限于 [0,1]，忽略输入 alpha。HDR 格式见上方 [HDR 接入](#hdr-接入)。sRGB 视图和跨设备资源须由宿主显式转换或直通。
+- SDR 下，WGC 的 BGRA8 UNORM 输入配 RGBA8 UNORM 输出；Vulkan 流启用 `FXRT_BGRA_OUTPUT` 时输出也可保持 BGRA8 UNORM（见上）。RGBA8、RGB10A2、RGBA16 UNORM、RGBA16 FLOAT 可按实际支持选用。输入颜色编码保持一致，RGB 限于 [0,1]，忽略输入 alpha。HDR 格式见上方 [HDR 接入](#hdr-接入)。sRGB 视图和跨设备资源须由宿主显式转换或直通。
 
 ## D3D11 状态与耗时
 

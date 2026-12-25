@@ -63,6 +63,31 @@ struct Test : Host {
         }
         ok(api.queryFormat(stream, 0, &flags), api);
         require(!flags, "unknown format");
+#ifdef SAMPLE_VULKAN
+        {
+            FxRtConfig direct{sizeof(direct)};
+            direct.options = FXRT_BGRA_OUTPUT;
+            Stream *bg = nullptr;
+            int created = create(api, direct, &bg, 0);
+            if (info.flags & FXRT_CAP_BGRA_OUTPUT) {
+                ok(created, api);
+                require(bg != nullptr, "BGRA direct create");
+                ok(api.queryFormat(bg, bgra, &flags), api);
+                require(flags == U(FX_SDR_INPUT | FX_SDR_OUTPUT), "BGRA direct output format");
+                api.destroy(bg);
+            } else {
+                require(created == FXRT_UNSUPPORTED && !bg, "Unsupported BGRA option accepted");
+            }
+        }
+#else
+        {
+            FxRtConfig direct{sizeof(direct)};
+            direct.options = FXRT_BGRA_OUTPUT;
+            Stream *bg = nullptr;
+            require(create(api, direct, &bg, 0) == FXRT_UNSUPPORTED && !bg,
+                    "D3D accepted BGRA output");
+        }
+#endif
         resize(253, 141, rgba);
     }
 

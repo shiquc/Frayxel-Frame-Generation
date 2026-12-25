@@ -37,13 +37,16 @@ inline int32_t configure(const FxRtConfig *c, Variants &v) {
         return fail(FXRT_INVALID, "Invalid realtime configuration");
     constexpr U hdr = FXRT_SCRGB | FXRT_HDR10_PQ;
     if ((c->options & hdr) == hdr) return fail(FXRT_INVALID, "Select only one HDR encoding");
+    if ((c->options & FXRT_BGRA_OUTPUT) && (c->options & hdr))
+        return fail(FXRT_INVALID, "BGRA output is SDR only");
     if (c->algorithm != FXRT_FLOW || c->lumaMode ||
         (c->shaderVariant == FXRT_BALANCED && (c->options & FXRT_HALF_FLOW)) ||
-        (c->options & ~(FXRT_HALF_FLOW | FXRT_WIDE_MOTION | FXRT_TIMING | hdr)))
+        (c->options & ~(FXRT_HALF_FLOW | FXRT_WIDE_MOTION | FXRT_TIMING | FXRT_BGRA_OUTPUT | hdr)))
         return fail(FXRT_UNSUPPORTED, "Unsupported native stream configuration");
     if (c->weights || c->weightCount) return fail(FXRT_INVALID, "Flow takes no weights");
     v = {true, c->shaderVariant == FXRT_PERFORMANCE, !!(c->options & FXRT_HALF_FLOW),
          !!(c->options & FXRT_WIDE_MOTION)};
+    v.bgraOutput = !!(c->options & FXRT_BGRA_OUTPUT);
     if (c->options & FXRT_SCRGB) v.color = FX_COLOR_SCRGB;
     if (c->options & FXRT_HDR10_PQ) v.color = FX_COLOR_HDR10_PQ;
     v.compactLuma = v.color == FX_COLOR_SDR &&
