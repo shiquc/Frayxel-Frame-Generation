@@ -4,6 +4,7 @@ set(body "inline Blob kernel(const char* name) {\n")
 foreach(name luma balanced_luma compact_half_luma shrink cut search coarse wide sparse fine flow model paired single fast_fine half_luma half_refine half_flow half_single half_pair
              hdr_luma hdr_half_luma hdr_cut hdr_flow hdr_paired hdr_single hdr_half_flow hdr_half_single hdr_half_pair
              phase_single phase_paired phase_half_single phase_half_pair
+             legacy_flow legacy_single legacy_paired phase_legacy_single phase_legacy_paired
              phase_hdr_single phase_hdr_paired phase_hdr_half_single phase_hdr_half_pair)
     file(READ "${DIR}/${name}.${KIND}" data HEX)
     string(REGEX REPLACE "(..)" "0x\\1," data "${data}")

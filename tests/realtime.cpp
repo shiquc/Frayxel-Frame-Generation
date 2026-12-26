@@ -2,6 +2,7 @@
 #include "frayxel_rt_d3d11.h"
 #include <array>
 #include "hdr_row.h"
+#include "hud_strokes.h"
 #include "phase_cases.h"
 #include <limits>
 
@@ -253,6 +254,36 @@ void performanceSizes(Host& host) {
     }
 }
 
+void fixedStrokes(Host& host, UINT variant) {
+    FxRtConfig11 c{sizeof(c)};
+    c.shaderVariant = variant;
+    auto s = open(host, c);
+    Pair p(host, hud::width, hud::height);
+    auto image = [](UINT id) {
+        Pixels data(hud::width * hud::height * 4);
+        uint32_t line[hud::width];
+        for (UINT y = 0; y < hud::height; ++y) {
+            hud::row(line, hud::width, y, id, 4, false);
+            std::memcpy(data.data() + y * sizeof(line), line, sizeof(line));
+        }
+        return data;
+    };
+    p.upload(image(1), image(2));
+    FxRtInput11 in{sizeof(in), 0, 2, 1, 1, 0, p.a.Get()};
+    in.outputs[0] = p.output.Get();
+    FxRtResult r{sizeof(r)};
+    expect(api.submit(s.get(), &in, &r), FXRT_WARMUP);
+    in.frameId = 2;
+    in.current = p.b.Get();
+    expect(api.submit(s.get(), &in, &r), FXRT_OK);
+    host.ctx->CopyResource(p.staging.Get(), p.target.Get());
+    D3D11_MAPPED_SUBRESOURCE data{};
+    check(host.ctx->Map(p.staging.Get(), 0, D3D11_MAP_READ, 0, &data));
+    bool ok = hud::preserved(data.pData, data.RowPitch);
+    host.ctx->Unmap(p.staging.Get(), 0);
+    require(ok, "fixed HUD strokes lost");
+}
+
 void phases(Host& host, UINT variant) {
     FxRtConfig11 c{sizeof(c)};
     c.shaderVariant = variant;
@@ -427,6 +458,8 @@ int main(int argc, char** argv) try {
             bad.lumaMode = FX_LUMA_MIXED;
             expect(api.create(host.device.Get(), &bad, &unused), FXRT_UNSUPPORTED);
             phases(host, FXRT_BALANCED);
+            fixedStrokes(host, FXRT_STANDARD);
+            fixedStrokes(host, FXRT_BALANCED);
             hdr(host, FXRT_BALANCED);
         }
         modelAndFormat(host);

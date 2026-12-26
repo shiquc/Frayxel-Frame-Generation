@@ -1,6 +1,7 @@
 #include "../samples/realtime_native/host.h"
 #include <array>
 #include "hdr_row.h"
+#include "hud_strokes.h"
 #include "phase_cases.h"
 #ifdef SAMPLE_VULKAN
 static constexpr auto recordTimes = fxRecordPhasesVulkan;
@@ -258,6 +259,15 @@ struct Test : Host {
                         t.flowMs >= 0 && t.fusionMs >= 0 && t.flowMs + t.fusionMs > 0,
                     "invalid timestamps");
         return batch;
+    }
+    void fixedStrokes() {
+        resize(hud::width, hud::height, rgba);
+        for (auto variant : {FXRT_STANDARD, FXRT_BALANCED}) {
+            start(variant);
+            frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, hud::row);
+            auto result = frame(1, 2, 2, 1, 0, false, hud::row);
+            require(hud::preserved(result[0].data(), w * 4), "fixed HUD strokes lost");
+        }
     }
     void phases() {
         resize(253, 141, rgba);
@@ -558,6 +568,7 @@ int main(int argc, char **argv) try {
     t.init(argc > 1 ? std::stoul(argv[1]) : 0);
     t.run();
     t.hdr();
+    t.fixedStrokes();
     t.phases();
     return 0;
 } catch (const std::exception &e) {

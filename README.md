@@ -30,6 +30,8 @@ v0.8.1 支持[指定任意插帧时刻](docs/integration.md#任意时刻插帧)�
 
 标准和平衡档共用[遮挡边缘取色](docs/integration.md#遮挡边缘取色)、[固定亮色准星、血条和文字保护](docs/integration.md#彩色-hud-保护)及[快速横移优化](docs/integration.md#快速横移)。三档均支持[自动转场检测](docs/integration.md#自动转场检测)。
 
+v0.8.4 源码加强了标准档和平衡档的 SDR 固定文字和图标边缘保护。此更新尚未包含在上方 v0.8.1 下载包中。[双卡回归记录](docs/benchmarks/hud084/)
+
 ## 应用集成案例（博主/个人集成）
 
 **作者本人案例：** [**下载 OptiScaler GameFrame 集成示例（Releases）**](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)
@@ -103,6 +105,8 @@ Version 0.8.1 updates the V2 Performance preset on all three backends. Hosts alr
 With v0.8.1, you can [choose when to generate each frame](docs/integration.md#任意时刻插帧). For example, a single request can generate frames at 18%, 47%, and 76% of the interval between A and B. The V2 API provides five output slots and supports SDR, [scRGB, and HDR10 PQ](docs/integration.md#hdr-接入). To migrate from V1, update the headers and DLLs, switch to `FXRT_ABI_V2`, and rebuild your application.
 
 Standard and Balanced share [color selection at occlusion edges](docs/integration.md#遮挡边缘取色), protection for [stationary HUD elements](docs/integration.md#彩色-hud-保护), and extended motion search during [fast horizontal pans](docs/integration.md#快速横移). All three modes support [automatic scene cut detection](docs/integration.md#自动转场检测).
+
+The v0.8.4 source improves edge protection for stationary SDR text and icons in Standard and Balanced. The v0.8.1 downloads above predate this change. [Regression results](docs/benchmarks/hud084/)
 
 ### Integration example (independent creators and developers)
 
