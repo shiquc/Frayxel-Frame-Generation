@@ -28,7 +28,14 @@ void compatibility(UINT adapter, UINT deviceFlags) {
     expect(api.getCaps(host.device.Get(), &caps), FXRT_OK);
     constexpr UINT required = FXRT_CAP_PREPARE | FXRT_CAP_SKIP_TIMING | FXRT_CAP_SCENE_CUT | FXRT_CAP_BALANCED;
     require((caps.flags & required) == required, "Missing compatibility capabilities");
+    require(!(caps.flags & FXRT_CAP_BGRA_OUTPUT), "D3D11 advertised Vulkan BGRA output");
     FxRtConfig c{sizeof(c)};
+    FxRtStream11* unsupported = nullptr;
+    c.options = FXRT_BGRA_OUTPUT;
+    expect(api.create(host.device.Get(), &c, &unsupported), FXRT_UNSUPPORTED);
+    require(!unsupported, "Unexpected D3D11 stream on failure");
+    c.options = 0x80000000u;
+    expect(api.create(host.device.Get(), &c, &unsupported), FXRT_INVALID);
     c.options = FXRT_TIMING;
     auto stream = open(host, c);
     auto* s = stream.get();

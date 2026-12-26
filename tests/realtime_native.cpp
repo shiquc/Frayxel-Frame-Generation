@@ -8,6 +8,7 @@ static constexpr auto recordTimes = fxRecordPhasesVulkan;
 static constexpr auto recordTimes = fxRecordPhasesD3D12;
 #endif
 #include <algorithm>
+#include <utility>
 
 using Pixels = std::vector<U>;
 using Batch = std::array<Pixels, FX_MAX_OUTPUTS>;
@@ -55,6 +56,7 @@ struct Test : Host {
         require(info.flags & FXRT_CAP_TYPED_VIEWS, "Missing typed views");
 #endif
         timed = (info.flags & FXRT_CAP_TIMING) != 0;
+        testBgra(info.flags);
         start();
         U flags;
         for (auto f : {rgba, rgb10, bgra}) {
@@ -64,6 +66,57 @@ struct Test : Host {
         ok(api.queryFormat(stream, 0, &flags), api);
         require(!flags, "unknown format");
         resize(253, 141, rgba);
+    }
+
+    void testBgra(U capabilities) {
+        FxRtConfig c{sizeof(c)};
+        Stream *unused = nullptr;
+#ifdef SAMPLE_VULKAN
+        for (auto hdr : {FXRT_SCRGB, FXRT_HDR10_PQ}) {
+            c.options = FXRT_BGRA_OUTPUT | hdr;
+            require(create(api, c, &unused, 0) == FXRT_INVALID && !unused, "HDR accepted BGRA output");
+        }
+#else
+        require(!(capabilities & FXRT_CAP_BGRA_OUTPUT), "D3D12 advertised Vulkan BGRA output");
+#endif
+        if (!(capabilities & FXRT_CAP_BGRA_OUTPUT)) {
+            c.options = FXRT_BGRA_OUTPUT;
+            require(create(api, c, &unused, 0) == FXRT_UNSUPPORTED && !unused, "Unsupported BGRA output accepted");
+            return;
+        }
+#ifdef SAMPLE_VULKAN
+        // Same BGRA inputs. Compare actual storage writes with the default RGBA path.
+        for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) {
+            auto render = [&](bool directOutput) {
+                start(variant, 0, false, directOutput ? FXRT_BGRA_OUTPUT : 0);
+                U flags = 0;
+                ok(api.queryFormat(stream, bgra, &flags), api);
+                require(flags == U(FX_SDR_INPUT | (directOutput ? FX_SDR_OUTPUT : 0)), "BGRA format flags");
+                resize(253, 141, bgra, directOutput);
+                frame(0, 1, 6, 0);
+                auto fixed = frame(1, 2, 6, 31);
+                FxRtPhases custom{3, {0.22f, 0.44f, 0.81f}};
+                auto phases = frame(2, 3, 4, 7, 0, false, fillRow, &custom);
+                return std::make_pair(std::move(fixed), std::move(phases));
+            };
+            auto expected = render(false);
+            auto actual = render(true);
+            for (auto *batch : {&expected.first, &expected.second})
+                for (auto &pixels : *batch)
+                    for (U &p : pixels)
+                        p = (p & 0xff00ff00u) | ((p & 255u) << 16) | ((p >> 16) & 255u);
+            compare(actual.first, expected.first, 31);
+            compare(actual.second, expected.second, 7);
+            // An enabled stream must still accept ordinary SDR format changes.
+            resize(253, 141, rgba);
+            frame(0, 4, 2, 0);
+            auto rgbaResult = frame(4, 5, 2, 1);
+            start(variant);
+            frame(0, 4, 2, 0);
+            compare(rgbaResult, frame(4, 5, 2, 1), 1);
+        }
+        std::cout << "BGRA direct output parity passed\n";
+#endif
     }
 
     // Read back every selected pixel, with no wait in the library.
@@ -339,6 +392,8 @@ struct Test : Host {
         require(api.record(stream, &in, &r) == FXRT_WARMUP, "initial warmup");
         submit(1);
 #ifdef SAMPLE_VULKAN
+        // Earlier readback tests may have signalled this idle fence.
+        check(vkResetFences(d, 1, &fence[0]));
         ok(api.submitted(stream, 0, fence[0]), api);
 #else
         ComPtr<ID3D12Fence> delayed;

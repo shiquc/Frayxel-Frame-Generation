@@ -28,6 +28,7 @@ struct Variants {
     bool realtime = false, performance = false, half = false, wide = false;
     U color = FX_COLOR_SDR;
     bool compactLuma = false;
+    bool bgraOutput = false;
     bool accepts(Format f) const {
         return color == FX_COLOR_SDR || (color == FX_COLOR_SCRGB && f == Half) ||
                (color == FX_COLOR_HDR10_PQ && f == RGB10);
@@ -99,7 +100,8 @@ struct Graph {
     }
 
     Graph(U width, U height, Format format, U multiplier, const float *params, Variants variants = {})
-        : w(width), h(height), n(multiplier), input(format), output(outputFormat(format)),
+        : w(width), h(height), n(multiplier), input(format),
+          output(outputFormat(format, variants.bgraOutput)),
           model(params != nullptr) {
         if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || (model && n != 2))
             throw std::invalid_argument("Invalid size, multiplier or model");

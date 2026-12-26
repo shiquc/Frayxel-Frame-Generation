@@ -150,7 +150,7 @@ struct Host {
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdPipelineBarrier(cmd, from, to, 0, 0, nullptr, 0, nullptr, 1, &b);
     }
-    void resize(U width, U height, VkFormat fmt) {
+    void resize(U width, U height, VkFormat fmt, bool bgraOutput = false) {
         release();
         w = width;
         h = height;
@@ -160,7 +160,7 @@ struct Host {
         for (U i = 0; i < 2 + FX_MAX_OUTPUTS; ++i) {
             VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
             ci.imageType = VK_IMAGE_TYPE_2D;
-            ci.format = i >= 2 && fmt == bgra ? rgba : fmt;
+            ci.format = i >= 2 && fmt == bgra && !bgraOutput ? rgba : fmt;
             ci.extent = {w, h, 1};
             ci.mipLevels = ci.arrayLayers = 1;
             ci.samples = VK_SAMPLE_COUNT_1_BIT;
