@@ -108,12 +108,13 @@ struct VkResources {
         }
     }
 
-    void images(const Graph &p, bool host, uint64_t available = UINT64_MAX) {
+    void images(const Graph &p, bool host, uint64_t available = UINT64_MAX, bool noOutputs = false) {
         textures.resize(host ? p.n + 1 : p.images.size());
         for (U i = 0; i < textures.size(); ++i) {
             const auto im = p.images[i];
             auto &t = textures[i];
             bool input = i < 2, output = !input && i <= p.n;
+            if (noOutputs && output) continue;
             VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
             ci.imageType = VK_IMAGE_TYPE_2D;
             ci.format = vkFormats[im.format];
@@ -144,6 +145,7 @@ struct VkResources {
         bindScratch(p.n + 1, available);
         for (U i = 0; i < textures.size(); ++i) {
             auto &t = textures[i];
+            if (noOutputs && i >= 2 && i <= p.n) continue;
             VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
             vi.image = t.image;
             vi.viewType = VK_IMAGE_VIEW_TYPE_2D;

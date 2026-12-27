@@ -464,12 +464,16 @@ struct FxContext {
         ctx->CSSetUnorderedAccessViews(1, 2, clear, nullptr);
     }
 
-    void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, bool flowOnly,
-                      bool training = false) {
+    void bindPair(ID3D11ShaderResourceView* const* images) {
         ctx->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
         ctx->CSSetSamplers(0, 1, sampler.GetAddressOf());
-        ID3D11ShaderResourceView* images[]{a, b};
         ctx->CSSetShaderResources(0, 2, images);
+    }
+
+    void estimateFlow(ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, bool flowOnly,
+                      bool training = false) {
+        ID3D11ShaderResourceView* images[]{a, b};
+        bindPair(images);
         ID3D11ShaderResourceView* previous = nullptr;
         const size_t first = firstLevel(flowOnly);
         const auto& full = frames->levels.front();
@@ -787,7 +791,8 @@ int fxQueryFormatD3D11(FxContext* context, UINT format, UINT* flags) {
 
 int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b,
                        const float* weights, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
-                       UINT count, bool allowOmissions, bool validateOnly, Queries* timing, const float* times) {
+                       UINT count, bool allowOmissions, bool validateOnly, Queries* timing, const float* times,
+                       fxphase::Stage stage) {
     try {
         if (!context || !context->immediate || !a || !b || !outputs)
             throw std::invalid_argument("Expected fxCreateD3D11 and valid views");
@@ -815,7 +820,9 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
                 if (targets[i].Get() == targets[j].Get())
                     throw std::invalid_argument("Output textures must be distinct");
         }
-        if (!size.Width) throw std::invalid_argument("Request at least one output");
+        if (stage == fxphase::Stage::Estimate)
+            textureOf(b, gpu.device.Get())->GetDesc(&size);
+        else if (!size.Width) throw std::invalid_argument("Request at least one output");
         for (auto* view : {a, b}) {
             D3D11_SHADER_RESOURCE_VIEW_DESC src{};
             view->GetDesc(&src);
@@ -869,9 +876,15 @@ int fx11::submitBatch(FxContext* context, ID3D11ShaderResourceView* a, ID3D11Sha
             gpu.ctx->Begin(timing->disjoint.Get());
             gpu.ctx->End(timing->start.Get());
         }
-        gpu.estimateFlow(a, b, weights == nullptr);
+        if (stage == fxphase::Stage::Compose) {
+            ID3D11ShaderResourceView* pair[]{a, b};
+            gpu.bindPair(pair);
+        } else {
+            gpu.estimateFlow(a, b, weights == nullptr);
+        }
         if (timing) gpu.ctx->End(timing->flowEnd.Get());
-        gpu.fuse(settings, multiplier, outputs, false, times);
+        if (stage == fxphase::Stage::Estimate) gpu.unbindImages();
+        else gpu.fuse(settings, multiplier, outputs, false, times);
         if (timing) {
             gpu.ctx->End(timing->end.Get());
             gpu.ctx->End(timing->disjoint.Get());

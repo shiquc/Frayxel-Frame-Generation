@@ -32,9 +32,11 @@ bool supportsBgraOutput(VkPhysicalDevice gpu, U apiVersion) {
 
 struct NativeVk {
     using Input = FxRtInputVk;
+    using Producer = SlotVk;
     struct Snapshot : rt::History {
         VkDevice device{};
         VkImage image{};
+        VkImage handle() const { return image; }
         VkDeviceMemory memory{};
         ~Snapshot() {
             vkDestroyImage(device, image, nullptr);
@@ -92,6 +94,7 @@ struct NativeVk {
             throw std::invalid_argument("Unsupported Vulkan output");
         return {in.width, in.height, f};
     }
+    std::array<std::unique_ptr<SlotVk>, FXRT_SLOT_COUNT> consumers;
     std::shared_ptr<Snapshot> allocate(Image im, uint64_t available) {
         auto p = std::make_shared<Snapshot>();
         p->device = fx.d;
@@ -115,11 +118,24 @@ struct NativeVk {
         check(vkBindImageMemory(fx.d, p->image, p->memory, 0));
         return p;
     }
-    void bind(const Input &in, Snapshot &p, const float *times) {
-        if (fxBindVulkan(&fx, in.slot, in.width, in.height, in.format, p.image, in.current, in.outputs, FX_MAX_OUTPUTS,
-                         VK_NULL_HANDLE))
+    void bind(const Input &in, Snapshot &p, const float *times, Producer *motion) {
+        auto &consumer = consumers[in.slot];
+        if (motion) {
+            auto im = p.desc;
+            if (!consumer || consumer->graph.w != im.w || consumer->graph.h != im.h ||
+                consumer->graph.input != im.format) {
+                auto next = std::make_unique<SlotVk>(fx, im.w, im.h, im.format, true);
+                next->textures.resize(fx.n + 1);
+                next->prepare(fx);
+                consumer.swap(next);
+            }
+            std::array<VkImage, FX_MAX_FLOW_MULTIPLIER + 1> images{p.image, in.current};
+            std::copy_n(in.outputs, FX_MAX_OUTPUTS, images.begin() + 2);
+            consumer->rebind(images, fx.sampler, motion->textures[motion->graph.motion].view);
+        } else if (fxBindVulkan(&fx, in.slot, in.width, in.height, in.format, p.image, in.current,
+                                in.outputs, FX_MAX_OUTPUTS, VK_NULL_HANDLE))
             throw std::runtime_error(fxErrorVulkan());
-        auto &slot = *fx.slots[in.slot];
+        auto &slot = motion ? *consumer : *fx.slots[in.slot];
         if (times)
             slot.phases.prepare(slot.graph, in.multiplier - 1, [&](const Pass &p) { return fx.get(p); });
         if (times || slot.graph.phaseRate) {
@@ -129,14 +145,16 @@ struct NativeVk {
             vkUnmapMemory(fx.d, slot.constants.memory);
         }
     }
-    void encode(const Input &in, Snapshot &p, U mask, bool timed) {
+    void encode(const Input &in, Snapshot &p, U mask, bool timed, rt::Stage stage) {
         auto cmd = in.commands;
-        if (mask) {
-            auto &slot = *fx.slots[in.slot];
+        const bool compose = stage == rt::Stage::Compose;
+        if (mask || stage == rt::Stage::Estimate) {
+            auto &slot = compose ? *consumers[in.slot] : *fx.slots[in.slot];
             slot.cmd = cmd;
             slot.record(slot.graph, in.multiplier, mask, timed ? pool : VK_NULL_HANDLE, 3 * in.slot);
             slot.cmd = VK_NULL_HANDLE;
         }
+        if (compose) return;
         constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         constexpr auto src = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         constexpr auto dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -190,7 +208,8 @@ struct NativeVk {
     }
     void unbind(U i) {
         fences[i] = VK_NULL_HANDLE;
-        if (auto &slot = fx.slots[i]) {
+        for (auto *slot : {fx.slots[i].get(), consumers[i].get()}) {
+            if (!slot) continue;
             // The host may destroy/recycle its VkImages as soon as we retire.
             for (U j = 0; j <= slot->graph.n; ++j) {
                 auto &t = slot->textures[j];
@@ -228,7 +247,8 @@ int32_t capsVk(VkPhysicalDevice gpu, VkDevice d, U family, FxRtCaps *out) try {
         sizeof(Settings) % props.limits.minUniformBufferOffsetAlignment)
         return rt::fail(FXRT_UNSUPPORTED, "Requires Vulkan 1.1, storage writes and compatible UBO alignment");
     U bits = timestampBits(gpu, family);
-    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
+    out->flags = FXRT_CAP_FLOW | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES |
+                 FXRT_CAP_CACHED_FLOW;
     if (supportsBgraOutput(gpu, props.apiVersion)) out->flags |= FXRT_CAP_BGRA_OUTPUT;
     if (bits && bits <= 64 && props.limits.timestampPeriod > 0) out->flags |= FXRT_CAP_TIMING;
     VkFormatProperties luma{};
@@ -280,6 +300,15 @@ int32_t submittedVk(FxRtStreamVk *s, U i, VkFence fence) {
     return FXRT_OK;
 }
 } // namespace
+
+int32_t fxRecordFlowVulkan(FxRtStreamVk *s, const FxRtInputVk *in, FxRtResult *out) {
+    return rt::Api<FxRtStreamVk>::recordFlow(s, in, out);
+}
+
+int32_t fxRecordComposeVulkan(FxRtStreamVk *s, const FxRtInputVk *in,
+                             const FxRtPhases *phases, FxRtResult *out) {
+    return rt::Api<FxRtStreamVk>::recordCompose(s, in, phases, out);
+}
 
 int32_t fxRecordPhasesVulkan(FxRtStreamVk *s, const FxRtInputVk *in,
                               const FxRtPhases *phases, FxRtResult *out) {

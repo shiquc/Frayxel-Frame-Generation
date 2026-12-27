@@ -284,6 +284,68 @@ void fixedStrokes(Host& host, UINT variant) {
     require(ok, "fixed HUD strokes lost");
 }
 
+void cached(Host& host, UINT variant) {
+    FxRtConfig c{sizeof(c)};
+    c.shaderVariant = variant;
+    c.options = variant == FXRT_PERFORMANCE ? FXRT_HALF_FLOW : 0;
+    auto reference = open(host, c);
+    c.options |= FXRT_TIMING;
+    auto stream = open(host, c);
+    auto* s = stream.get();
+    constexpr UINT w = 253, h = 141;
+    Pair src(host, w, h), dst(host, w, h);
+    Pixels a(w*h*4), b(a.size()), blank(a.size());
+    for (UINT i = 0; i < a.size(); ++i) {
+        a[i] = uint8_t(i * 7 + i / 31);
+        b[i] = uint8_t((i+12) * 7 + (i+12) / 31);
+    }
+    src.upload(a, b);
+    FxRtResult result{sizeof(result)};
+    FxRtInput11 in{sizeof(in), 0, 0, 0, 1, 100, src.a.Get()};
+    expect(fxSubmitFlowD3D11(s, &in, &result), FXRT_WARMUP);
+    in = {sizeof(in), 0, 0, 0, 2, 200, src.b.Get()};
+    expect(fxSubmitFlowD3D11(s, &in, &result), FXRT_OK);
+    require(!result.validMask && result.previousId == 1 && result.currentId == 2, "flow pair");
+    expect(fxPrepareD3D11(s, w+1, h, DXGI_FORMAT_R8G8B8A8_UNORM), FXRT_NOT_READY);
+    FxRtTiming t{sizeof(t)};
+    auto check = [&](UINT n, UINT index, const FxRtPhases* ph) {
+        src.upload(a, b);
+        FxRtInput11 req{sizeof(req), FXRT_RESET_BEFORE, 2, 0, 1, 0, src.a.Get()};
+        expect(api.submit(reference.get(), &req, &result), FXRT_WARMUP);
+        req = {sizeof(req), 0, n, ph ? 0u : 1u << index, 2, 0, src.b.Get()};
+        req.outputs[index] = src.output.Get();
+        expect(ph ? fxSubmitPhasesD3D11(reference.get(), &req, ph, &result)
+                  : api.submit(reference.get(), &req, &result), FXRT_OK);
+        src.upload(blank, blank);
+        req.current = nullptr;
+        req.outputs[index] = dst.output.Get();
+        expect(fxSubmitComposeD3D11(s, &req, ph, &result), FXRT_OK);
+        require(result.previousId == 1 && result.currentId == 2 && result.validMask == (1u << index),
+                "cached result");
+        host.ctx->CopyResource(src.staging.Get(), src.target.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        ::check(host.ctx->Map(src.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+        Pixels expected(a.size());
+        for (UINT y = 0; y < h; ++y)
+            std::memcpy(expected.data() + y*w*4, static_cast<uint8_t*>(mapped.pData) + y*mapped.RowPitch, w*4);
+        host.ctx->Unmap(src.staging.Get(), 0);
+        dst.compare(expected);
+        while (api.pollTiming(s, &t) == FXRT_OK)
+            require(t.validMask ? !t.flowMs && t.fusionMs > 0 : t.flowMs > 0 && !t.fusionMs, "split timing");
+    };
+    for (UINT n = 2; n <= 6; ++n)
+        for (UINT i = 0; i < n-1; ++i) check(n, i, nullptr);
+    for (UINT i : {3u, 0u, 4u, 2u, 1u}) {
+        FxRtPhases ph{1, {phaseCases[4].times[i]}};
+        check(0, 0, &ph);
+    }
+    in = {sizeof(in), 0, 2, 1, 3, 0, nullptr, {dst.output.Get()}};
+    expect(fxSubmitComposeD3D11(s, &in, nullptr, &result), FXRT_INVALID);
+    in.frameId = 2;
+    api.reset(s);
+    expect(fxSubmitComposeD3D11(s, &in, nullptr, &result), FXRT_NOT_READY);
+}
+
 void phases(Host& host, UINT variant) {
     FxRtConfig11 c{sizeof(c)};
     c.shaderVariant = variant;
@@ -383,6 +445,15 @@ void hdr(Host& host, UINT variant) {
         in.current = p.b.Get();
         expect(fxSubmitPhasesD3D11(s.get(), &in, &times, &result), FXRT_OK);
         p.compare(pixels(3));
+        in = {sizeof(in), FXRT_RESET_BEFORE, 0, 0, 5, 0, p.a.Get()};
+        expect(fxSubmitFlowD3D11(s.get(), &in, &result), FXRT_WARMUP);
+        in = {sizeof(in), 0, 0, 0, 6, 0, p.b.Get()};
+        expect(fxSubmitFlowD3D11(s.get(), &in, &result), FXRT_OK);
+        in.current = nullptr;
+        in.outputs[0] = second.output.Get();
+        in.outputs[1] = p.output.Get();
+        expect(fxSubmitComposeD3D11(s.get(), &in, &times, &result), FXRT_OK);
+        second.compare(pixels(3));
     }
 }
 
@@ -444,6 +515,8 @@ int main(int argc, char** argv) try {
         require((caps.flags & FXRT_CAP_SCRGB) && (caps.flags & FXRT_CAP_HDR10_PQ), "HDR caps");
         require(caps.flags & FXRT_CAP_PHASES, "phase capability");
         const auto variant = performance ? FXRT_PERFORMANCE : FXRT_STANDARD;
+        require(caps.flags & FXRT_CAP_CACHED_FLOW, "cached flow capability");
+        cached(host, variant);
         phases(host, variant);
         hdr(host, variant);
         if (!performance) {
@@ -457,6 +530,7 @@ int main(int argc, char** argv) try {
             bad.options = 0;
             bad.lumaMode = FX_LUMA_MIXED;
             expect(api.create(host.device.Get(), &bad, &unused), FXRT_UNSUPPORTED);
+            cached(host, FXRT_BALANCED);
             phases(host, FXRT_BALANCED);
             fixedStrokes(host, FXRT_STANDARD);
             fixedStrokes(host, FXRT_BALANCED);

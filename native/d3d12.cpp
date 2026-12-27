@@ -142,6 +142,9 @@ struct Dispatch {
         if (timer) cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 0);
         cmd->SetComputeRootSignature(root);
         cmd->SetDescriptorHeaps(1, heap.GetAddressOf());
+        if (p.composeOnly)
+            transition(cmd, images[p.motion].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
         for (size_t i = 0; i < p.passes.size(); ++i) {
             const auto &pass = p.passes[i];
@@ -163,12 +166,15 @@ struct Dispatch {
             });
             gpu.ptr += stride * 8;
         }
+        if (timer && flow) cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 1);
         if (timer) cmd->EndQuery(timer, D3D12_QUERY_TYPE_TIMESTAMP, 2);
         // Restore every scratch image for the next recording, including
         // repeated submissions of the same command list.
-        for (U i = p.n + 1; i < images.size(); ++i)
+        for (U i = p.n + 1; i < images.size(); ++i) {
+            if (p.composeOnly && i != p.motion) continue;
             transition(cmd, images[i].Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        }
     }
 };
 
@@ -181,8 +187,9 @@ struct Slot12 {
     std::vector<Resource> images;
     Dispatch work;
     bool used = false;
-    Slot12(ID3D12Device *d, U w, U h, Format f, U n, const float *weights, Pipelines &shared, Variants variants)
-        : graph(w, h, f, n, weights, variants), images(graph.images.size()), work(d, graph, shared) {}
+    Slot12(ID3D12Device *d, U w, U h, Format f, U n, const float *weights, Pipelines &shared, Variants variants,
+           bool composeOnly = false)
+        : graph(w, h, f, n, weights, variants, composeOnly), images(graph.images.size()), work(d, graph, shared) {}
 };
 
 struct FxD3D12 {
@@ -192,7 +199,7 @@ struct FxD3D12 {
     U n;
     uint64_t limit = 0;
     std::vector<float> weights;
-    std::array<std::unique_ptr<Slot12>, FX12_SLOT_COUNT> slots;
+    std::array<std::shared_ptr<Slot12>, FX12_SLOT_COUNT> slots;
     FxD3D12(ID3D12Device *d, U count, const float *params) : device(d), pipelines(d), n(count) {
         if (params) weights.assign(params, params + 121);
     }
@@ -262,9 +269,9 @@ int fxBindD3D12(FxD3D12 *fx, U slot, ID3D12Resource *a, ID3D12Resource *b, ID3D1
             throw std::invalid_argument("D3D12 texture size, format or binding mismatch");
     }
     // Do all fallible work before publishing a new binding.
-    std::unique_ptr<Slot12> next;
+    std::shared_ptr<Slot12> next;
     if (resize) {
-        next = std::make_unique<Slot12>(d, U(desc.Width), desc.Height, input, n,
+        next = std::make_shared<Slot12>(d, U(desc.Width), desc.Height, input, n,
                                         fx->weights.empty() ? nullptr : fx->weights.data(), fx->pipelines, fx->variants);
         // Check once per format on a new layout, not per texture on every frame.
         std::array<bool, dxgiFormats.size()> checked{};

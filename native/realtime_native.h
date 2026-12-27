@@ -7,6 +7,7 @@
 
 namespace rt {
 using namespace sdr;
+using fxphase::Stage;
 inline thread_local char diagnostic[512];
 inline int32_t fail(int32_t status, const char *message) {
     std::snprintf(diagnostic, sizeof diagnostic, "%s", message);
@@ -57,18 +58,23 @@ struct History {
     uint64_t bytes = 0;
 };
 
-// One ordered queue permits reading then overwriting the same history image.
-// A resize allocates a new image. Each submitted slot pins the exact generation
-// used by its commands, independently of the currently committed frame.
+// Ordered submissions allow ping-pong reuse. Keep both inputs and the producer
+// scratch alive across retire, resize and cancellation of later recordings.
 template <class Backend> struct Stream {
     using Input = typename Backend::Input;
     using Snapshot = std::shared_ptr<typename Backend::Snapshot>;
+    using Motion = std::shared_ptr<typename Backend::Producer>;
     struct Frame {
         Snapshot snapshot;
         FxRtResult result{};
         uint64_t timestamp = 0;
+        Stage stage{};
+        Snapshot source;
+        Motion motion;
     };
-    Snapshot history;
+    Snapshot history, older;
+    Motion cached;
+    uint64_t olderId = 0;
     std::array<Frame, FXRT_SLOT_COUNT> frames;
     U staged = FXRT_SLOT_COUNT;
     bool valid = false, timed = false;
@@ -79,16 +85,35 @@ template <class Backend> struct Stream {
 
     template <class... Args> explicit Stream(Args... args) : gpu(args...) {}
     uint64_t bytes() const {
-        uint64_t total = usage(&gpu.fx) + (history ? history->bytes : 0);
-        for (U i = 0; i < frames.size(); ++i) {
-            auto &p = frames[i].snapshot;
-            if (!p || p == history) continue;
-            U j = 0;
-            while (j < i && frames[j].snapshot != p)
-                ++j;
-            if (j == i) total += p->bytes;
+        // Different jobs can share snapshots and the slot containing the field.
+        std::array<const void *, 3 + 4 * FXRT_SLOT_COUNT> counted{};
+        U n = 0;
+        uint64_t total = 0;
+        auto add = [&](const auto &ptr, uint64_t size) {
+            if (!ptr || std::find(counted.begin(), counted.begin() + n, ptr.get()) != counted.begin() + n) return;
+            counted[n++] = ptr.get();
+            total += size;
+        };
+        for (auto &p : gpu.fx.slots) add(p, p ? p->scratchBytes : 0);
+        add(history, history ? history->bytes : 0);
+        add(older, older ? older->bytes : 0);
+        add(cached, cached ? cached->scratchBytes : 0);
+        for (const auto &f : frames) {
+            add(f.snapshot, f.snapshot ? f.snapshot->bytes : 0);
+            add(f.source, f.source ? f.source->bytes : 0);
+            add(f.motion, f.motion ? f.motion->scratchBytes : 0);
         }
         return total;
+    }
+    void discardIncompatible(Image desc) {
+        for (U j = 0; j < FXRT_SLOT_COUNT; ++j) {
+            auto &slot = gpu.fx.slots[j];
+            // Preserve the producer binding until a resize actually commits.
+            // A failed or cancelled resize can then reuse it at the old budget.
+            if (slot && slot != cached && !frames[j].snapshot &&
+                (slot->graph.w != desc.w || slot->graph.h != desc.h || slot->graph.input != desc.format))
+                slot.reset();
+        }
     }
     void release(U i) {
         gpu.unbind(i);
@@ -96,11 +121,17 @@ template <class Backend> struct Stream {
     }
     void commit(U i) {
         auto &f = frames[i];
+        staged = FXRT_SLOT_COUNT;
+        if (f.stage == Stage::Compose) return;
+        bool replacing = cached && !f.motion && f.snapshot != history;
+        cached = f.motion;
+        if (replacing) discardIncompatible(f.snapshot->desc);
+        older = cached ? f.source : nullptr;
+        olderId = f.result.previousId;
         history = f.snapshot;
         id = f.result.currentId;
         timestamp = f.timestamp;
         valid = true;
-        staged = FXRT_SLOT_COUNT;
     }
 };
 
@@ -130,9 +161,32 @@ template <class S> struct Api {
         return recordBatch(s, &batch, out, times);
     }
 
+    static int32_t recordFlow(S *s, const Input *in, FxRtResult *out) {
+        if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
+        *out = {sizeof(*out)};
+        if (!fits(in) || in->multiplier || in->outputMask)
+            return fail(FXRT_INVALID, "Flow takes no outputs");
+        auto batch = *in;
+        batch.multiplier = 2;
+        return recordBatch(s, &batch, out, nullptr, Stage::Estimate);
+    }
+
+    static int32_t recordCompose(S *s, const Input *in, const FxRtPhases *phases, FxRtResult *out) {
+        if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
+        *out = {sizeof(*out)};
+        Input batch;
+        const float *times;
+        if (!s || !fxphase::compose(in, phases, batch, times) || in->flags)
+            return fail(FXRT_INVALID, "Expected cached output request");
+        if (!s->cached) return FXRT_NOT_READY;
+        if (in->frameId != s->id) return fail(FXRT_INVALID, "Stale frame ID");
+        batch.current = s->history->handle();
+        return recordBatch(s, &batch, out, times, Stage::Compose);
+    }
+
     template<class... ViewFormats>
     static int32_t recordBatch(S *s, const Input *in, FxRtResult *out, const float *times,
-                               ViewFormats... formats) try {
+                               Stage stage = Stage::Batch, ViewFormats... formats) try {
         if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
         *out = {sizeof(*out)};
         if (!s || !fits(in) || !in->commands || !in->current || in->slot >= FXRT_SLOT_COUNT ||
@@ -155,29 +209,40 @@ template <class S> struct Api {
                       snapshot->desc.format != desc.format;
         bool warm = !s->valid || resize || (in->flags & FXRT_RESET_BEFORE) ||
                     (in->timestampNs && s->timestamp && in->timestampNs <= s->timestamp);
-        FxRtResult result{sizeof(*out), warm ? 0u : in->outputMask, warm ? 0 : s->id, in->frameId};
-        // Idle slots no longer need an incompatible layout. Never touch
-        // submitted work, even during a resolution/format change.
-        for (U j = 0; j < FXRT_SLOT_COUNT; ++j) {
-            auto &slot = gpu.fx.slots[j];
-            if (slot && !s->frames[j].snapshot &&
-                (slot->graph.w != desc.w || slot->graph.h != desc.h || slot->graph.input != desc.format))
-                slot.reset();
-        }
+        const bool compose = stage == Stage::Compose;
+        if (compose && resize) return fail(FXRT_INVALID, "Cached dimensions or format mismatch");
+        if (warm) stage = Stage::Batch;
+        const bool estimate = stage == Stage::Estimate;
+        FxRtResult result{sizeof(*out), warm ? 0u : in->outputMask,
+                          compose ? s->olderId : warm ? 0 : s->id, in->frameId};
+        s->discardIncompatible(desc);
         uint64_t available = s->budget ? s->budget - s->bytes() : UINT64_MAX;
         if (resize) snapshot = gpu.allocate(desc, available);
-        if (result.validMask) {
-            // Generation only happens at unchanged resolution.
-            gpu.fx.limit = s->budget ? usage(&gpu.fx) + available : 0;
-            if (s->budget && !gpu.fx.limit) throw std::runtime_error("No scratch budget left");
-            gpu.bind(*in, *snapshot, times);
+        auto source = compose ? s->older : s->history;
+        if (estimate) {
+            snapshot = s->older ? s->older : gpu.allocate(desc, available);
+            if (!s->older) available -= snapshot->bytes;
+        }
+        if (result.validMask || estimate) {
+            // A consumer borrows the field and needs no additional image budget.
+            if (!compose) {
+                gpu.fx.limit = s->budget ? usage(&gpu.fx) + available : 0;
+                if (s->budget && !gpu.fx.limit) throw std::runtime_error("No scratch budget left");
+            }
+            try {
+                gpu.bind(*in, *source, times, compose ? s->cached.get() : nullptr);
+            } catch (...) {
+                gpu.unbind(i);
+                throw;
+            }
         }
         // Nothing below this point allocates or can fail.
-        gpu.encode(*in, *snapshot, result.validMask, s->timed);
-        s->frames[i] = {snapshot, result, in->timestampNs};
+        gpu.encode(*in, *snapshot, result.validMask, s->timed, stage);
+        s->frames[i] = {snapshot, result, in->timestampNs, stage, warm ? nullptr : source,
+                        compose ? s->cached : estimate ? gpu.fx.slots[i] : nullptr};
         s->staged = i;
         *out = result;
-        return warm ? FXRT_WARMUP : result.validMask ? FXRT_OK : FXRT_HISTORY_ONLY;
+        return warm ? FXRT_WARMUP : (estimate || result.validMask) ? FXRT_OK : FXRT_HISTORY_ONLY;
     } catch (...) {
         return exception();
     }
@@ -194,9 +259,12 @@ template <class S> struct Api {
             return fail(FXRT_INVALID, "No matching submission");
         if (!s->gpu.complete(i)) return FXRT_NOT_READY;
         auto &r = s->frames[i].result;
-        if (s->timed && r.validMask && s->count < s->samples.size()) {
+        auto stage = s->frames[i].stage;
+        if (s->timed && (r.validMask || stage == Stage::Estimate) && s->count < s->samples.size()) {
             FxRtTiming t{sizeof(t), r.validMask, r.previousId, r.currentId};
             if (s->gpu.timing(i, t)) {
+                if (stage == Stage::Estimate) t.fusionMs = 0;
+                if (stage == Stage::Compose) t.flowMs = 0;
                 s->samples[(s->head + s->count) % s->samples.size()] = t;
                 ++s->count;
             }
@@ -220,6 +288,8 @@ template <class S> struct Api {
         if (!s) return fail(FXRT_INVALID, "Expected stream");
         if (s->staged != FXRT_SLOT_COUNT) return FXRT_NOT_READY;
         s->valid = false;
+        s->cached.reset();
+        s->older.reset();
         return FXRT_OK;
     }
     static void destroy(S *s) { delete s; }

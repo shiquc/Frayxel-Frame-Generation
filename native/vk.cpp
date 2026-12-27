@@ -24,7 +24,7 @@ struct FxVulkan {
     uint64_t limit = 0;
     std::vector<float> weights;
     std::map<std::string, VkPipeline> shaders;
-    std::array<std::unique_ptr<struct SlotVk>, FXVK_SLOT_COUNT> slots;
+    std::array<std::shared_ptr<struct SlotVk>, FXVK_SLOT_COUNT> slots;
     VkDescriptorSetLayout layout{};
     VkPipelineLayout root{};
     VkSampler sampler{};
@@ -79,8 +79,9 @@ struct SlotVk : VkResources {
     PhasePipelines<VkPipeline> phases;
     bool used = false;
 
-    SlotVk(FxVulkan &owner, U w, U h, Format f)
-        : graph(w, h, f, owner.n, owner.weights.empty() ? nullptr : owner.weights.data(), owner.variants), root(owner.root) {
+    SlotVk(FxVulkan &owner, U w, U h, Format f, bool composeOnly = false)
+        : graph(w, h, f, owner.n, owner.weights.empty() ? nullptr : owner.weights.data(), owner.variants, composeOnly),
+          root(owner.root) {
         d = owner.d;
         gpu = owner.gpu;
     }
@@ -118,12 +119,14 @@ struct SlotVk : VkResources {
             check(vkAllocateDescriptorSets(d, &ai, &sets[i]));
             pipelines[i] = owner.get(pass);
         }
-        descriptors(owner.sampler);
+        if (!p.composeOnly) descriptors(owner.sampler);
     }
 
-    void descriptors(VkSampler sampler) {
+    void descriptors(VkSampler sampler, VkImageView motion = VK_NULL_HANDLE) {
         for (U i = 0; i < graph.passes.size(); ++i) {
             const auto &pass = graph.passes[i];
+            if (pass.rate && (!textures[pass.output].view || (pass.mirror && !textures[pass.mirror].view)))
+                continue;
             VkDescriptorBufferInfo ub{constants.handle, i * sizeof(Settings), sizeof(Settings)};
             VkDescriptorImageInfo infos[10]{};
             VkWriteDescriptorSet writes[10]{};
@@ -142,7 +145,7 @@ struct SlotVk : VkResources {
                     else {
                         U id = j <= 4 ? pass.inputs[j - 1] : pass.storage(j - 6);
                         if (j >= 6 && !id) id = pass.output;
-                        infos[j].imageView = textures[id].view;
+                        infos[j].imageView = motion && id == graph.motion ? motion : textures[id].view;
                         infos[j].imageLayout =
                             j <= 4 ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
                     }
@@ -154,10 +157,11 @@ struct SlotVk : VkResources {
     }
     // Make views before altering the existing set. If creation fails the
     // host can still record using the previous images.
-    void rebind(const std::array<VkImage, FX_MAX_FLOW_MULTIPLIER + 1> &external, VkSampler sampler) {
+    void rebind(const std::array<VkImage, FX_MAX_FLOW_MULTIPLIER + 1> &external, VkSampler sampler,
+                VkImageView motion = VK_NULL_HANDLE) {
         std::array<VkImageView, FX_MAX_FLOW_MULTIPLIER + 1> views{};
         for (U i = 0; i <= graph.n; ++i) {
-            if (textures[i].image == external[i]) continue;
+            if (!external[i] || textures[i].image == external[i]) continue;
             VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
             vi.image = external[i];
             vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
@@ -176,7 +180,7 @@ struct SlotVk : VkResources {
             textures[i].image = external[i];
             textures[i].view = views[i];
         }
-        descriptors(sampler);
+        descriptors(sampler, motion);
         used = false;
     }
 
@@ -208,7 +212,8 @@ struct SlotVk : VkResources {
                         compute, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
             });
         }
-        if (timer) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, timer, base+2);
+        if (timer && flow) vkCmdWriteTimestamp(cmd, compute, timer, base+1);
+        if (timer) vkCmdWriteTimestamp(cmd, compute, timer, base+2);
     }
 };
 
@@ -261,18 +266,18 @@ int fxBindVulkan(FxVulkan *fx, U slot, U w, U h, VkFormat input, VkImage a, VkIm
     // without requiring nullDescriptor or allocating dummy storage images.
     if (fx->variants.realtime) {
         auto first = std::find_if(outputs, outputs+count, [](VkImage image) { return !!image; });
-        if (first == outputs+count) throw std::invalid_argument("Missing selected output");
-        for (U i = 2; i <= fx->n; ++i) if (!external[i]) external[i] = *first;
+        if (first != outputs+count)
+            for (U i = 2; i <= fx->n; ++i) if (!external[i]) external[i] = *first;
     }
     auto &current = fx->slots[slot];
     if (current && current->graph.w == w && current->graph.h == h && current->graph.input == format) {
         current->rebind(external, fx->sampler);
     } else {
-        auto next = std::make_unique<SlotVk>(*fx, w, h, format);
+        auto next = std::make_shared<SlotVk>(*fx, w, h, format);
         next->textures.resize(fx->n + 1);
         for (U i = 0; i <= fx->n; ++i)
             next->textures[i].image = external[i];
-        next->images(next->graph, false, remaining(fx));
+        next->images(next->graph, false, remaining(fx), !external[2]);
         next->prepare(*fx);
         current.swap(next);
     }

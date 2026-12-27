@@ -37,9 +37,52 @@ uint32_t version = getVersion ? getVersion() : 0;  // 0.8.2 = 0x00080002
 
 ### v0.8.3 D3D12 视图格式
 
-设备报告 `FXRT_CAP_TYPED_VIEWS` 时，可以使用 `fxRecordViewsD3D12(stream, &input, inputFormat, outputFormat, phases, &result)`。两个格式必须是明确的 DXGI 视图格式。固定倍率时 `phases` 传空，指定时刻时按下节设置输入。原 `record` 的类型限制、提交、取消、围栏及资源状态约定保持不变。
+设备报告 `FXRT_CAP_TYPED_VIEWS` 时，可以使用 `fxRecordViewsD3D12(stream, &input, inputFormat, outputFormat, phases, &result)`。两个格式必须是明确的 DXGI 视图格式。固定倍率时 `phases` 传空，指定时刻时按[任意时刻插帧](#任意时刻插帧)设置输入。原 `record` 的类型限制、提交、取消、围栏及资源状态约定保持不变。
 
 例如 `R8G8B8A8_TYPELESS` 输入和输出均传 `DXGI_FORMAT_R8G8B8A8_UNORM`。还支持 BGRA8、RGB10A2、RGBA16 对应的类型族。RGBA16 需明确选 UNORM 或 FLOAT，BGRA8 输入仍须输出 RGBA8。类型族、流的颜色编码或输出格式不匹配时拒绝提交。先用 `queryFormat` 查询有类型的视图格式。
+
+## 按需合成
+
+v0.9.0 源码提供以下独立导出。检查 `FXRT_CAP_CACHED_FLOW` 和同一 DLL 的两个函数指针。适用于 `FXRT_FLOW` 的标准、平衡和性能档，可用 SDR、scRGB 或 HDR10 PQ。模型和像素模式、D3D12 需要显式视图的无类型资源继续用原有入口。原 V2 表、批量接口、零掩码和零时刻数的历史更新语义保持不变。
+
+| 后端 | 提交新原帧并估计光流 | 只对缓存帧对合成 |
+|---|---|---|
+| D3D11 | `fxSubmitFlowD3D11` | `fxSubmitComposeD3D11` |
+| D3D12 | `fxRecordFlowD3D12` | `fxRecordComposeD3D12` |
+| Vulkan | `fxRecordFlowVulkan` | `fxRecordComposeVulkan` |
+
+1. 每来一张原帧，向 Flow 传 `current`、唯一的 `frameId` 和可选的 `timestampNs`，倍率、掩码和输出全部清零。首帧、重置、尺寸或格式变化、非零时间戳未递增时返回 `FXRT_WARMUP`，只保存当前原帧。其余成功调用返回 `FXRT_OK`，结果包含上一帧和当前帧的 ID，`validMask` 为零。
+2. 每次需要输出时，向 Compose 传同一 `frameId`、空 `current`、零时间戳和零标志。第四个参数是结果指针。第三个参数传空时用 2×～6× 和非零掩码选时刻。第三个参数传 `FxRtPhases` 时倍率、掩码清零，按[任意时刻插帧](#任意时刻插帧)提供 1～5 个时刻。一次请求内时刻递增，跨请求可以跳过、补算或重复。合成不会推进历史。
+3. 每条流只缓存最近一对原帧与最终双向光流。没有可用帧对时返回 `FXRT_NOT_READY`，帧号不匹配返回 `FXRT_INVALID`。下一张成功提交的原帧会替换或清除缓存，包括批量输入和仅更新历史的调用。`reset` 清除缓存。每次只消费本次 `validMask` 标记的输出。
+
+以下 D3D11 示例假定宿主已经创建流并解析入口。原帧 A、B 到达时各调用一次 `push`。B 返回 `FXRT_OK` 后，宿主可在不同呈现周期分别调用 `composeAt`。同一时刻的输出槽可以在上一次使用完成后复用。
+
+~~~cpp
+auto push = [&](ID3D11ShaderResourceView* current, uint64_t id) {
+    FxRtInput11 in{sizeof(in)};
+    in.current = current;
+    in.frameId = id;
+    FxRtResult r{sizeof(r)};
+    return fxSubmitFlowD3D11(stream, &in, &r);
+};
+auto composeAt = [&](uint64_t id, float time, ID3D11UnorderedAccessView* dst) {
+    FxRtInput11 in{sizeof(in)};
+    in.frameId = id;
+    in.outputs[0] = dst;
+    FxRtPhases phases{1, {time}};
+    FxRtResult r{sizeof(r)};
+    return fxSubmitComposeD3D11(stream, &in, &phases, &r);
+};
+~~~
+
+自适应调度时，宿主把目标呈现时间映射到原帧时间轴，按 `(目标时间 - A时间) / (B时间 - A时间)` 得到时刻。只请求仍有显示机会且处于开区间 (0, 1) 的输出。需要的时刻已经确定时，优先一次提交，让对称时刻共用一次合成调度。
+
+### 缓存寿命和同步
+
+- 输入和输出归宿主。SDK 在 GPU 上交替使用两张快照，比单历史批量路径多一张原帧，1080p RGBA8 约 7.91 MiB，未计对齐。重复合成直接读取快照和光流，无需宿主保留原始像素或提交运动矢量。D3D12、Vulkan 的 `imageBytes` 包含这些资源，合成槽只需独立的常量和描述符。
+- D3D11 在同一即时上下文按提交顺序执行，后续可按序覆写宿主输入。有缓存时跨尺寸 `fxPrepareD3D11` 返回 `FXRT_NOT_READY`。可直接提交新尺寸原帧，或在放弃旧帧对后先重置再预热。Flow 可请求切镜回读，Compose 只支持可选的 `FXRT_SKIP_TIMING`。
+- D3D12 和 Vulkan 的每次 Flow 或 Compose 都按[命令录制规则](#每帧调用顺序)选择空闲槽，填写命令对象。Vulkan 每次都填写相同的宽、高、输入格式。成功录制后在同一队列入队并调用 `submitted`，丢弃录制则调用 `cancel`，保留之前已提交的帧对。Flow 经确认后可立即用其他空闲槽录制 Compose，无需先等 Flow 的围栏。每次提交各自保留宿主资源至 `retire` 成功。旧帧对失效后，仍在途的命令会继续持有它们所需的内部资源。
+- 启用 `FXRT_TIMING` 后，Flow 的 `fusionMs` 和 Compose 的 `flowMs` 为零。预热不产生样本。多次请求相同帧对时，按提交顺序（D3D11）或回收顺序（D3D12、Vulkan）和掩码关联样本。
 
 ## 任意时刻插帧
 

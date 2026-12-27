@@ -2,6 +2,8 @@
 #include "frayxel_rt.h"
 
 namespace fxphase {
+enum class Stage { Batch, Estimate, Compose };
+
 // Reuse the dense output layout for a batch of count images. Exact uniform
 // requests take the original path, including its separately rounded weights.
 template <class Input>
@@ -22,6 +24,15 @@ bool prepare(const Input *in, const FxRtPhases *phases, Input &batch, const floa
     batch.outputMask = (1u << n) - 1;
     times = uniform ? nullptr : phases->times;
     return true;
+}
+
+template <class Input>
+bool compose(const Input *in, const FxRtPhases *phases, Input &batch, const float *&times) {
+    if (!in || in->structSize < sizeof(Input) || in->current || in->timestampNs) return false;
+    if (phases) return phases->count && prepare(in, phases, batch, times);
+    times = nullptr;
+    batch = *in;
+    return in->outputMask != 0;
 }
 
 // The trajectory solver divides by distance to the endpoint. Guard against

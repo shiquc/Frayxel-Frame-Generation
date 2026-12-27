@@ -79,6 +79,8 @@ struct Graph {
     std::vector<Pass> passes;
     std::array<float, 121> weights{};
     bool model;
+    U motion = 0; // final bidirectional field, shared with composition-only slots
+    bool composeOnly;
 
     // Each realtime slot has its own upload buffer. Only patch the dense
     // fusion passes of an idle slot, never the original fixed settings.
@@ -99,10 +101,11 @@ struct Graph {
         phaseRate = requested;
     }
 
-    Graph(U width, U height, Format format, U multiplier, const float *params, Variants variants = {})
+    Graph(U width, U height, Format format, U multiplier, const float *params, Variants variants = {},
+          bool composeOnly = false)
         : w(width), h(height), n(multiplier), input(format),
           output(outputFormat(format, variants.bgraOutput)),
-          model(params != nullptr) {
+          model(params != nullptr), composeOnly(composeOnly) {
         if (std::min(w, h) < 32 || std::max(w, h) > 16384 || n < 2 || n > FX_MAX_FLOW_MULTIPLIER || (model && n != 2))
             throw std::invalid_argument("Invalid size, multiplier or model");
         if (!variants.accepts(format) || (model && variants.color))
@@ -216,6 +219,8 @@ struct Graph {
                               id + 1});
             prior = id + 1;
         }
+        motion = prior;
+        if (composeOnly) passes.clear();
         auto fusion = [&](U rate, U i, bool pair) {
             Settings settings{w, h, 0, model ? 0u : 1u};
             if (model) std::copy(weights.begin(), weights.end(), settings.weights);

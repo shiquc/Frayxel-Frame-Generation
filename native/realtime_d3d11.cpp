@@ -10,6 +10,7 @@
 #include <utility>
 
 using Microsoft::WRL::ComPtr;
+using fxphase::Stage;
 
 struct FxRtStream11 {
     ComPtr<ID3D11Device> device;
@@ -17,8 +18,10 @@ struct FxRtStream11 {
     std::unique_ptr<FxContext, decltype(&fxDestroy)> gpu{nullptr, fxDestroy};
     std::array<float, 121> weights{};
     bool model = false, pixelArt = false, valid = false, timed = false;
-    ComPtr<ID3D11Texture2D> snapshot;
-    ComPtr<ID3D11ShaderResourceView> previous;
+    ComPtr<ID3D11Texture2D> snapshot, spare;
+    ComPtr<ID3D11ShaderResourceView> previous, older;
+    bool cached = false;
+    uint64_t olderId = 0;
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     UINT width = 0, height = 0;
     uint64_t id = 0, timestamp = 0;
@@ -26,6 +29,7 @@ struct FxRtStream11 {
     struct Sample {
         fx11::Queries queries;
         FxRtResult11 batch{};
+        Stage stage{};
     };
     std::array<Sample, 8> ring;
     size_t head = 0, pending = 0;
@@ -70,7 +74,7 @@ int32_t getCaps(ID3D11Device* d, FxRtCaps11* caps) {
             return fail(FXRT_UNSUPPORTED, "Single-threaded device requires D3D11.1");
     }
     caps->flags = FXRT_CAP_FLOW | FXRT_CAP_MODEL_2X | FXRT_CAP_SELECT | FXRT_CAP_SCRGB | FXRT_CAP_HDR10_PQ | FXRT_CAP_PHASES;
-    caps->flags |= FXRT_CAP_PREPARE | FXRT_CAP_SCENE_CUT | FXRT_CAP_SKIP_TIMING;
+    caps->flags |= FXRT_CAP_CACHED_FLOW | FXRT_CAP_PREPARE | FXRT_CAP_SCENE_CUT | FXRT_CAP_SKIP_TIMING;
     if (fx11::supportsCompactLuma(d)) caps->flags |= FXRT_CAP_BALANCED;
     D3D11_QUERY_DESC desc{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
     ComPtr<ID3D11Query> clock, stamp;
@@ -160,7 +164,7 @@ int32_t queryFormat(FxRtStream11* s, uint32_t format, uint32_t* flags) {
     return fxQueryFormatD3D11(s->gpu.get(), format, flags) ? failure(s->device.Get(), fxLastError()) : FXRT_OK;
 }
 
-int32_t allocateHistory(FxRtStream11* s, UINT width, UINT height, DXGI_FORMAT format) {
+int32_t allocateHistory(FxRtStream11* s, UINT width, UINT height, DXGI_FORMAT format, bool spare = false) {
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
     desc.Height = height;
@@ -172,6 +176,13 @@ int32_t allocateHistory(FxRtStream11* s, UINT width, UINT height, DXGI_FORMAT fo
     if (FAILED(s->device->CreateTexture2D(&desc, nullptr, &next)) ||
         FAILED(s->device->CreateShaderResourceView(next.Get(), nullptr, &srv)))
         return failure(s->device.Get(), "History texture allocation failed");
+    if (spare) {
+        s->spare = std::move(next);
+        s->older = std::move(srv);
+        return FXRT_OK;
+    }
+    s->spare.Reset();
+    s->older.Reset();
     s->snapshot = std::move(next);
     s->previous = std::move(srv);
     s->format = format;
@@ -180,9 +191,14 @@ int32_t allocateHistory(FxRtStream11* s, UINT width, UINT height, DXGI_FORMAT fo
     return FXRT_OK;
 }
 
-int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out, const float* times) try {
+int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out, const float* times,
+                      Stage stage = Stage::Batch) try {
     if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult11");
     *out = {sizeof(*out), 0, 0, 0};
+    const bool compose = stage == Stage::Compose;
+    const bool estimate = stage == Stage::Estimate;
+    if (s && stage != Stage::Batch && (s->model || s->pixelArt))
+        return fail(FXRT_UNSUPPORTED, "Cached flow requires FLOW without pixel art");
     constexpr UINT validFlags = FXRT_RESET_BEFORE | FXRT_SKIP_TIMING | FXRT_READ_SCENE_CUT;
     if (!s || !fits(in) || !in->current || (in->flags & ~validFlags) ||
         in->multiplier < 2 || in->multiplier > (s->model ? 2u : FX_MAX_FLOW_MULTIPLIER) ||
@@ -219,8 +235,11 @@ int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out,
     const bool resize = desc.Width != s->width || desc.Height != s->height || view.Format != s->format;
     const bool warm = !s->valid || resize || (in->flags & FXRT_RESET_BEFORE) ||
                       (in->timestampNs && s->timestamp && in->timestampNs <= s->timestamp);
-    const auto previousId = warm ? 0 : s->id;
-    if (in->outputMask) {
+    const auto previousId = compose ? s->olderId : warm ? 0 : s->id;
+    if (estimate && !warm && !s->spare) {
+        if (auto rc = allocateHistory(s, desc.Width, desc.Height, view.Format, true)) return rc;
+    }
+    if (in->outputMask || (estimate && !warm)) {
         auto& sample = s->ring[(s->head + s->pending) % s->ring.size()];
         auto* timing = s->timed && !warm && !(in->flags & FXRT_SKIP_TIMING) &&
                        s->pending < s->ring.size() ? &sample.queries : nullptr;
@@ -238,9 +257,10 @@ int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out,
             }
         }
         // On warmup validate both bindings against the new image, without dispatch.
-        int rc = fx11::submitBatch(s->gpu.get(), warm ? in->current : s->previous.Get(), in->current,
+        int rc = fx11::submitBatch(s->gpu.get(),
+            compose ? s->older.Get() : warm ? in->current : s->previous.Get(), in->current,
             s->model ? s->weights.data() : nullptr, in->multiplier, in->outputs,
-            in->multiplier - 1, true, warm, timing, times);
+            in->multiplier - 1, true, warm, timing, times, stage);
         if (rc == fx11::invalidBatch) return fail(FXRT_INVALID, fxLastError());
         if (rc) {
             s->valid = false;
@@ -254,14 +274,25 @@ int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out,
         }
         if (timing) {
             sample.batch = {sizeof(FxRtResult11), in->outputMask, previousId, in->frameId};
+            sample.stage = stage;
             ++s->pending;
         }
+    }
+    if (compose) {
+        *out = {sizeof(*out), in->outputMask, previousId, s->id};
+        return FXRT_OK;
     }
     if (resize) {
         if (auto rc = allocateHistory(s, desc.Width, desc.Height, view.Format)) {
             s->valid = false;
             return rc;
         }
+    }
+    s->cached = estimate && !warm;
+    if (s->cached) {
+        s->olderId = previousId;
+        s->spare.Swap(s->snapshot);
+        s->older.Swap(s->previous);
     }
     // Ordered after GPU dispatch on the same immediate context. This
     // freezes B even if the host overwrites its input texture next frame.
@@ -274,7 +305,7 @@ int32_t submitBatch11(FxRtStream11* s, const FxRtInput11* in, FxRtResult11* out,
     s->timestamp = in->timestampNs;
     s->valid = true;
     *out = {sizeof(*out), warm ? 0u : in->outputMask, previousId, s->id};
-    return warm ? FXRT_WARMUP : in->outputMask ? FXRT_OK : FXRT_HISTORY_ONLY;
+    return warm ? FXRT_WARMUP : (estimate || in->outputMask) ? FXRT_OK : FXRT_HISTORY_ONLY;
 } catch (const std::exception& e) {
     if (s) s->valid = false;
     return failure(s ? s->device.Get() : nullptr, e.what());
@@ -310,7 +341,9 @@ int32_t pollTiming(FxRtStream11* s, FxRtTiming11* out) {
         if (clock.Disjoint || !clock.Frequency || b < a || c < b) continue;
         const double ms = 1000.0 / double(clock.Frequency);
         const auto& r = sample.batch;
-        *out = {sizeof(*out), r.validMask, r.previousId, r.currentId, double(b-a)*ms, double(c-b)*ms};
+        *out = {sizeof(*out), r.validMask, r.previousId, r.currentId,
+                sample.stage == Stage::Compose ? 0 : double(b-a)*ms,
+                sample.stage == Stage::Estimate ? 0 : double(c-b)*ms};
         return FXRT_OK;
     }
     return FXRT_NOT_READY;
@@ -323,6 +356,8 @@ int32_t fxPrepareD3D11(FxRtStream11* s, UINT width, UINT height, UINT format) tr
     UINT flags = 0;
     if (queryFormat(s, format, &flags) || !(flags & FX_SDR_INPUT))
         return fail(FXRT_UNSUPPORTED, "Unsupported preparation input format");
+    if (s->valid && s->cached && (s->width != width || s->height != height))
+        return FXRT_NOT_READY; // resizing scratch would destroy a live motion field
     fx11::prepare(s->gpu.get(), width, height, !s->model);
     // Never replace a live previous frame, even when preparing a different size.
     if (!s->valid && (s->width != width || s->height != height || s->format != DXGI_FORMAT(format)))
@@ -363,12 +398,42 @@ int32_t fxSubmitPhasesD3D11(FxRtStream11* s, const FxRtInput11* in,
     return submitBatch11(s, &batch, out, times);
 }
 
+int32_t fxSubmitFlowD3D11(FxRtStream11* s, const FxRtInput11* in, FxRtResult* out) {
+    if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
+    *out = {sizeof(*out)};
+    if (!fits(in) || in->multiplier || in->outputMask)
+        return fail(FXRT_INVALID, "Flow takes no outputs");
+    auto batch = *in;
+    batch.multiplier = 2;
+    return submitBatch11(s, &batch, out, nullptr, Stage::Estimate);
+}
+
+int32_t fxSubmitComposeD3D11(FxRtStream11* s, const FxRtInput11* in,
+                             const FxRtPhases* phases, FxRtResult* out) {
+    if (!fits(out)) return fail(FXRT_INVALID, "Expected FxRtResult");
+    *out = {sizeof(*out)};
+    FxRtInput11 batch;
+    const float* times;
+    if (!s || !fxphase::compose(in, phases, batch, times) || (in->flags & ~FXRT_SKIP_TIMING))
+        return fail(FXRT_INVALID, "Expected cached output request");
+    if (s->model || s->pixelArt) return fail(FXRT_UNSUPPORTED, "Cached flow requires FLOW without pixel art");
+    if (!s->valid || !s->cached) return FXRT_NOT_READY;
+    if (in->frameId != s->id) return fail(FXRT_INVALID, "Stale frame ID");
+    batch.current = s->previous.Get();
+    return submitBatch11(s, &batch, out, times, Stage::Compose);
+}
+
 int32_t fxGetRealtimeApiD3D11(uint32_t abi, FxRtApi11* api) {
     if (!fits(api)) return fail(FXRT_INVALID, "Expected full V2 API table");
     *api = {sizeof(*api)};
     if (abi != FXRT_ABI_V2) return fail(FXRT_ABI_MISMATCH, "Unsupported realtime ABI");
     *api = {sizeof(*api), FXRT_ABI_V2, getCaps, create, queryFormat, submit,
-        [](FxRtStream11* s) { if (s) s->valid = false; },
+        [](FxRtStream11* s) {
+            if (!s) return;
+            s->valid = s->cached = false;
+            s->spare.Reset();
+            s->older.Reset();
+        },
         [](FxRtStream11* s) { delete s; },
         []() -> const char* { return diagnostic; }, pollTiming};
     return FXRT_OK;

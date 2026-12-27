@@ -54,6 +54,12 @@ typedef int32_t (*FxRtRecordPhasesVkFn)(FxRtStreamVk *stream, const FxRtInputVk 
 FXVK_API int32_t fxRecordPhasesVulkan(FxRtStreamVk *stream, const FxRtInputVk *input,
     const FxRtPhases *phases, FxRtResult *result);
 
+// Check FXRT_CAP_CACHED_FLOW. See the split FLOW contract in frayxel_rt.h.
+typedef int32_t (*FxRtRecordFlowVkFn)(FxRtStreamVk*, const FxRtInputVk*, FxRtResult*);
+FXVK_API int32_t fxRecordFlowVulkan(FxRtStreamVk*, const FxRtInputVk*, FxRtResult*);
+typedef int32_t (*FxRtRecordComposeVkFn)(FxRtStreamVk*, const FxRtInputVk*, const FxRtPhases*, FxRtResult*);
+FXVK_API int32_t fxRecordComposeVulkan(FxRtStreamVk*, const FxRtInputVk*, const FxRtPhases*, FxRtResult*);
+
 FXVK_API int32_t fxGetRealtimeApiVulkan(uint32_t requestedAbi, FxRtApiVk *api);
 #ifdef __cplusplus
 }

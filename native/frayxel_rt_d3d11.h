@@ -53,6 +53,12 @@ typedef int32_t (*FxRtSubmitPhases11Fn)(FxRtStream11 *stream, const FxRtInput11 
 FX_API int32_t fxSubmitPhasesD3D11(FxRtStream11 *stream, const FxRtInput11 *input,
     const FxRtPhases *phases, FxRtResult *result);
 
+// Check FXRT_CAP_CACHED_FLOW. See the split FLOW contract in frayxel_rt.h.
+typedef int32_t (*FxRtSubmitFlow11Fn)(FxRtStream11*, const FxRtInput11*, FxRtResult*);
+FX_API int32_t fxSubmitFlowD3D11(FxRtStream11*, const FxRtInput11*, FxRtResult*);
+typedef int32_t (*FxRtSubmitCompose11Fn)(FxRtStream11*, const FxRtInput11*, const FxRtPhases*, FxRtResult*);
+FX_API int32_t fxSubmitComposeD3D11(FxRtStream11*, const FxRtInput11*, const FxRtPhases*, FxRtResult*);
+
 FX_API int32_t fxGetRealtimeApiD3D11(uint32_t requestedAbi, FxRtApi11* api);
 
 #ifdef __cplusplus

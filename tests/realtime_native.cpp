@@ -5,8 +5,12 @@
 #include "phase_cases.h"
 #ifdef SAMPLE_VULKAN
 static constexpr auto recordTimes = fxRecordPhasesVulkan;
+static constexpr auto recordFlow = fxRecordFlowVulkan;
+static constexpr auto recordCompose = fxRecordComposeVulkan;
 #else
 static constexpr auto recordTimes = fxRecordPhasesD3D12;
+static constexpr auto recordFlow = fxRecordFlowD3D12;
+static constexpr auto recordCompose = fxRecordComposeD3D12;
 #endif
 #include <algorithm>
 #include <utility>
@@ -51,6 +55,7 @@ struct Test : Host {
         FxRtConfig bad{sizeof(bad)};
         bad.options = FXRT_SCRGB | FXRT_HDR10_PQ;
         require(create(api, bad, &stream, 0) == FXRT_INVALID && !stream, "ambiguous HDR accepted");
+        require(info.flags & FXRT_CAP_CACHED_FLOW, "cached flow capability");
         require(info.flags & FXRT_CAP_PHASES, "phase capability");
         require(info.flags & FXRT_CAP_BALANCED, "Missing balanced support");
 #ifndef SAMPLE_VULKAN
@@ -259,6 +264,124 @@ struct Test : Host {
                         t.flowMs >= 0 && t.fusionMs >= 0 && t.flowMs + t.fusionMs > 0,
                     "invalid timestamps");
         return batch;
+    }
+    void cached(U variant, decltype(&fillRow) row = fillRow, U options = 0) {
+        start(variant, 0, false, options);
+        auto reference = [&](U rate, const FxRtPhases *ph) {
+            frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, row);
+            return frame(1, 2, rate, (1u << (rate-1))-1, 0, false, row, ph);
+        };
+        std::array<Batch, 7> fixed;
+        for (U n = 2; n <= 6; ++n) fixed[n] = reference(n, nullptr);
+        auto custom = reference(6, &phaseCases[4]);
+
+        start(variant, 0, false, options);
+        FxRtResult r{sizeof(r)};
+        FxRtTiming t{sizeof(t)};
+        auto flow = [&](U id, bool cancel = false) {
+            begin();
+            fill(id, 0, row);
+            auto in = input(id, 0, 0);
+            int rc = recordFlow(stream, &in, &r);
+            require(rc == (id == 1 ? FXRT_WARMUP : FXRT_OK) && !r.validMask &&
+                    r.previousId == id-1 && r.currentId == id, "flow result");
+            if (cancel) {
+                discard();
+                ok(api.cancel(stream, in.slot), api);
+                return;
+            }
+            if (id == 2) {
+                // Leave the producer submitted while recording a consumer on a
+                // different slot. Wait only to reuse the host command allocator.
+                submit(in.slot);
+                ok(commit(api, stream, in.slot), api);
+                wait();
+                return;
+            }
+            finish(0, in.slot);
+            if (timed && id != 1) {
+                ok(api.pollTiming(stream, &t), api);
+                require(!t.validMask && !t.fusionMs && t.flowMs > 0, "flow timestamps");
+            }
+        };
+        auto compose = [&](U rate, U mask, U slot, const FxRtPhases *ph = nullptr,
+                           int expected = FXRT_OK, bool cancel = false) {
+            begin();
+            fill(9, 0, row); // overwrite the original host texture
+            auto in = input(2, rate, mask);
+            in.current = {};
+            in.timestampNs = 0;
+            in.slot = slot;
+            if (ph) in.multiplier = in.outputMask = 0;
+            int rc = recordCompose(stream, &in, ph, &r);
+            if (expected != FXRT_OK) {
+                require(rc == expected && !r.validMask, "invalid composition accepted");
+                discard();
+                return Batch{};
+            }
+            ok(rc, api);
+            require(r.validMask == mask && r.previousId == 1 && r.currentId == 2, "cached pair");
+            if (cancel) {
+                discard();
+                ok(api.cancel(stream, slot), api);
+                return Batch{};
+            }
+            auto outputs = finish(mask, slot);
+            if (timed) {
+                ok(api.pollTiming(stream, &t), api);
+                require(t.validMask == mask && !t.flowMs && t.fusionMs > 0, "composition timestamps");
+            }
+            return outputs;
+        };
+        flow(1);
+        compose(2, 1, 1, nullptr, FXRT_NOT_READY);
+        flow(2);
+        auto bytes = api.imageBytes(stream);
+        require(compose(2, 1, 1) == fixed[2], "composition before producer retire");
+        ok(api.retire(stream, 0), api);
+        if (timed) {
+            ok(api.pollTiming(stream, &t), api);
+            require(!t.validMask && !t.fusionMs && t.flowMs > 0, "producer timing");
+        }
+        compose(2, 1, 0, &invalidCases[0], FXRT_INVALID);
+        compose(2, 1, 1, nullptr, FXRT_OK, true);
+        flow(3, true);
+        for (U n = 2; n <= 6; ++n) {
+            U mask = (1u << (n-1))-1;
+            require(compose(n, mask, n%3) == fixed[n], "cached fixed mismatch");
+        }
+        for (U i : {3u, 0u, 4u, 2u, 1u}) {
+            FxRtPhases ph{1, {phaseCases[4].times[i]}};
+            require(compose(2, 1, i%3, &ph)[0] == custom[i], "on-demand mismatch");
+            require(compose(6, 1u << i, i%3)[i] == fixed[6][i], "cached sparse mismatch");
+        }
+        require(compose(6, 31, 2, &phaseCases[4]) == custom, "cached custom mismatch");
+        require(bytes == api.imageBytes(stream), "composition allocated scratch images");
+        flow(3);
+        compose(2, 1, 0, nullptr, FXRT_INVALID);
+        frame(3, 4, 2, 0, 0, false, row);
+        compose(2, 1, 0, nullptr, FXRT_NOT_READY);
+        flow(5);
+        ok(api.reset(stream), api);
+        compose(2, 1, 0, nullptr, FXRT_NOT_READY);
+
+        // A resize that exceeds the exact image budget cannot evict the
+        // committed pair. Reuse it after returning to the original format.
+        start(variant, bytes, false, options);
+        flow(1);
+        flow(2);
+        ok(api.retire(stream, 0), api);
+        if (timed) ok(api.pollTiming(stream, &t), api);
+        U oldWidth = w;
+        resize(oldWidth + 8, h, format);
+        begin();
+        fill(3, 0, row);
+        auto other = input(3, 0, 0);
+        require(recordFlow(stream, &other, &r) == FXRT_FAILED, "resize exceeded budget");
+        discard();
+        resize(oldWidth, h, format);
+        require(compose(2, 1, 0) == fixed[2], "lost cache on allocation failure");
+        flow(3); // the next pair must also fit the original budget
     }
     void fixedStrokes() {
         resize(hud::width, hud::height, rgba);
@@ -570,6 +693,11 @@ int main(int argc, char **argv) try {
     t.hdr();
     t.fixedStrokes();
     t.phases();
+    for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) t.cached(variant);
+    t.resize(129, 73, t.rgb10);
+    t.cached(FXRT_STANDARD, hdrRow, FXRT_HDR10_PQ);
+    t.resize(129, 73, t.float16);
+    t.cached(FXRT_PERFORMANCE, hdrRow, FXRT_SCRGB);
     return 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
