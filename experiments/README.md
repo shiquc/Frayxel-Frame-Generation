@@ -1,6 +1,8 @@
 # 实验目录
 
-按主题进入实验。每页先看结论，再打开测试步骤和数据。正式功能按[版本实测](../docs/benchmarks/)核对。
+本页保留各主题的结论。构建、回归测试、便携工具和录像查重依赖的文件保留在原目录。正式功能见[版本实测](../docs/benchmarks/)。
+
+**历史记录**　标有「归档」的链接打开整理前的固定版本。38 个历史主题的报告、原始数据和脚本也保存在[离线包](archive084/records.zip)内，可[校验和还原](archive084/#离线归档)。
 
 [便携 GPU 测试](../tools/gpu_test/) · [多机记录](fusion081/results/MACHINES.md) · [新实验模板](TEMPLATE.md)
 
@@ -8,12 +10,12 @@
 
 ## v0.8.4 相关实验结论
 
-[2026-12-27 追加归档](archive084/)收录 8 组算法实验和分析、宿主接入数据及离线复核步骤。重点见[高倍率颜色跳变](color_jump/)、[传统光流阶段复核](flow_review/)与[成对合成复用](paired_reuse/)。
+[2026-12-27 实验记录](archive084/)收录 8 组算法实验和分析、宿主接入数据及离线复核步骤。重点见[高倍率颜色跳变](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/color_jump)、[传统光流阶段复核](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/flow_review)与[成对合成复用](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/paired_reuse)。
 
-- **HUD**　标准档、平衡档的 SDR 路径已采用[固定轮廓保护](../docs/benchmarks/hud084/)。[半透明面板](panel/)内的背景错位仍未解决。
-- **快速转头**　[跨场景复测](turn_scenes/)覆盖 8 款游戏。局部修复在 2× 约九成输出不变，4× 有改善也有退步，暂缓。
-- **运动估计**　[逐层诊断](level_trace/)发现大偏差多从最粗两层开始。[粗层补搜](coarse_recheck/)对少数急转有效，但[逐时刻复核](phase_trace/)显示整批误差下降仍可能掩盖单帧错位，暂缓。
-- **纹理匹配**　[小目标保护 outer](texture_local/TEST.md)在 43 段实录中使两卡总平方误差各下降约 0.15%。地图指针和气泡仍会失真，另测 GPU 耗时增加约 3%～5%，暂缓。
+- **HUD**　标准档、平衡档的 SDR 路径已采用[固定轮廓保护](../docs/benchmarks/hud084/)。[半透明面板](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/panel)内的背景错位仍未解决。
+- **快速转头**　[跨场景复测](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/turn_scenes)覆盖 8 款游戏。局部修复在 2× 约九成输出不变，4× 有改善也有退步，暂缓。
+- **运动估计**　[逐层诊断](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/level_trace)发现大偏差多从最粗两层开始。[粗层补搜](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/coarse_recheck)对少数急转有效，但[逐时刻复核](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/phase_trace)显示整批误差下降仍可能掩盖单帧错位，暂缓。
+- **纹理匹配**　[小目标保护 outer](https://github.com/shiquc/Frayxel-Frame-Generation/blob/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/texture_local/TEST.md)在 43 段实录中使两卡总平方误差各下降约 0.15%。地图指针和气泡仍会失真，另测 GPU 耗时增加约 3%～5%，暂缓。
 
 ## 其他画面问题
 
@@ -25,21 +27,21 @@
 
 ## 画面与遮挡
 
-| 主题 | 状态 | 目录 |
+| 主题 | 状态 | 位置 |
 | --- | --- | --- |
 | [HUD 准星与文字](hud/) | 标准档已采用 | `hud` |
-| [固定细线与运动投影](stroke/) | 准星和部分文字改善，快捷栏仍破碎，核显部分场景超预算，暂缓 | `stroke` |
-| [半透明面板与背景运动](panel/) | 边框破碎减轻，背景分离未胜过原位混合，移动纹理有退步 | `panel` |
-| [HUD 采样来源检查](donor/) | 文字残影略减，半透明快捷栏改善有限，暂缓 | `donor` |
-| [HUD 局部轮廓保护](contour/) | 准星和文字改善，透明格子仍会破碎，保留候选 | `contour` |
-| [D3D12 增强 HUD 拆分](hudparts/) | 固定轮廓可轻量化，移动图标另测，透明背景未解决 | `hudparts` |
-| [HUD 运动纹理误保护](hud_motion/) | v0.8.4 已采用四邻域检查，透明格子仍未改善 | `hud_motion` |
-| [转头时墙面破碎](wall_turn/) | 快速转头时墙缝错位、门框破碎，两个版本均可复现 | `wall_turn` |
-| [粗层运动保留](coarse_keep/) | 重查原候选能恢复部分墙缝，急转时仍有明显单帧退步 | `coarse_keep` |
-| [全局转镜估计](camera_turn/) | 直接比对亮度图恢复部分墙缝，加速转头仍有错位，暂缓 | `camera_turn` |
-| [转头加速度补偿](turn_accel/) | 部分门框错位减轻，历史转速有时预测反向，暂缓 | `turn_accel` |
-| [转头时局部匹配修复](turn_repair/) | 保持原插帧时刻，改善薄墙缝，变速时仍会错位 | `turn_repair` |
-| [跨场景转头复测](turn_scenes/) | 8 款游戏、10 段录像，2× 多数输出相同，4× 有局部改善和退步 | `turn_scenes` |
+| [固定细线与运动投影](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/stroke) | 准星和部分文字改善，快捷栏仍破碎，核显部分场景超预算，暂缓 | 归档 · `stroke` |
+| [半透明面板与背景运动](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/panel) | 边框破碎减轻，背景分离未胜过原位混合，移动纹理有退步 | 归档 · `panel` |
+| [HUD 采样来源检查](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/donor) | 文字残影略减，半透明快捷栏改善有限，暂缓 | 归档 · `donor` |
+| [HUD 局部轮廓保护](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/contour) | 准星和文字改善，透明格子仍会破碎，保留候选 | 归档 · `contour` |
+| [D3D12 增强 HUD 拆分](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/hudparts) | 固定轮廓可轻量化，移动图标另测，透明背景未解决 | 归档 · `hudparts` |
+| [HUD 运动纹理误保护](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/hud_motion) | v0.8.4 已采用四邻域检查，透明格子仍未改善 | 归档 · `hud_motion` |
+| [转头时墙面破碎](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/wall_turn) | 快速转头时墙缝错位、门框破碎，两个版本均可复现 | 归档 · `wall_turn` |
+| [粗层运动保留](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/coarse_keep) | 重查原候选能恢复部分墙缝，急转时仍有明显单帧退步 | 归档 · `coarse_keep` |
+| [全局转镜估计](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/camera_turn) | 直接比对亮度图恢复部分墙缝，加速转头仍有错位，暂缓 | 归档 · `camera_turn` |
+| [转头加速度补偿](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/turn_accel) | 部分门框错位减轻，历史转速有时预测反向，暂缓 | 归档 · `turn_accel` |
+| [转头时局部匹配修复](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/turn_repair) | 保持原插帧时刻，改善薄墙缝，变速时仍会错位 | 归档 · `turn_repair` |
+| [跨场景转头复测](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/turn_scenes) | 8 款游戏、10 段录像，2× 多数输出相同，4× 有局部改善和退步 | 归档 · `turn_scenes` |
 | [固定 UI 和文字闪烁](ui_flicker/) | 标准档复现，[保护门槛与取样偏移对照](ui_flicker/DIAGNOSIS.md)改善断笔但损伤运动轮廓，暂缓 | `ui_flicker` |
 | [动态血条、数字和面板](dynamic_ui/) | 诊断，暂不启用端点替换 | `dynamic_ui` |
 | [自动识别动态文字和图标](dynamic_ui/auto/) | 暂缓，移动文字破碎 | `dynamic_ui/auto` |
@@ -53,22 +55,22 @@
 
 ## 运动估计与转镜
 
-| 主题 | 状态 | 目录 |
+| 主题 | 状态 | 位置 |
 | --- | --- | --- |
-| [网格平移稳定性](grid_shift/) | 双卡复现，运动边缘更敏感，最细层和粗层均有影响 | `grid_shift` |
-| [运动边界插值](edge_interp/) | 正反向运动复核小幅改善部分轮廓，跨录像稳定性不足，暂缓 | `edge_interp` |
-| [最细层采样中心](grid_center/) | 半像素偏移开销低，平移稳定性略降。保留原中心再补采效果有限，暂缓 | `grid_center` |
-| [逐层运动诊断](level_trace/) | 大偏差多在最粗两层出现。细条运动补对后，合成仍可能找不到它 | `level_trace` |
-| [正向运动投影](forward_project/) | 已知位移可找回细条，正式光流下收益集中于个别动作场景，暂缓 | `forward_project` |
-| [粗层自适应运动搜索](coarse_adapt/) | 部分急转有改善，独立复测发现闪光和斜向重复纹理退步，暂缓 | `coarse_adapt` |
-| [粗层补搜复核](coarse_recheck/) | 已压住已知闪光和斜栅栏退步，4× 个别插帧仍有明显误配，暂缓 | `coarse_recheck` |
-| [逐时刻采样诊断](phase_trace/) | 急转时真实运动进度偏离匀速假设，部分误差在采样阶段已经出现，仅离线诊断 | `phase_trace` |
-| [纹理信息金字塔](texture_pyramid/) | 在亮度匹配中加入局部明暗变化，十款实录总体小幅改善，仍有误配和额外开销 | `texture_pyramid` |
-| [亮度与纹理合并采样](texture_pack/) | 复用半分辨率亮度能降低开销，画质收益略缩小，重复格子仍有退步 | `texture_pack` |
-| [纹理匹配跨录像复核](texture_check/) | 31 组中 28 组误差下降，传送带和界面小目标仍有可复现退步 | `texture_check` |
-| [限制纹理参与运动选择](texture_margin/) | 亮度代价接近时才允许纹理改变结果，部分退步缩小，实录整体收益也缩小 | `texture_margin` |
-| [局部重复纹理判断](texture_period/) | 传送带退步减轻，主测总误差降低约 0.18%，地图指针和对话气泡仍有退步 | `texture_period` |
-| [小目标局部保护](texture_local/) | 外围静止检查减少较大退步，整块气泡仍会失真，暂缓 | `texture_local` |
+| [网格平移稳定性](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/grid_shift) | 双卡复现，运动边缘更敏感，最细层和粗层均有影响 | 归档 · `grid_shift` |
+| [运动边界插值](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/edge_interp) | 正反向运动复核小幅改善部分轮廓，跨录像稳定性不足，暂缓 | 归档 · `edge_interp` |
+| [最细层采样中心](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/grid_center) | 半像素偏移开销低，平移稳定性略降。保留原中心再补采效果有限，暂缓 | 归档 · `grid_center` |
+| [逐层运动诊断](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/level_trace) | 大偏差多在最粗两层出现。细条运动补对后，合成仍可能找不到它 | 归档 · `level_trace` |
+| [正向运动投影](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/forward_project) | 已知位移可找回细条，正式光流下收益集中于个别动作场景，暂缓 | 归档 · `forward_project` |
+| [粗层自适应运动搜索](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/coarse_adapt) | 部分急转有改善，独立复测发现闪光和斜向重复纹理退步，暂缓 | 归档 · `coarse_adapt` |
+| [粗层补搜复核](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/coarse_recheck) | 已压住已知闪光和斜栅栏退步，4× 个别插帧仍有明显误配，暂缓 | 归档 · `coarse_recheck` |
+| [逐时刻采样诊断](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/phase_trace) | 急转时真实运动进度偏离匀速假设，部分误差在采样阶段已经出现，仅离线诊断 | 归档 · `phase_trace` |
+| [纹理信息金字塔](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/texture_pyramid) | 在亮度匹配中加入局部明暗变化，十款实录总体小幅改善，仍有误配和额外开销 | 归档 · `texture_pyramid` |
+| [亮度与纹理合并采样](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/texture_pack) | 复用半分辨率亮度能降低开销，画质收益略缩小，重复格子仍有退步 | 归档 · `texture_pack` |
+| [纹理匹配跨录像复核](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/texture_check) | 31 组中 28 组误差下降，传送带和界面小目标仍有可复现退步 | 归档 · `texture_check` |
+| [限制纹理参与运动选择](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/texture_margin) | 亮度代价接近时才允许纹理改变结果，部分退步缩小，实录整体收益也缩小 | 归档 · `texture_margin` |
+| [局部重复纹理判断](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/texture_period) | 传送带退步减轻，主测总误差降低约 0.18%，地图指针和对话气泡仍有退步 | 归档 · `texture_period` |
+| [小目标局部保护](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/texture_local) | 外围静止检查减少较大退步，整块气泡仍会失真，暂缓 | 归档 · `texture_local` |
 | [历史光流](history/) | 暂缓 | `history` |
 | [运动方向稳定性](direction/) | 暂缓 | `direction` |
 | [人物与背景分层](layers/) | 暂缓 | `layers` |
@@ -84,17 +86,17 @@
 | [亮度近分时复核颜色](search_probe/COLOR.md) | 收益小，暂缓 | `search_probe` |
 | [自适应远距离搜索](search_probe/AXIS.md) | 竖移有效，普通转镜有退步 | `search_probe` |
 | [稀疏光流与搜索开销](sparse_budget/) | 简单区域少搜在 1080p 2× 小幅提速，困难区域加搜暂缓 | `sparse_budget` |
-| [最细层光流候选筛选](sparse_candidates/) | 循环外判断在两卡 1080p 2× 小幅提速，4× 收益不稳定 | `sparse_candidates` |
-| [中间层光流候选筛选](middle_screen/) | 测试帧逐字节一致，T600 小幅提速，核显收益不稳定，暂缓 | `middle_screen` |
+| [最细层光流候选筛选](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/sparse_candidates) | 循环外判断在两卡 1080p 2× 小幅提速，4× 收益不稳定 | 归档 · `sparse_candidates` |
+| [中间层光流候选筛选](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/middle_screen) | 测试帧逐字节一致，T600 小幅提速，核显收益不稳定，暂缓 | 归档 · `middle_screen` |
 | [运动分歧区域的差异化搜索](motion_regions/) | 补搜 8 处略有改善，部分场景开销偏高，暂缓 | `motion_regions` |
 | [多运动分层与逐时刻取色](motion_bank/) | 局部亮边改善，第二层额外收益小，积极取色有退步，暂缓 | `motion_bank` |
-| [微型运动选择器](tiny_choice/) | 平方误差下降，1080p 轮廓与时序退步，暂缓 | `tiny_choice` |
+| [微型运动选择器](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/tiny_choice) | 平方误差下降，1080p 轮廓与时序退步，暂缓 | 归档 · `tiny_choice` |
 
 ## 性能与后端
 
-| 主题 | 状态 | 目录 |
+| 主题 | 状态 | 位置 |
 | --- | --- | --- |
-| [亮度存储与匹配精度](precision/) | 混合亮度省时，局部有退步，保留默认精度 | `precision` |
+| [亮度存储与匹配精度](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/precision) | 混合亮度省时，局部有退步，保留默认精度 | 归档 · `precision` |
 | [亮度金字塔分层存储](luma_layers/) | 最细两层使用 8 位在两卡均省时，保留为 SDR 候选 | `luma_layers` |
 | [D3D12 与 Vulkan 分层亮度](native_luma/) | 两卡标准档 SDR 耗时均下降，个别帧有局部退步 | `native_luma` |
 | [快速横移与亮度精度](pan_luma/) | 合并前两层计算的方案用于 v0.8.0 平衡档，重复纹理仍需验证 | `pan_luma` |
@@ -108,7 +110,7 @@
 
 ## 训练与离线原型
 
-| 主题 | 状态 | 目录 |
+| 主题 | 状态 | 位置 |
 | --- | --- | --- |
 | [二维位移修正](motion9/) | 暂缓 | `motion9` |
 | [三帧监督](motion10/) | 对照 | `motion10` |

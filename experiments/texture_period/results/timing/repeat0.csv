@@ -1,3 +1,0 @@
-card,method,n,base_ms,ms,p95_ms,delta_ms,delta_pct,flow_delta,compose_delta
-0,period,2,4.2797,4.5135,4.676023,0.2338,5.462939,0.22657,0.00866
-0,period,4,6.12162,6.35557,6.649911,0.24253,4.073344,0.23114,0.01428

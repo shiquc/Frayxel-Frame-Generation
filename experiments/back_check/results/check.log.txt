@@ -1,1 +1,0 @@
-single-pixel tests 640 max risk deviation 3.635011628944085e-05 max SSE gain deviation 0.013566479086875916

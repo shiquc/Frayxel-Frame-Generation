@@ -1,9 +1,0 @@
-run,method,pixels,bad
-ab,base,126048,0
-ab,edge,126048,0
-ab,line,126048,0
-second,base,126048,0
-second,span,126048,0
-second,joint,126048,0
-third,base,126048,0
-third,verify,126048,0

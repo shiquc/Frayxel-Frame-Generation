@@ -1,4 +1,0 @@
-17 68 old 29958 new 278861 common 13294
-3 188 old 11798 new 435751 common 6996
-7 272 old 11699 new 336251 common 6214
-old 14284 33546943 cross-checked 108

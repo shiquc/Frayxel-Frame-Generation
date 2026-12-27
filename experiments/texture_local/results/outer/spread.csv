@@ -1,7 +1,0 @@
-card,method,games,game_win,game_tie,game_loss,game_win01,game_loss01,clip_win,window_win,median_game
-0,local,31,26,0,5,21,2,37,64,-0.223125
-0,outer,31,26,0,5,19,3,35,63,-0.197672
-0,period,31,25,0,6,20,3,36,63,-0.201316
-1,local,31,26,0,5,23,0,35,65,-0.221491
-1,outer,31,28,0,3,19,0,37,64,-0.208152
-1,period,31,28,0,3,23,0,36,63,-0.257456

@@ -1,9 +1,0 @@
-card,group,method,n,delta_ms,delta_pct
-1,bench,flat,2,0.00502,0.31326
-1,bench,flat,4,0.00365,0.1838
-1,turns,flat,2,0.02014,0.97697
-1,turns,flat,4,0.02514,0.71772
-0,bench,flat,2,0.02588,0.68566
-0,bench,flat,4,0.01409,0.22267
-0,turns,flat,2,0.08989,1.92188
-0,turns,flat,4,0.05412,0.74644

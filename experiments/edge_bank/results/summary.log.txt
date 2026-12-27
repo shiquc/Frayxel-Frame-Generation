@@ -1,5 +1,0 @@
-counts 138 3276 324 ['grid', 'side', 'along', 'chainOnly', 'patchOnly', 'square', 'chain', 'tangent', 'shuffled']
-2 36 median search transport scoring samples anchors [1.397170e+03 1.006725e+03 2.163200e+02 3.251350e+05 7.104000e+03] search + transport median,p95 [2391.265 3487.845]
-4 36 median search transport scoring samples anchors [  1530.485   1266.185    858.235 357446.      7737.5  ] search + transport median,p95 [2716.81 4102.37]
-blind extremes [(-317081788, '3', '240', '4', '2'), (-312714502, '3', '196', '4', '2'), (-295401838, '5', '216', '4', '3')] [(237683, 'network-selection', '444', '4', '2'), (1692134, 'faster-rockets', '400', '4', '2'), (5109276, 'faster-rockets', '1208', '4', '2')]
-verified

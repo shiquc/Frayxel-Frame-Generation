@@ -2,7 +2,7 @@
 
 **保留为候选，暂不改默认。** D3D11 标准档 SDR 最细两层使用 8 位亮度，粗层继续使用 FP16。在本次双卡测试中，这组兼顾了耗时和较差镜头的表现。不能保证像素一致。建议保留默认精度、现有四层选项和 HDR 的行为。
 
-2026-12-23，Windows x64，Release，v0.7.5，3b80a85。设备 1 为 NVIDIA T600 Laptop GPU（577.03），设备 0 为 AMD Radeon Graphics（1002-1638，25.8.1）。沿用[上轮基线](../precision/)和同一份正式版内置着色器。
+2026-12-23，Windows x64，Release，v0.7.5，3b80a85。设备 1 为 NVIDIA T600 Laptop GPU（577.03），设备 0 为 AMD Radeon Graphics（1002-1638，25.8.1）。沿用[上轮基线](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/precision)和同一份正式版内置着色器。
 
 ## 六组对照
 

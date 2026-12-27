@@ -1,3 +1,0 @@
-card,method,n,base_ms,ms,p95_ms,delta_ms,delta_pct,flow_delta,compose_delta
-0,margin,2,4.20963,4.283,4.350578,0.07337,1.742477,0.05867,0.01159
-0,margin,4,6.05506,6.14654,6.325597,0.08513,1.493192,0.05988,0.02842
