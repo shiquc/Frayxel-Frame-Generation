@@ -1,0 +1,7 @@
+counts 340 1020 5096 2360
+1 2 median/p95 [161.65 178.87]
+1 4 median/p95 [165.85 186.17]
+1 200 unsupported % 0.28975 cuts 0.0
+0 4 median/p95 [163.94 188.39]
+0 8 unsupported % 0.81487 cuts 0.0
+all checks passed

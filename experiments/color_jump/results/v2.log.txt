@@ -1,0 +1,66 @@
+1 d3d11 std
+hdr 1 equal
+hdr 2 equal
+1 d3d11 balanced
+hdr 1 equal
+hdr 2 equal
+1 d3d11 performance
+1 d3d12 std
+NVIDIA T600 Laptop GPU
+NVIDIA T600 Laptop GPU
+hdr 1 equal
+hdr 2 equal
+1 d3d12 balanced
+NVIDIA T600 Laptop GPU
+NVIDIA T600 Laptop GPU
+hdr 1 equal
+hdr 2 equal
+1 d3d12 performance
+NVIDIA T600 Laptop GPU
+NVIDIA T600 Laptop GPU
+1 vk std
+NVIDIA T600 Laptop GPU
+NVIDIA T600 Laptop GPU
+hdr 1 equal
+hdr 2 equal
+1 vk balanced
+NVIDIA T600 Laptop GPU
+NVIDIA T600 Laptop GPU
+hdr 1 equal
+hdr 2 equal
+1 vk performance
+NVIDIA T600 Laptop GPU
+NVIDIA T600 Laptop GPU
+0 d3d11 std
+hdr 1 equal
+hdr 2 equal
+0 d3d11 balanced
+hdr 1 equal
+hdr 2 equal
+0 d3d11 performance
+0 d3d12 std
+AMD Radeon(TM) Graphics
+AMD Radeon(TM) Graphics
+hdr 1 equal
+hdr 2 equal
+0 d3d12 balanced
+AMD Radeon(TM) Graphics
+AMD Radeon(TM) Graphics
+hdr 1 equal
+hdr 2 equal
+0 d3d12 performance
+AMD Radeon(TM) Graphics
+AMD Radeon(TM) Graphics
+0 vk std
+AMD Radeon(TM) Graphics
+AMD Radeon(TM) Graphics
+hdr 1 equal
+hdr 2 equal
+0 vk balanced
+AMD Radeon(TM) Graphics
+AMD Radeon(TM) Graphics
+hdr 1 equal
+hdr 2 equal
+0 vk performance
+AMD Radeon(TM) Graphics
+AMD Radeon(TM) Graphics

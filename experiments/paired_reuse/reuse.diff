@@ -1,0 +1,53 @@
+--- a/frayxel/midpoint.hlsl
++++ b/frayxel/midpoint.hlsl
+@@ -981,7 +981,10 @@
+ #endif
+     }
+ #endif
+-#if defined(FX_FLOW_ONLY) && !defined(FX_HALF_FLOW) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK)
++#if defined(FX_TIMED_PAIR) && defined(FX_FIXED_EDGES) && !defined(FX_CUSTOM_PHASES) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK)
++#define FX_REUSE_ZERO 1
++#endif
++#if defined(FX_FLOW_ONLY) && !defined(FX_HALF_FLOW) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK) && !defined(FX_REUSE_ZERO)
+     // With both sampled vectors zero, every refinement stays at this pixel.
+     // Equal endpoint colors then make repair, HUD protection and fallback
+     // identical for every phase. Do not infer stillness from color alone.
+@@ -1076,6 +1079,38 @@
+         outputImage[id] = float4(imageA[id].rgb, 1);
+         mirroredImage[id] = float4(imageB[id].rgb, 1);
+ #endif
++        return;
++    }
++#endif
++#ifdef FX_REUSE_ZERO
++    // A zero bidirectional field at this pixel fixes every iterative lookup.
++    // Both residuals are equal, the separation and fallback are zero.
++    [branch] if (all(atGrid(id) == 0)) {
++        float3 left = imageA[id].rgb, right = imageB[id].rgb;
++        float3 a = left, b = right;
++        [branch] if (any(left != right)) {
++            // Preserve filtered source samples and the saturated-error convention.
++            float3 ca = colorAt(id, false), cb = colorAt(id, true);
++            float error = difference(ca, cb);
++            float support = error < 1 ? 0.05 + 0.25 * saturate(4 * error) : 0;
++            a = lerp(ca, cb, support);
++            b = lerp(cb, ca, support);
++            bool protect = colorStroke(id, left, right, difference(left, right));
++            [branch] if (nearWhite(left, right)) {
++                int2 q = int2(id);
++                protect = protect || stableWhite(q + int2(1,0)) || stableWhite(q - int2(1,0)) ||
++                          stableWhite(q + int2(0,1)) || stableWhite(q - int2(0,1));
++            }
++            [branch] if (protect) {
++                float3 r0 = left * weights[30].z + right * weights[30].y;
++                float3 r1 = left * weights[0].y + right * weights[0].x;
++                outputImage[id] = float4(r0 * weights[30].z + r0 * weights[30].y, 1);
++                mirroredImage[id] = float4(r1 * weights[0].y + r1 * weights[0].x, 1);
++                return;
++            }
++        }
++        outputImage[id] = float4(a * weights[30].z + b * weights[30].y, 1);
++        mirroredImage[id] = float4(a * weights[0].y + b * weights[0].x, 1);
+         return;
+     }
+ #endif

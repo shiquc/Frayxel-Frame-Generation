@@ -1,0 +1,44 @@
+--- a/frayxel/midpoint.hlsl
++++ b/frayxel/midpoint.hlsl
+@@ -981,7 +981,10 @@
+ #endif
+     }
+ #endif
+-#if defined(FX_FLOW_ONLY) && !defined(FX_HALF_FLOW) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK)
++#if defined(FX_TIMED_PAIR) && defined(FX_FIXED_EDGES) && !defined(FX_CUSTOM_PHASES) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK)
++#define FX_REUSE_ZERO 1
++#endif
++#if defined(FX_FLOW_ONLY) && !defined(FX_HALF_FLOW) && !defined(FX_PACK_RGB) && !defined(FX_GROUP_FALLBACK) && !defined(FX_REUSE_ZERO)
+     // With both sampled vectors zero, every refinement stays at this pixel.
+     // Equal endpoint colors then make repair, HUD protection and fallback
+     // identical for every phase. Do not infer stillness from color alone.
+@@ -1077,6 +1080,29 @@
+         mirroredImage[id] = float4(imageB[id].rgb, 1);
+ #endif
+         return;
++    }
++#endif
++#ifdef FX_REUSE_ZERO
++    // A zero bidirectional field fixes all iterates to id, for both phases.
++    [branch] if (all(atGrid(id) == 0)) {
++        float3 left = imageA[id].rgb, right = imageB[id].rgb;
++        [branch] if (all(left == right)) {
++            outputImage[id] = float4(left, 1);
++            mirroredImage[id] = float4(left, 1);
++            return;
++        }
++        // Keep the original white stroke arithmetic (including its rounding).
++        // At zero flow a colored stroke with delta <= .004 cannot also
++        // have opposite-endpoint disagreement > .12 at this very pixel.
++        [branch] if (!nearWhite(left, right)) {
++            float3 ca = colorAt(id, false), cb = colorAt(id, true);
++            float error = difference(ca, cb);
++            float support = error < 1 ? 0.05 + 0.25 * saturate(4 * error) : 0;
++            float3 a = lerp(ca, cb, support), b = lerp(cb, ca, support);
++            outputImage[id] = float4(a * weights[30].z + b * weights[30].y, 1);
++            mirroredImage[id] = float4(a * weights[0].y + b * weights[0].x, 1);
++            return;
++        }
+     }
+ #endif
+     PHASE = weights[30].yz;

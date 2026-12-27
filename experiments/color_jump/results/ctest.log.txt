@@ -1,0 +1,35 @@
+Test project ../.test-tmp/frayxel-color084/valid
+      Start  1: version_frayxel_gpu
+ 1/15 Test  #1: version_frayxel_gpu ..............   Passed    0.05 sec
+      Start  2: version_frayxel_d3d12
+ 2/15 Test  #2: version_frayxel_d3d12 ............   Passed    0.06 sec
+      Start  3: version_frayxel_vk
+ 3/15 Test  #3: version_frayxel_vk ...............   Passed    0.06 sec
+      Start  4: embedded_texture_parity
+ 4/15 Test  #4: embedded_texture_parity ..........   Passed    3.78 sec
+      Start  5: embedded_performance_parity
+ 5/15 Test  #5: embedded_performance_parity ......   Passed    2.12 sec
+      Start  6: texture_parity
+ 6/15 Test  #6: texture_parity ...................   Passed    1.80 sec
+      Start  7: performance_texture_parity
+ 7/15 Test  #7: performance_texture_parity .......   Passed    1.80 sec
+      Start  8: realtime_d3d11
+ 8/15 Test  #8: realtime_d3d11 ...................   Passed    3.94 sec
+      Start  9: sdr_d3d11_rgb10
+ 9/15 Test  #9: sdr_d3d11_rgb10 ..................   Passed    2.58 sec
+      Start 10: sdr_d3d12_rgb10
+10/15 Test #10: sdr_d3d12_rgb10 ..................   Passed    0.71 sec
+      Start 11: sdr_vk_rgb10
+11/15 Test #11: sdr_vk_rgb10 .....................   Passed    1.93 sec
+      Start 12: realtime_d3d12
+12/15 Test #12: realtime_d3d12 ...................   Passed    3.49 sec
+      Start 13: sdr_d3d12_dynamic
+13/15 Test #13: sdr_d3d12_dynamic ................   Passed    1.09 sec
+      Start 14: realtime_vk
+14/15 Test #14: realtime_vk ......................   Passed   14.74 sec
+      Start 15: sdr_vk_dynamic
+15/15 Test #15: sdr_vk_dynamic ...................   Passed    6.89 sec
+
+100% tests passed, 0 tests failed out of 15
+
+Total Test time (real) =  45.33 sec
