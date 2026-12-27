@@ -8,6 +8,12 @@
 
 游戏实验开始前先查[已测录像和帧段](game_library/tested.csv)，按[查重说明](game_library/)跳过重复画面。新增录像或窗口随实验补登记，固定回归写明复测目的。
 
+## v0.9.0 相关实验结论
+
+[微型 AI 合成后伪影修补](repair_ai/)在双卡共同的 162 批实录中，37 参数温和版降低约 0.26% 总平方误差。移动细线仍退步，6× 另增约 1.39 / 4.92 毫秒，暂缓。
+
+[微型模型选择粗层搜索方向](coarse_ai/)在两张卡上复测 18 段录像。与固定补搜相比，积极模型仅多降低约 0.02～0.035 个百分点的总平方误差，保守模型仍有 6× 退步。暂缓，两种补搜均未接入 SDK。
+
 ## v0.8.4 相关实验结论
 
 [2026-12-27 实验记录](archive084/)收录 8 组算法实验和分析、宿主接入数据及离线复核步骤。重点见[高倍率颜色跳变](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/color_jump)、[传统光流阶段复核](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/flow_review)与[成对合成复用](https://github.com/shiquc/Frayxel-Frame-Generation/tree/2dbce7146edf89d2ad8f5aea45c6c13de33b2b4f/experiments/paired_reuse)。
