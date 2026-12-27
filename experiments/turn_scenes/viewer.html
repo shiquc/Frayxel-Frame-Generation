@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frayxel · 同位置复测</title>
+<style>
+*{box-sizing:border-box}body{background:#101419;color:#f4f6fa;font:16px/1.55 "Microsoft YaHei",sans-serif;max-width:1180px;margin:auto;padding:20px}header,nav,.control{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:22px;margin:0}small,p{color:#afbccc}button,select{font:inherit;background:#202935;color:inherit;border:1px solid #405062;border-radius:8px;padding:7px 12px;cursor:pointer}button:hover,button.on{border-color:#41e4b7;color:#41e4b7}nav{margin:18px 0}select{min-width:200px;flex:1}.panels,.duo{display:grid;gap:14px;grid-template-columns:repeat(3,1fr)}.duo{grid-template-columns:1.14fr 1fr;align-items:start;margin-top:18px}figure{margin:0}figcaption{margin:5px 0;color:#c1ccdb}img{display:block;width:100%;border-radius:3px}.panels img,#loupe{image-rendering:pixelated}.control{margin:14px 0 8px}#result{font-weight:bold;color:#ffd472}.control button{font-size:14px}p{font-size:14px;margin:10px 0}#compare{display:grid;position:relative;cursor:ew-resize;touch-action:pan-y}#compare img{grid-area:1/1;image-rendering:pixelated}#bar{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#ffe976;pointer-events:none}input{width:100%;accent-color:#ffe976}footer{margin-top:22px;border-top:1px solid #384453;padding-top:10px}a{color:#90d5c8}@media(max-width:720px){.duo{grid-template-columns:1fr}body{padding:10px}.panels{gap:5px}figcaption{font-size:13px}select{width:100%}}
+</style>
+<header><h1>Frayxel　同位置画面对照</h1><small>D3D11 · 标准档 · T600</small></header>
+<nav><button id="prev">←</button><select id="pick" aria-label="选择片段"></select><button id="next">→</button><span id="index"></span></nav>
+<div class="panels"><figure><figcaption>真实中间帧</figcaption><img id="truth"></figure><figure><figcaption>原版 v0.8.4</figcaption><img id="base"></figure><figure><figcaption>实验版 flat</figcaption><img id="test"></figure></div>
+<div class="duo"><section><div class="control"><button data-mode="3">拖动对比</button><button data-mode="0">真实帧</button><button data-mode="1">原版</button><button data-mode="2">实验版</button></div>
+<div id="compare"><img id="loupe"><img id="overlay"><div id="bar"></div></div>
+<input type="range" min="0" max="100" value="50" id="slider" aria-label="左侧原版与右侧实验版分界线">
+<small>左边是原版，右边是实验版。按数字键 1、2、3 可在原位切换真实帧、原版、实验版。</small></section>
+<section><p id="result"></p><img id="scene"><p id="pos"></p><p>黄框标出取样位置。每张取自同一块 240 × 152 像素区域。局部按误差变化较大的位置选取，只有全帧误差参与上方统计。不同帧的取样位置可能不同。</p></section></div>
+<footer><small>从 800 张输出选取 15 张示例。负值表示实验版全帧 RGB 平方误差减少，不能等同于主观画质提升。<br>我的世界素材由 <a href="https://huggingface.co/datasets/ottorolabs/ottoro-action-telemetry-minecraft">Ottoro Labs</a> 提供，按 <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a> 裁剪并插帧，仅作本地非商业测试。</small></footer>
+<script>
+const pics=/*IMAGES*/, $=id=>document.getElementById(id), buttons=[...document.querySelectorAll('[data-mode]')];
+let i=0,mode=3;
+pics.forEach((p,n)=>$('pick').add(new Option(p.label,n)));
+function show(m){mode=m;buttons.forEach(b=>b.classList.toggle('on',+b.dataset.mode===m));$('loupe').src=pics[i].src[m===3?2:m];$('overlay').hidden=m!==3;$('overlay').style.visibility=m===3?'visible':'hidden';$('bar').hidden=m!==3;$('slider').style.visibility=m===3?'visible':'hidden';line()}
+function line(){let p=$('slider').value;$('overlay').style.clipPath='inset(0 '+(100-p)+'% 0 0)';$('bar').style.left=p+'%'}
+function draw(n){i=(n+pics.length)%pics.length;const p=pics[i];$('pick').value=i;$('index').textContent=(i+1)+' / '+pics.length;['truth','base','test'].forEach((k,j)=>$(k).src=p.src[j]);$('overlay').src=p.src[1];$('scene').src=p.context;$('result').textContent=p.still?'两版逐像素相同':'全帧平方误差变化  '+(p.delta>0?'+':'')+p.delta+'%';$('pos').textContent='真实帧全景　·　黄框左上角 ('+p.loc.join(', ')+')';show(mode)}
+$('prev').onclick=()=>draw(i-1);$('next').onclick=()=>draw(i+1);$('pick').onchange=e=>draw(+e.target.value);
+buttons.forEach(b=>b.onclick=()=>show(+b.dataset.mode));$('slider').oninput=line;
+function drag(e){if(mode!==3)return;let r=$('compare').getBoundingClientRect();$('slider').value=100*(e.clientX-r.left)/r.width;line()}
+$('compare').onpointerdown=e=>{$('compare').setPointerCapture(e.pointerId);drag(e)};
+$('compare').onpointermove=e=>{if(e.buttons)drag(e)};
+document.onkeydown=e=>{if(['1','2','3'].includes(e.key))show(+e.key-1)};
+draw(0)
+</script></html>

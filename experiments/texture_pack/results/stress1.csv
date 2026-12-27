@@ -1,0 +1,9 @@
+card,kind,method,sse,win,tie,loss
+1,blocks,strata,16.161148,6,0,12
+1,blocks,half4,16.161148,6,0,12
+1,blocks,u8,16.161148,6,0,12
+1,blocks,lower,16.209608,6,0,12
+1,checker,strata,0.0,0,18,0
+1,checker,half4,0.0,0,18,0
+1,checker,u8,0.0,0,18,0
+1,checker,lower,0.0,0,18,0

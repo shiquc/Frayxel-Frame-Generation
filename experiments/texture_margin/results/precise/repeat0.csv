@@ -1,0 +1,3 @@
+card,method,n,base_ms,ms,p95_ms,delta_ms,delta_pct,flow_delta,compose_delta
+0,precise,2,4.24885,4.40428,4.513641,0.15011,3.387722,0.17536,-0.02614
+0,precise,4,6.18737,6.39278,6.906172,0.18445,2.914256,0.18521,-0.02563

@@ -1,0 +1,5 @@
+method,side,target_x,target_y,median_x,median_y,median_distance,possibly_clipped
+base,a,-18.0,5.0,-13.25,-10.5,25.653,0
+base,b,415.0,-91.0,127.0,1.0,303.595,0
+agree,a,-18.0,5.0,-97.0,15.0,80.256,0
+agree,b,415.0,-91.0,266.75,-65.0,150.075,0

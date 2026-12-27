@@ -1,0 +1,4 @@
+group,frames,changed,gain,improved,worse,over1,worst_pct,clip,start,slot
+all,795,51,0.0529,28,23,0,0.4127,19,240,2
+ranked,642,51,0.06062,28,23,0,0.4127,19,240,2
+control,153,0,0.0,0,0,0,0.0,17,264,1

@@ -1,0 +1,5 @@
+group,method,pairs,pixels,base_pct,test_pct,changed_pct,grid_changed_pct
+control,blend,38,37056000,0.89472,0.89014,0.07875,0.78083
+control,half,38,37056000,0.89472,0.90302,0.11705,1.20509
+motion,blend,80,77312000,2.51951,2.5071,0.21033,1.59025
+motion,half,80,77312000,2.51951,2.53119,0.31048,2.47539

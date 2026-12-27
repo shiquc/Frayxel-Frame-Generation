@@ -1,6 +1,6 @@
 # 游戏录像与查重
 
-[已测清单](tested.csv)合并 36 段录像，其中 10 段为[三档发布后的游戏实测](../showcase080/)，编号为 showcase-0 至 showcase-9。原 26 段包含早期 8 段、下方补充集 13 段、OpenRA 三段和 Factorio 两段。不同录像分行，游戏相同也保留各自指纹。先查文件，再对照游戏名和画面。新实验优先换镜头，已有片段只做有明确目的的回归。
+[已测清单](tested.csv)合并 53 段录像，其中 10 段为[三档发布后的游戏实测](../showcase080/)，编号为 showcase-0 至 showcase-9。[跨场景转头复测](../turn_scenes/)另登记 6 段，编号以 turn- 开头。[粗层补搜复测](../coarse_adapt/)新增 8 段，编号以 adapt- 开头，另在 10 段已登记录像中补记新窗口。另有 3 段 [Ottoro Labs 的 Minecraft 实录](https://huggingface.co/datasets/ottorolabs/ottoro-action-telemetry-minecraft)用于本地非商业评测（CC BY-NC 4.0），帧段见 other_start+n，+1 表示相邻帧。原 26 段包含早期 8 段、下方补充集 13 段、OpenRA 三段和 Factorio 两段。不同录像分行，游戏相同也保留各自指纹。先查文件，再对照游戏名和画面。新实验优先换镜头，已有片段只做有明确目的的回归。
 
 ~~~powershell
 python -m experiments.game_library.seen $clips
