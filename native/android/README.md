@@ -4,7 +4,7 @@
 
 [双架构开发包](../../packages/android/) · [Vulkan 后端](core/vk.cpp) · [实时执行链路](core/realtime_vk.inl) · [调度图](core/dispatch_graph.h) · [光流与合成 HLSL](shaders/midpoint.hlsl) · [着色器变体](shaders/variants.cmake)
 
-[宿主接入说明](INTEGRATION.md) · [示例](sample/main.cpp) · [实时接口](include/frayxel_rt_vk.h) · [实验记录](../../experiments/android091/)
+[宿主接入说明](INTEGRATION.md) · [示例](sample/main.cpp) · [实时接口](include/frayxel_rt_vk.h) · [实验记录](../../experiments/android/)
 
 ## 在 Windows 上构建
 

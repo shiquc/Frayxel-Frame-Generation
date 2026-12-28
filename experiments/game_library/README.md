@@ -11,7 +11,7 @@ python -m experiments.game_library.seen "$clips/5.mp4" --span 220 224
 
 帧号从 0 起，含首尾。新增测试同步更新清单，场景、结论及数据放在各自实验页。
 
-v0.9.1 在 24 段已知录像的 other_start+n 中补记了 [运动边界](../boundary091/) 的 48 个 13 帧窗口和 [Android](../android091/) 的 18 个 33 帧窗口。另登记 MC PvP 的 17 帧窗口。地平线 5、原神的 17 帧性能复测范围已包含在对应的 33 帧窗口内。部分窗口重叠，不能作为互相独立的新样本。+12、+16、+32 分别表示首尾差 12、16、32 帧。
+v0.9.1 在 24 段已知录像的 other_start+n 中补记了 [运动边界](../boundary091/) 的 48 个 13 帧窗口和 [Android](../android/v0.9.1/) 的 18 个 33 帧窗口。另登记 MC PvP 的 17 帧窗口。地平线 5、原神的 17 帧性能复测范围已包含在对应的 33 帧窗口内。部分窗口重叠，不能作为互相独立的新样本。+12、+16、+32 分别表示首尾差 12、16、32 帧。
 
 - scan4_start_last_stride 是[突发扫描](../bursts/results/metrics.csv)的首起点、末起点、步长，每组终点为起点加 4。selected4_starts 是 [31 组专项](windows.csv)的起点。
 - other_start+n 记录[倍率复查](../bursts/results/verify.csv)和旧实验结果中可还原的窗口，220+4 表示 220 至 224。legacy_mid 仅登记旧质量报告的目标帧，历史记录可能不全，未列出不能视为没测过。

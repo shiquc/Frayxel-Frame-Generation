@@ -124,4 +124,4 @@ def android(data, library):
 if __name__ == "__main__":
     library = {r["id"]: r for r in rows((ROOT/"game_library/tested.csv").read_bytes())}
     boundary(load("boundary091"), library)
-    android(load("android091"), library)
+    android(load("android/v0.9.1"), library)

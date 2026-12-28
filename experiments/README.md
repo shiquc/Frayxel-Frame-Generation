@@ -12,7 +12,7 @@
 
 | 主题 | 记录 | 当前选择 |
 |---|---|---|
-| [Android Vulkan](android091/) | 模拟器、K80 真机基线、Mali 光流、档位画质、中点一致性与调用开销 | 已用于 [Android SDK](../native/android/)，默认推荐平衡档 |
+| [Android Vulkan](android/) | 模拟器、K80 真机基线、Mali 光流、档位画质、中点一致性与调用开销 | 已用于 [Android SDK](../native/android/)，默认推荐平衡档 |
 | [运动边界与跨时刻轨迹](boundary091/) | 几何、时刻及组合方案，双 GPU 耗时，改善与退步截图 | 组合方案在 2× 的误差下降不足 0.04%，4× 和 6× 退步，未采用 |
 
 在仓库根目录运行 `python experiments/verify091.py` 可校验以上两个归档、复算关键指标并核对录像登记。仅使用 Python 标准库，无需设备或游戏素材。
