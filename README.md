@@ -34,6 +34,8 @@ v0.8.4 源码加强了标准档和平衡档的 SDR 固定文字和图标边缘�
 
 v0.9.0 源码支持三后端[按需合成](docs/integration.md#按需合成)。同一对原帧只计算一次光流，宿主可多次选择输出时刻。原 V2 批量接口保持兼容。[双卡回归和耗时](docs/benchmarks/cache090/)
 
+v0.9.1 源码在标准档和平衡档的 SDR 光流合成中加入画面边缘修正。转动视角时，利用仍在画面内的纹理补回部分断裂的轮廓。三个颜色通道共用同一亮度偏移，降低从其他物体带入颜色的风险。快速转向和近距离遮挡仍可能出现错位。上方下载包仍为 v0.8.1。
+
 ## 应用集成案例（博主/个人集成）
 
 **作者本人案例：** [**下载 OptiScaler GameFrame 集成示例（Releases）**](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)
@@ -111,6 +113,8 @@ Standard and Balanced share [color selection at occlusion edges](docs/integratio
 The v0.8.4 source improves edge protection for stationary SDR text and icons in Standard and Balanced. The v0.8.1 downloads above predate this change. [Regression results](docs/benchmarks/hud084/)
 
 The v0.9.0 source supports [on-demand composition](docs/integration.md#按需合成) on all three backends. Hosts can request more output times from one cached flow field. The existing V2 batch API remains compatible. [Parity and timing results](docs/benchmarks/cache090/)
+
+The v0.9.1 source adds border correction to Standard and Balanced SDR flow synthesis. During camera turns, it uses visible texture to recover broken contours near the screen edges. A shared brightness offset across RGB channels reduces color bleeding. Fast turns and nearby occluders can still cause misalignment. The downloads above remain at v0.8.1.
 
 ### Integration example (independent creators and developers)
 
