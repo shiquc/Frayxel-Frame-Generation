@@ -1,4 +1,4 @@
-# Frayxel Frame Generation
+# <img src="docs/images/frayxel-fx.svg" width="48" height="48" align="middle" alt=""> Frayxel Frame Generation
 
 [作者的 B 站主页](https://space.bilibili.com/480169599?spm_id_from=333.33.0.0) · [MIT](LICENSE) · [English](#english)
 
@@ -49,7 +49,7 @@ cmake --build build --config Release
 
 [历史版本与单后端包](packages/windows/) · [示例](samples/) · [测试](tests/) · [实验目录](experiments/) · [通用工具](tools/) · [多机 GPU 测试](tools/gpu_test/)
 
-[命令行与训练手册](docs/reference.md) · [开发路线](ROADMAP.md) · [全部评测](docs/benchmarks/) · [代码与权重来源](PROVENANCE.md)
+[命令行与训练手册](docs/reference.md) · [开发路线](ROADMAP.md) · [全部评测](docs/benchmarks/) · [代码与权重来源](PROVENANCE.md) · [Windows 图标](docs/images/frayxel-fx.ico)
 
 ## 许可证
 
@@ -106,7 +106,7 @@ The tool writes `mid-1.png`, `mid-2.png`, and `mid-3.png` at 25%, 50%, and 75% o
 
 [Earlier releases and single-backend packages](packages/windows/) · [Examples](samples/) · [Tests](tests/) · [Experiments](experiments/) · [Tools](tools/) · [Portable GPU tests](tools/gpu_test/)
 
-[CLI and training reference](docs/reference.md) · [Roadmap](ROADMAP.md) · [Benchmarks](docs/benchmarks/) · [Code and model provenance](PROVENANCE.md)
+[CLI and training reference](docs/reference.md) · [Roadmap](ROADMAP.md) · [Benchmarks](docs/benchmarks/) · [Code and model provenance](PROVENANCE.md) · [Windows icon](docs/images/frayxel-fx.ico)
 
 ### License
 
