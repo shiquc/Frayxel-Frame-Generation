@@ -1,4 +1,4 @@
-"""Check the three newest SDK releases and pinned stable releases. Only --prune removes older tracked ZIPs."""
+"""Check the three newest Windows SDK releases and pinned stable releases. Only --prune removes older tracked ZIPs."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,7 @@ import subprocess
 from zipfile import ZipFile, BadZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+WINDOWS_PACKAGES = ROOT / "packages" / "windows"
 PINNED = frozenset({"0.7.5"})
 BACKENDS = ("D3D11", "D3D12", "Vulkan")
 NAME = re.compile(r"Frayxel-SDK-(\d+\.\d+\.\d+)(-dev\d+)?(?:-(D3D11|D3D12|Vulkan))?-win64\.zip")
@@ -57,9 +58,9 @@ def plan(folder):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--prune", action="store_true", help="Remove obsolete, unmodified ZIPs from packages/")
+    cli.add_argument("--prune", action="store_true", help="Remove obsolete, unmodified ZIPs from packages/windows/")
     args = cli.parse_args()
-    folder = ROOT / "packages"
+    folder = WINDOWS_PACKAGES
     try:
         versions, old = plan(folder)
         print("Keep:", ", ".join(versions))

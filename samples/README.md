@@ -6,7 +6,7 @@
 | D3D12 | [realtime_native](realtime_native/) | [命令列表和同步](realtime_native/host12.h) |
 | Vulkan | [realtime_native](realtime_native/) | [队列和图像](realtime_native/host_vk.h) |
 
-将[完整 SDK](../packages/)解压到仓库旁的 sdk 目录，从仓库根目录构建。Vulkan 还需安装 Vulkan SDK。
+将[完整 SDK](../packages/windows/)解压到仓库旁的 sdk 目录，从仓库根目录构建。Vulkan 还需安装 Vulkan SDK。
 
 ~~~powershell
 cmake -S samples/realtime_d3d11 -B build/sample11 -A x64 -DCMAKE_PREFIX_PATH="$PWD/../sdk"

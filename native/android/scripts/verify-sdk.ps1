@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\env.ps1"
-$names=@(Get-Content "$sdkRoot\android\exports.map" | Where-Object { $_ -match '^  fx\w+;' } | ForEach-Object {$_.Trim().TrimEnd(';')} | Sort-Object)
+$names=@(Get-Content "$sdkRoot\platform\exports.map" | Where-Object { $_ -match '^  fx\w+;' } | ForEach-Object {$_.Trim().TrimEnd(';')} | Sort-Object)
 if($names.Count -ne 16){throw 'ABI V2 entry point list changed'}
 $report=foreach ($abi in 'arm64-v8a','x86_64') {
     $lib="$dest\jniLibs\$abi\libfrayxel_vk.so"

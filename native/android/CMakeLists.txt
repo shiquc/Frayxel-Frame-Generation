@@ -8,14 +8,14 @@ if(NOT EXISTS "${FX_SHADERS}/spv.h")
     message(FATAL_ERROR "Build shaders first")
 endif()
 find_library(VULKAN_LOADER vulkan REQUIRED)
-add_library(frayxel_vk SHARED core/vk.cpp android/version.cpp)
-target_include_directories(frayxel_vk PUBLIC include PRIVATE android "${FX_SHADERS}")
+add_library(frayxel_vk SHARED core/vk.cpp platform/version.cpp)
+target_include_directories(frayxel_vk PUBLIC include PRIVATE platform "${FX_SHADERS}")
 target_compile_definitions(frayxel_vk PRIVATE FX_AUTO_PAN
     FX_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} FX_VERSION_MINOR=${PROJECT_VERSION_MINOR}
     FX_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 target_compile_features(frayxel_vk PRIVATE cxx_std_17)
 target_compile_options(frayxel_vk PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
-set(map "${CMAKE_CURRENT_SOURCE_DIR}/android/exports.map")
+set(map "${CMAKE_CURRENT_SOURCE_DIR}/platform/exports.map")
 set_property(TARGET frayxel_vk APPEND PROPERTY LINK_DEPENDS "${map}")
 target_link_options(frayxel_vk PRIVATE "-Wl,--version-script=${map}" -Wl,--no-undefined-version
     -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,-z,relro,-z,now)

@@ -4,7 +4,7 @@
 
 ## 运行
 
-准备 Windows x64、MSVC、CMake 和解压后的 [D3D11 SDK](../../packages/)。预处理用 Python 和 OpenCV，汇总只用 Python 标准库。准备至少 121 帧的本地素材，预留约 1 GB 内存和 1 GB 临时磁盘空间。
+准备 Windows x64、MSVC、CMake 和解压后的 [D3D11 SDK](../../packages/windows/)。预处理用 Python 和 OpenCV，汇总只用 Python 标准库。准备至少 121 帧的本地素材，预留约 1 GB 内存和 1 GB 临时磁盘空间。
 
 在仓库根目录执行，示例假定 SDK 解压到相邻的 sdk 目录。每次选用新建的工作目录，避免混入旧数据。
 

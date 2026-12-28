@@ -1,6 +1,8 @@
 # Frayxel Android Vulkan SDK
 
-基于 v0.9.1 的原生开发版，使用 C ABI V2。目标为 Android API 29 及以上，支持 arm64-v8a 和 x86_64。构建入口独立于 Windows 工程。这里提供库、接口、CMake 导入目标和离线验证程序，尚无 APK。
+基于 v0.9.1 的原生开发版，使用 C ABI V2。目标为 Android API 29 及以上，支持 arm64-v8a 和 x86_64。构建入口独立于 Windows 工程。独立应用在仓库外维护。
+
+[双架构开发包](../../packages/android/) · [Vulkan 后端](core/vk.cpp) · [实时执行链路](core/realtime_vk.inl) · [调度图](core/dispatch_graph.h) · [光流与合成 HLSL](shaders/midpoint.hlsl) · [着色器变体](shaders/variants.cmake)
 
 [宿主接入说明](INTEGRATION.md) · [示例](sample/main.cpp) · [实时接口](include/frayxel_rt_vk.h) · [实验记录](../../experiments/android091/)
 
@@ -33,4 +35,4 @@ adb devices
 - 应用优先使用平衡档，性能档启用半分辨率光流。标准档保留作兼容和回退。建议先查设备能力。
 - 每对原帧计算一次光流。已知时刻使用批量输出，时刻未定时使用缓存光流按需合成。宿主负责同步、图像生命周期、过期帧处理和呈现。
 - 在 Android 17 的 REDMI K80 Ultra 和 x86_64 模拟器通过验证。真机缺少可选的 RGBA16 UNORM 格式，已覆盖 RGBA16 浮点路径。尚未验证其他机型或游戏采集到屏幕显示的整条路径。
-- MIT 许可见 [LICENSE](LICENSE)。构建时从本机 NDK 一并安装 NOTICE.toolchain。仓库不包含工具链和预编译开发包。
+- MIT 许可见 [LICENSE](LICENSE)。构建时从本机 NDK 一并安装 NOTICE.toolchain。工具链需自行安装。

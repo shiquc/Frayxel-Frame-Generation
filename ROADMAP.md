@@ -92,4 +92,4 @@ Windows x64 Release，MSVC 19.43，Intel Arc B580。v0.8.2 通过 12 项 CTest�
 
 **提交与发布约定**　仓库文件、文件名、提交信息和发布内容中不得出现其他帧生成模型的名称、缩写或别称。禁止提交或发布侵犯他人合法权益的内容。涉及第三方材料时，按[来源与授权要求](PROVENANCE.md#后续引入材料时)核对许可并保留必要声明。无法同时满足上述要求的材料不得纳入仓库或发布包。
 
-[测试方法](tests/) · [工具](tools/) · [SDK 保留规则](packages/) · [历次开发记录](https://github.com/shiquc/Frayxel-Frame-Generation/blob/91ec797f04bb5a6ba70c2068feae73624a7a5896/ROADMAP.md)
+[测试方法](tests/) · [工具](tools/) · [Windows SDK 保留规则](packages/windows/) · [历次开发记录](https://github.com/shiquc/Frayxel-Frame-Generation/blob/91ec797f04bb5a6ba70c2068feae73624a7a5896/ROADMAP.md)

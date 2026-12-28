@@ -4,15 +4,20 @@
 
 ![Frayxel 4× 游戏插帧对比：上排为行驶中的赛车，下排为墙上的雪人标志。每排从左到右依次为输入帧 A、生成帧 1/4、1/2、3/4 和输入帧 B。](docs/images/fxfg-4x-gameplay.webp)
 
-**Frayxel（FXFG，帧跃）** 是 Windows x64 实时帧生成 SDK。输入两张相邻的 SDR 或 HDR 画面，一次双向光流估计即可生成 1～5 张中间帧。支持 **2×～6×**，无需游戏提供深度、运动矢量或模型文件。
-
-另有独立构建的 [Android Vulkan SDK 开发版](android/sdk/)，支持 ARM64 真机和 x86_64 模拟器。查看 [K80 Ultra 实测与限制](experiments/android091/)。当前提供原生库源码与测试宿主，游戏采集、调度和显示由应用负责。
+**Frayxel（FXFG，帧跃）** 是实时帧生成 SDK。输入两张相邻的 SDR 或 HDR 画面，一次双向光流估计即可生成 1～5 张中间帧。支持 **2×～6×**，无需游戏提供深度、运动矢量或模型文件。
 
 ## 下载与接入
 
-**[下载 v0.8.1 完整 SDK](packages/Frayxel-SDK-0.8.1-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.1-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.1-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.1-Vulkan-win64.zip)
+| 平台 | SDK 下载 | 源码 | 接入与实测 |
+|---|---|---|---|
+| Windows x64 | [v0.8.1 正式包及历史版本](packages/windows/) | [原生实现](native/) · [着色器](frayxel/) | [接入指南](docs/integration.md) |
+| Android Vulkan | [v0.9.1 双架构开发包](packages/android/Frayxel-SDK-0.9.1-Vulkan-android-dev.zip) · [校验说明](packages/android/) | [安卓源码](native/android/) · [光流与合成](native/android/shaders/midpoint.hlsl) · [Vulkan 调度](native/android/core/realtime_vk.inl) | [接入指南](native/android/INTEGRATION.md) · [K80 Ultra 实测](experiments/android091/) |
 
-[最新三个正式版本及永久保留的稳定版 v0.7.5](packages/)均提供完整包及单后端包。开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
+### Windows x64
+
+**[下载 v0.8.1 完整 SDK](packages/windows/Frayxel-SDK-0.8.1-win64.zip)** · [D3D11](packages/windows/Frayxel-SDK-0.8.1-D3D11-win64.zip) · [D3D12](packages/windows/Frayxel-SDK-0.8.1-D3D12-win64.zip) · [Vulkan](packages/windows/Frayxel-SDK-0.8.1-Vulkan-win64.zip)
+
+[最新三个正式版本及永久保留的稳定版 v0.7.5](packages/windows/)均提供完整包及单后端包。开发包内含 DLL、头文件、导入库、CMake 配置和示例。按[接入指南](docs/integration.md)选择后端，宿主负责采集、帧调度和呈现。
 
 | 档位 | 适用场景 | 光流（计算与存储精度） | 相对画质 | 相对性能（中位数） |
 | --- | --- | --- | ---: | ---: |
@@ -76,7 +81,7 @@ cmake --build build --config Release
 
 除另有标注外，Frayxel 的源代码和当前 SDK 采用 [MIT 许可证](LICENSE)。允许商用、修改、再分发和闭源集成，无需公开修改后的源码。分发软件副本或其实质性部分时，请保留版权声明和许可声明。
 
-历史版本请查看[下载页](packages/)和包内的许可证。第三方组件和素材沿用各自的许可，详见[来源说明](PROVENANCE.md)。
+历史版本请查看[下载页](packages/windows/)和包内的许可证。第三方组件和素材沿用各自的许可，详见[来源说明](PROVENANCE.md)。
 
 ---
 
@@ -84,15 +89,19 @@ cmake --build build --config Release
 
 **[Download the OptiScaler GameFrame integration example (Releases)](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)** · [Download the Frayxel SDK](#download-and-integration) · [Integration example](#integration-example-independent-creators-and-developers)
 
-**Frayxel (FXFG)** is a real-time frame generation SDK for Windows x64. Given two consecutive SDR or HDR frames, it estimates bidirectional optical flow once and generates up to five intermediate frames. It supports **2× to 6×** frame generation without game-provided depth buffers, motion vectors, or model files.
+**Frayxel (FXFG)** is a real-time frame generation SDK for Windows x64 and Android Vulkan. Given two consecutive SDR or HDR frames, it estimates bidirectional optical flow once and generates up to five intermediate frames. It supports **2× to 6×** frame generation without game-provided depth buffers, motion vectors, or model files.
 
 The image above shows 4× generation in Standard mode. From left to right, each sequence shows input A, the generated frames at 25%, 50%, and 75%, and input B.
 
 ### Download and integration
 
-**[Download the full v0.8.1 SDK](packages/Frayxel-SDK-0.8.1-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.1-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.1-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.1-Vulkan-win64.zip)
+**Android Vulkan** · [Development SDK for arm64-v8a and x86_64](packages/android/) · [Source](native/android/) · [Integration](native/android/INTEGRATION.md)
 
-The [three latest releases and the permanently retained stable release v0.7.5](packages/) are available as full SDKs and individual backend packages. Each package includes DLLs, headers, import libraries, CMake configuration files, and examples. See the [integration guide](docs/integration.md) for backend requirements. The host application handles capture, frame scheduling, and presentation.
+**Windows x64** · [Native source](native/) · [Shaders](frayxel/)
+
+**[Download the full v0.8.1 SDK](packages/windows/Frayxel-SDK-0.8.1-win64.zip)** · [D3D11](packages/windows/Frayxel-SDK-0.8.1-D3D11-win64.zip) · [D3D12](packages/windows/Frayxel-SDK-0.8.1-D3D12-win64.zip) · [Vulkan](packages/windows/Frayxel-SDK-0.8.1-Vulkan-win64.zip)
+
+The [three latest releases and the permanently retained stable release v0.7.5](packages/windows/) are available as full SDKs and individual backend packages. Each package includes DLLs, headers, import libraries, CMake configuration files, and examples. See the [integration guide](docs/integration.md) for backend requirements. The host application handles capture, frame scheduling, and presentation.
 
 | Mode | Best suited for | Optical flow (compute and storage formats) | Relative quality | Relative speed (median) |
 | --- | --- | --- | ---: | ---: |
@@ -146,4 +155,4 @@ The tool writes `mid-1.png`, `mid-2.png`, and `mid-3.png` at 25%, 50%, and 75% o
 
 Unless otherwise indicated, the Frayxel source code and current SDK are available under the [MIT License](LICENSE). Commercial use, modification, redistribution, and integration into closed-source software are permitted. Include the copyright and permission notices in all copies or substantial portions of the software.
 
-For [earlier releases](packages/), check the license included in each package. Third-party components and assets retain their respective licenses. See [Provenance](PROVENANCE.md) for details.
+For [earlier releases](packages/windows/), check the license included in each package. Third-party components and assets retain their respective licenses. See [Provenance](PROVENANCE.md) for details.

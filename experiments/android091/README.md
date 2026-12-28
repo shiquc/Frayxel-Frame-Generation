@@ -1,6 +1,6 @@
 # Android Vulkan 实验记录
 
-[当前 SDK 源码](../../android/sdk/) · [实验数据与脚本](records.zip) · [逐文件清单](index.csv) · [离线复核](../verify091.py)
+[当前 SDK 源码](../../native/android/) · [实验数据与脚本](records.zip) · [逐文件清单](index.csv) · [离线复核](../verify091.py)
 
 REDMI K80 Ultra，Android 17，Mali-G925-Immortalis MC12。模拟器为 x86_64 GFXStream，宿主 GPU 为 NVIDIA T600 Laptop。以下分阶段报告，每次比较采用该阶段的基线。各阶段降幅不能相加。
 
@@ -50,7 +50,7 @@ CPU 调用减少，GPU 用时基本持平。最终库与上轮库真机批量对
 | mali091c | 多版着色器、候选源代码、逐次 GPU 计时、温度和输出差异 |
 | mobile-tiers091 | 输入指纹与起点、逐帧误差、档位比较及极值记录 |
 | normal-path091 | 补丁、Vulkan 调用计数、模拟器与真机计时、交替顺序复测和回归 |
-| app-sdk | 最终库测试日志、哈希和历史对照工具。可构建源码以仓库 android/sdk 为准 |
+| app-sdk | 最终库测试日志、哈希和历史对照工具。可构建源码以仓库 native/android 为准 |
 
 在仓库根目录运行 `python experiments/verify091.py`。脚本不解压执行历史代码，直接校验 SHA-256、核对片段登记，并从逐项记录复算档位误差、光流优化和真机录制测试的关键结果。
 

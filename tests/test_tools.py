@@ -1,8 +1,10 @@
 """Repository maintenance and cross-machine report checks. No GPU required."""
+import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from tools import sdk_packages as sdk
 from tools.gpu_test.summary import spreadsheet_row, summarize
@@ -12,8 +14,29 @@ REPORTS = sdk.ROOT / "experiments/fusion081/results/reports"
 
 
 class PackageTests(unittest.TestCase):
+    def test_android_downloads_contain_native_sdk(self):
+        folder = sdk.ROOT / "packages" / "android"
+        page = (folder / "README.md").read_text(encoding="utf8")
+        packages = list(folder.glob("*.zip"))
+        self.assertTrue(packages)
+        for path in packages:
+            with self.subTest(package=path.name):
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                self.assertEqual(path.with_suffix(".zip.sha256").read_text().split(), [digest, path.name])
+                self.assertIn(f"({path.name})", page)
+                with ZipFile(path) as z:
+                    self.assertIsNone(z.testzip())
+                    names = set(z.namelist())
+                    self.assertFalse(any(n.lower().endswith((".apk", ".aab", ".jks", ".keystore")) for n in names))
+                    for name in ("LICENSE", "NOTICE.toolchain", "FrayxelAndroid.cmake", "include/frayxel_rt_vk.h"):
+                        self.assertIn("FrayxelAndroid/" + name, names)
+                    for abi, machine in (("arm64-v8a", 183), ("x86_64", 62)):
+                        lib = z.read(f"FrayxelAndroid/jniLibs/{abi}/libfrayxel_vk.so")
+                        self.assertEqual(lib[:6], b"\x7fELF\x02\x01")
+                        self.assertEqual(int.from_bytes(lib[18:20], "little"), machine)
+
     def test_retained_zips_match_manifests_and_download_page(self):
-        folder = sdk.ROOT / "packages"
+        folder = sdk.WINDOWS_PACKAGES
         versions, extra = sdk.plan(folder)
         self.assertEqual(extra, [])
         self.assertEqual(set(versions), set(versions[:3]) | sdk.PINNED)
