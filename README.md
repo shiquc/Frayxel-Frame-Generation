@@ -6,6 +6,8 @@
 
 **Frayxel（FXFG，帧跃）** 是 Windows x64 实时帧生成 SDK。输入两张相邻的 SDR 或 HDR 画面，一次双向光流估计即可生成 1～5 张中间帧。支持 **2×～6×**，无需游戏提供深度、运动矢量或模型文件。
 
+另有独立构建的 [Android Vulkan SDK 开发版](android/sdk/)，支持 ARM64 真机和 x86_64 模拟器。查看 [K80 Ultra 实测与限制](experiments/android091/)。当前提供原生库源码与测试宿主，游戏采集、调度和显示由应用负责。
+
 ## 下载与接入
 
 **[下载 v0.8.1 完整 SDK](packages/Frayxel-SDK-0.8.1-win64.zip)** · [D3D11](packages/Frayxel-SDK-0.8.1-D3D11-win64.zip) · [D3D12](packages/Frayxel-SDK-0.8.1-D3D12-win64.zip) · [Vulkan](packages/Frayxel-SDK-0.8.1-Vulkan-win64.zip)

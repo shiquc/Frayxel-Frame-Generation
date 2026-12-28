@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.22)
+project(FrayxelConsumers LANGUAGES C CXX)
+include("${FX_SDK}/FrayxelAndroid.cmake")
+# Strictly consume the installed library, never compile the implementation into a test.
+add_executable(fx_realtime realtime.cpp)
+target_compile_definitions(fx_realtime PRIVATE FX_AUTO_PAN)
+target_include_directories(fx_realtime PRIVATE ../sample)
+target_compile_features(fx_realtime PRIVATE cxx_std_17)
+target_link_libraries(fx_realtime PRIVATE Frayxel::Vulkan)
+add_executable(fx_abi abi.c)
+target_compile_features(fx_abi PRIVATE c_std_11)
+target_link_libraries(fx_abi PRIVATE Frayxel::Vulkan)

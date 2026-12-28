@@ -1,0 +1,20 @@
+{
+ global:
+  fxGetVersion;
+  fxGetRealtimeApiVulkan;
+  fxRecordFlowVulkan;
+  fxRecordComposeVulkan;
+  fxRecordPhasesVulkan;
+  fxCreateVulkan;
+  fxCreateVulkanEx;
+  fxCreateBudgetedVulkan;
+  fxSetScratchLimitVulkan;
+  fxScratchBytesVulkan;
+  fxBindVulkan;
+  fxRecordSlotVulkan;
+  fxReleaseSlotVulkan;
+  fxRecordVulkan;
+  fxDestroyVulkan;
+  fxErrorVulkan;
+ local: *;
+};
