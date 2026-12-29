@@ -29,9 +29,15 @@ Windows 源码已支持[复用光流、按需合成](docs/integration.md#按需�
 
 ## 应用集成案例
 
-- [OptiScaler GameFrame](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest) · 作者提供的集成示例
-- [FluxScale](https://github.com/kldhsh123/FluxScale) · Windows 实时插帧与超分辨率工具 · [下载](https://github.com/kldhsh123/FluxScale/releases) · [中文指南](https://github.com/kldhsh123/FluxScale/blob/main/readme/README.zh-CN.md) · [开朗的火山河123 的 B 站主页](https://b23.tv/qoFEgpC)
-- [FrameGen Manager-Next](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next) · 按游戏部署、配置和还原帧生成方案 · [下载](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next/releases/latest) · [中文说明](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next#readme) · [老表是饭桶的 B 站主页](https://space.bilibili.com/627382426)
+<img src="docs/images/frayxel-fx.svg" width="20" height="20" align="middle" alt=""> [OptiScaler、GameFrame（Windows）和 VideoFrame（Android）](https://github.com/shiquc/Frayxel-Frame-Generation/releases) · 作者提供的集成示例 · [下载](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)
+
+<img src="docs/images/apps/fluxscale.png" width="20" height="20" align="middle" alt=""> [FluxScale](https://github.com/kldhsh123/FluxScale) · Windows 实时插帧与超分辨率工具 · [下载](https://github.com/kldhsh123/FluxScale/releases) · [开朗的火山河123 的 B 站主页](https://b23.tv/qoFEgpC)
+
+<img src="docs/images/apps/framegen-manager-next.png" width="20" height="20" align="middle" alt=""> [FrameGen Manager-Next](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next) · 按游戏部署、配置和还原帧生成方案 · [下载](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next/releases/latest) · [老表是饭桶的 B 站主页](https://space.bilibili.com/627382426)
+
+<img src="docs/images/apps/magpie.png" width="20" height="20" align="middle" alt=""> [Magpie](https://github.com/SAOG0721/Magpie) · 为 Windows 游戏和应用提供实时缩放与插帧 · [下载](https://github.com/SAOG0721/Magpie/releases) · [关于转生成骚杰这档事的 B 站主页](https://space.bilibili.com/342877436)
+
+<img src="docs/images/apps/alvr.png" width="20" height="20" align="middle" alt=""> [ALVR](https://github.com/JeanueOW/ALVR) · 在 PC VR 无线串流中集成 Frayxel 插帧 · [下载](https://github.com/JeanueOW/ALVR/releases/latest) · [Beadmoce 的 B 站主页](https://space.bilibili.com/2287284)
 
 ## Windows 源码快速试用
 
@@ -86,9 +92,15 @@ The latest Windows source reuses optical flow for [on-demand composition](docs/i
 
 ### Integration examples
 
-- [OptiScaler GameFrame](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest) · Sample integration by the SDK author
-- [FluxScale](https://github.com/kldhsh123/FluxScale) · Real-time frame generation and upscaling for Windows · [Download](https://github.com/kldhsh123/FluxScale/releases) · [Guide in Chinese](https://github.com/kldhsh123/FluxScale/blob/main/readme/README.zh-CN.md) · [开朗的火山河123 on Bilibili](https://b23.tv/qoFEgpC)
-- [FrameGen Manager-Next](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next) · Per-game setup and rollback · [Download](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next/releases/latest) · [老表是饭桶 on Bilibili](https://space.bilibili.com/627382426)
+<img src="docs/images/frayxel-fx.svg" width="20" height="20" align="middle" alt=""> [OptiScaler and GameFrame (Windows), VideoFrame (Android)](https://github.com/shiquc/Frayxel-Frame-Generation/releases) · Sample integrations by the SDK author · [Download](https://github.com/shiquc/Frayxel-Frame-Generation/releases/latest)
+
+<img src="docs/images/apps/fluxscale.png" width="20" height="20" align="middle" alt=""> [FluxScale](https://github.com/kldhsh123/FluxScale) · Real-time frame generation and upscaling for Windows · [Download](https://github.com/kldhsh123/FluxScale/releases) · [开朗的火山河123 on Bilibili](https://b23.tv/qoFEgpC)
+
+<img src="docs/images/apps/framegen-manager-next.png" width="20" height="20" align="middle" alt=""> [FrameGen Manager-Next](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next) · Per-game setup, configuration and rollback · [Download](https://github.com/XiaoQAQ10086/FrameGen-Manager-Next/releases/latest) · [老表是饭桶 on Bilibili](https://space.bilibili.com/627382426)
+
+<img src="docs/images/apps/magpie.png" width="20" height="20" align="middle" alt=""> [Magpie](https://github.com/SAOG0721/Magpie) · Real-time scaling and frame generation for Windows games and apps · [Download](https://github.com/SAOG0721/Magpie/releases) · [关于转生成骚杰这档事 on Bilibili](https://space.bilibili.com/342877436)
+
+<img src="docs/images/apps/alvr.png" width="20" height="20" align="middle" alt=""> [ALVR](https://github.com/JeanueOW/ALVR) · Frayxel frame generation for wireless PC VR streaming · [Download](https://github.com/JeanueOW/ALVR/releases/latest) · [Beadmoce on Bilibili](https://space.bilibili.com/2287284)
 
 ### Quick start on Windows
 
