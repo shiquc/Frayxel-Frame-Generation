@@ -1,0 +1,7 @@
+{
+  "note": "Deterministic sample from reserve validation set, not the independent blind test; only visible nontrivial candidate groups, at most 16 per scene. No images included. The model score omits common output bias as in Metal.",
+  "groups": 4592,
+  "baseline_candidate_epe": 27.92013931274414,
+  "selected_epe": 21.501813888549805,
+  "best_available_epe": 12.317258834838867
+}
