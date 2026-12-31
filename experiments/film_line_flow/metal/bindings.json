@@ -1,0 +1,63 @@
+{
+  "cinema_flow": {
+    "defines": [],
+    "entry": "refineCinemaFlow",
+    "sampler": false,
+    "sha256": "076ca9ee0da355eeef5f421bf295a8306cfa6a58d57fda43af56e644c2d9c270",
+    "source": "cinema_flow.metal",
+    "textures": [
+      "vectors",
+      "luma",
+      "nextVectors",
+      "gate",
+      "cinemaLines"
+    ]
+  },
+  "cinema_gate": {
+    "defines": [],
+    "entry": "cinemaMotionGate",
+    "sampler": false,
+    "sha256": "165a63f7d50ba2947fb7f63e412f3ded39feea15da55217f2b5dd1d36af53dab",
+    "source": "cinema_gate.metal",
+    "textures": [
+      "vectors",
+      "gate"
+    ]
+  },
+  "cinema_line_consensus": {
+    "defines": [],
+    "entry": "cinemaLineConsensus",
+    "sampler": false,
+    "sha256": "14a7b88fa20d4758ddcb63d7907469d930acf5d7ffe71aef3ba12a468ba0666b",
+    "source": "cinema_line_consensus.metal",
+    "textures": [
+      "lineEvidence",
+      "cinemaLines"
+    ]
+  },
+  "cinema_line_profiles": {
+    "defines": [],
+    "entry": "cinemaLineProfiles",
+    "sampler": false,
+    "sha256": "14a7b88fa20d4758ddcb63d7907469d930acf5d7ffe71aef3ba12a468ba0666b",
+    "source": "cinema_line_profiles.metal",
+    "textures": [
+      "luma",
+      "lineEvidence"
+    ]
+  },
+  "cinema_luma": {
+    "defines": [],
+    "entry": "luminance",
+    "sampler": false,
+    "sha256": "1081271ea89149394fbab0ef946331e66ca6c34d846b92aa5e3b227d13099b56",
+    "source": "cinema_luma.metal",
+    "textures": [
+      "imageA",
+      "imageB",
+      "fineLuma",
+      "halfLuma",
+      "halfSource"
+    ]
+  }
+}
