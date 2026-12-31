@@ -231,6 +231,24 @@ struct Graph {
                               id + 1});
             prior = id + 1;
         }
+#ifdef FX_VK_LINE_FLOW
+        // Share the producer's corrected field with all composition-only slots.
+        // Use t0 for the line fit so the existing descriptor layout stays valid.
+        if (!model && !v.performance && !v.half && !v.color) {
+            const U evidence = U(images.size()), matches = evidence+1, corrected = evidence+2;
+            images.push_back({73, 96, Half});
+            images.push_back({2, 9, Half});
+            images.push_back({(w+3)/4, (h+3)/4, Half});
+            const Settings shape{w, h, 0, 0};
+            passes.push_back({"line_profiles", "lineProfiles", shape, 96, 1,
+                              {0, 1, levels.front(), 0}, 0, evidence});
+            passes.push_back({"line_consensus", "lineConsensus", shape, 2, 9,
+                              {0, 1, 0, evidence}, 0, matches});
+            passes.push_back({"line_correct", "correctLines", shape, (w+31)/32, (h+31)/32,
+                              {matches, 1, levels.front(), prior}, 0, corrected});
+            prior = corrected;
+        }
+#endif
         motion = prior;
         if (composeOnly) passes.clear();
         auto fusion = [&](U rate, U i, bool pair) {

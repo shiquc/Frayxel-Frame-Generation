@@ -1,18 +1,28 @@
-// D3D11 port of the Film Line Flow profiles from lrylnx, PR #4.
+// Film Line Flow profiles from lrylnx, PR #4. Shared by D3D11 and Vulkan.
 
 cbuffer Params : register(b0) { uint2 imageSize; uint2 unused; }
 SamplerState bilinear : register(s0);
 Texture2D<float2> luma : register(t2);
 Texture2D<float4> vectors : register(t3);
+#ifdef __spirv__
+// The Vulkan layout has four sampled images. t0 is unused by flow correction.
+Texture2D<float4> lines : register(t0);
+[[vk::image_format("unknown")]]
+#else
 Texture2D<float4> lines : register(t4);
+#endif
 RWTexture2D<float4> dst : register(u0);
 float2 readLuma(float2 p) { return luma.SampleLevel(bilinear,p/float2(imageSize),0); }
 
 static const uint tilesX=8, tilesY=6, tileCount=48;
 static const int span=160, radius=36, shifts=73, support=80, first=40;
 
-groupshared float2 dx[span], grad[span];
+groupshared float2 normalGrad[span], grad[span];
+#ifdef __spirv__
+[numthreads(16,10,1)]
+#else
 [numthreads(160,1,1)]
+#endif
 void lineProfiles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     uint tile=group.x;
     const uint axis=tile/tileCount;
@@ -27,18 +37,18 @@ void lineProfiles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
         a+=readLuma(qp+n).xy-readLuma(qp-n).xy;
     }
     diff=readLuma(q+t).xy-readLuma(q-t).xy;
-    dx[lane]=a*.10f; grad[lane]=diff*.5f;
+    normalGrad[lane]=a*.10f; grad[lane]=diff*.5f;
     GroupMemoryBarrierWithGroupSync();
     if (lane>=uint(shifts)) return;
     int d=int(lane)-radius;
     float skew=0;
     float xx=0, yy=0, xy=0, tx=0, ty=0, ac=0, ax=0;
     for (int i=first;i<first+support;++i) {
-        float x=dx[i].x, y=dx[i+d].y;
+        float x=normalGrad[i].x, y=normalGrad[i+d].y;
         skew+=x*grad[i].x+y*grad[i+d].y;
         xx+=x*x; yy+=y*y; xy+=x*y;
         tx+=grad[i].x*grad[i].x; ty+=grad[i+d].y*grad[i+d].y;
-        float z=dx[i+abs(d)].x;
+        float z=normalGrad[i+abs(d)].x;
         ax+=z*z; ac+=x*z;
     }
     // Reject flat blocks and blocks with comparable tangent variation. Exclude
@@ -60,7 +70,11 @@ uint tileIndex(uint axis, uint band, uint i) {
     return axis ? i*tilesX+band-1 : (band-1)*tilesX+i;
 }
 groupshared float r[shifts], coverage[shifts], period[tileCount];
+#ifdef __spirv__
+[numthreads(16,6,1)]
+#else
 [numthreads(96,1,1)]
+#endif
 void lineConsensus(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     uint axis=group.x, band=group.y;
     uint count=band==0 ? tileCount : (axis ? tilesY : tilesX);

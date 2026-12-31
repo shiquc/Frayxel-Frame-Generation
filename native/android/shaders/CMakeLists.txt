@@ -11,24 +11,35 @@ function(kernel name entry)
     if(name MATCHES "^(balanced|compact_half)_luma$")
         set(src balanced.hlsl)
     endif()
+    get_filename_component(src "${src}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(name MATCHES "^line_")
+        set(src "${FX_LINE_SOURCE}")
+    endif()
     set(out "${CMAKE_CURRENT_BINARY_DIR}/${name}.spv")
     add_custom_command(OUTPUT "${out}"
         COMMAND "${DXC}" -T cs_6_0 -DFX_AUTO_CUT=1 -E ${entry} ${ARGN} -spirv
         -fspv-target-env=vulkan1.1 -fvk-t-shift 1 0 -fvk-s-shift 5 0 -fvk-u-shift 6 0
-        -Fo "${out}" "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
+        -Fo "${out}" "${src}"
         COMMAND "${VALIDATOR}" --target-env vulkan1.1 "${out}"
         DEPENDS "${src}" "${DXC}" "${VALIDATOR}" VERBATIM)
     set_property(GLOBAL APPEND PROPERTY FX_KERNELS "${out}")
 endfunction()
 include(variants.cmake)
+set(expected 45)
+if(FX_LINE_SOURCE)
+    kernel(line_profiles lineProfiles)
+    kernel(line_consensus lineConsensus)
+    kernel(line_correct correctLines)
+    set(expected 48)
+endif()
 get_property(kernels GLOBAL PROPERTY FX_KERNELS)
 list(LENGTH kernels count)
-if(NOT count EQUAL 45)
-    message(FATAL_ERROR "Expected 45 kernels")
+if(NOT count EQUAL expected)
+    message(FATAL_ERROR "Expected ${expected} kernels")
 endif()
 set(header "${CMAKE_CURRENT_BINARY_DIR}/spv.h")
 add_custom_command(OUTPUT "${header}"
     COMMAND "${CMAKE_COMMAND}" "-DDIR=${CMAKE_CURRENT_BINARY_DIR}" -DKIND=spv "-DOUT=${header}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/embed_kernels.cmake"
+            "-DLINE_SOURCE=${FX_LINE_SOURCE}" -P "${CMAKE_CURRENT_SOURCE_DIR}/embed_kernels.cmake"
     DEPENDS ${kernels} embed_kernels.cmake VERBATIM)
 add_custom_target(bundle ALL DEPENDS "${header}")

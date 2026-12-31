@@ -32,6 +32,9 @@
 |---|---|---|---|
 | Windows x64 | D3D11、D3D12、Vulkan | [v0.9.1 正式版](packages/windows/Frayxel-SDK-0.9.1-win64.zip) | [接入指南](docs/integration.md) · [源码](native/) |
 | Android ARM64 / x86_64 | Vulkan | [v0.9.1 开发版](packages/android/Frayxel-SDK-0.9.1-Vulkan-android-dev.zip) | [接入指南](native/android/INTEGRATION.md) · [源码](native/android/) |
+| Linux x86_64 | Vulkan | [v0.9.2 开发版](packages/linux/Frayxel-SDK-0.9.2-Vulkan-linux-x86_64-dev.tar.gz) | [校验与测试](packages/linux/) · [接入指南](native/linux/) · [源码构建](native/linux/BUILD.md) |
+
+Linux 开发包包含共享库、C ABI V2 头文件和无窗口示例。解压后在包内执行 `bash check.sh --full`。已在 WSL2 中验证，原生 Ubuntu、Arch Linux 和 SteamOS 仍待测试。
 
 Windows v0.9.1 支持[复用光流、按需合成](docs/integration.md#按需合成)，并改进了 SDR 画面边缘和固定文字的保护。[单后端下载与历史版本](packages/windows/)
 
@@ -103,6 +106,9 @@ Frayxel needs only the input images. It requires no game motion vectors, depth b
 |---|---|---|---|
 | Windows x64 | D3D11, D3D12, Vulkan | [v0.9.1 release](packages/windows/Frayxel-SDK-0.9.1-win64.zip) | [Guide](docs/integration.md) · [Source](native/) |
 | Android ARM64 / x86_64 | Vulkan | [v0.9.1 development](packages/android/Frayxel-SDK-0.9.1-Vulkan-android-dev.zip) | [Guide](native/android/INTEGRATION.md) · [Source](native/android/) |
+| Linux x86_64 | Vulkan | [v0.9.2 development](packages/linux/Frayxel-SDK-0.9.2-Vulkan-linux-x86_64-dev.tar.gz) | [Checksums and tests](packages/linux/) · [Integration](native/linux/) · [Build](native/linux/BUILD.md) |
+
+The Linux package includes a shared library, C ABI V2 headers and a headless sample. Run `bash check.sh --full` in the extracted directory. Tested under WSL2. Native Ubuntu, Arch Linux and SteamOS validation is pending.
 
 Windows v0.9.1 reuses optical flow for [on-demand composition](docs/integration.md#按需合成) and improves SDR screen borders and stationary text. [Single-backend downloads and previous versions](packages/windows/)
 

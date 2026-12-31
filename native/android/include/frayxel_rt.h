@@ -5,7 +5,7 @@
 // Bits 31..24 major, 23..16 minor, 15..0 patch. Independent of the ABI.
 typedef uint32_t (*FxGetVersionFn)(void);
 
-// Android arm64-v8a and x86_64. V2 requires five output slots. Rebuild hosts with these headers.
+// Android arm64-v8a / x86_64 and Linux x86_64. V2 requires five output slots.
 #define FXRT_ABI_V2 0x00020000u
 enum {
     FXRT_OK = 0, FXRT_WARMUP = 1, FXRT_HISTORY_ONLY = 2, FXRT_NOT_READY = 3,

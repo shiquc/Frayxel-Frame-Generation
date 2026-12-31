@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(FrayxelLinuxSample LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../FrayxelLinux.cmake")
+add_executable(fx_pair main.cpp)
+target_compile_features(fx_pair PRIVATE cxx_std_17)
+target_link_libraries(fx_pair PRIVATE Frayxel::Vulkan)
