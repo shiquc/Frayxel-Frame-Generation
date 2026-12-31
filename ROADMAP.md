@@ -1,10 +1,10 @@
 # Frayxel 开发路线
 
-最新正式包为 **v0.8.1**。SDK 负责运动估计和帧合成，宿主负责采集、调度与呈现。
+Windows 最新正式包为 [**v0.9.1**](packages/windows/)。SDK 负责运动估计和帧合成，宿主负责采集、调度与呈现。
 
 ## 后续版本计划
 
-**当前重点**　v0.9.1 源码加入 SDR 画面边缘修正，保留[按需合成](docs/integration.md#按需合成)。正式下载包仍为 v0.8.1。
+v0.9.1 已包含 SDR 画面边缘修正和[按需合成](docs/integration.md#按需合成)。[后续画质与性能实验](experiments/research091/)单独归档。
 
 勾选表示源码已有实现且完成本机验证，正式发布以「已交付」与开发包为准。[接口与回退说明](docs/integration.md#版本与兼容性扩展)
 
@@ -54,6 +54,7 @@ Windows x64 Release，MSVC 19.43，Intel Arc B580。v0.8.2 通过 12 项 CTest�
 ### v0.9.1 · 画面边缘修正
 
 - [x] 标准档和平衡档的 SDR 光流合成在外侧 80 像素内检查运动方向与邻域一致性，使用受限的亮度修正减轻转动时的轮廓断裂。短边小于 192 像素时跳过修正。
+- [x] 发布 [Windows x64 完整包和三个单后端包](packages/windows/)。MSVC 19.43 Release 构建在 Intel Arc B580 上通过 15 项 CTest。三个后端均通过安装示例的导入库链接、动态加载和缺少 DLL 时的回退测试。
 
 ### v1.0.0 · 稳定接口
 
@@ -63,6 +64,7 @@ Windows x64 Release，MSVC 19.43，Intel Arc B580。v0.8.2 通过 12 项 CTest�
 
 | 版本 | 能力 | 验证 |
 | --- | --- | --- |
+| v0.9.1 | 三后端按需合成、SDR 固定轮廓保护和画面边缘修正 | [按需合成](docs/benchmarks/cache090/) · [固定轮廓](docs/benchmarks/hud084/) |
 | v0.8.1 | 三后端性能档使用半分辨率光流和两层 UNORM8 亮度 | [新版实测](docs/benchmarks/half_luma/) |
 | v0.8.0 | 三后端新增全分辨率平衡档，保留标准和性能档 | [画质、兼容性与耗时](docs/benchmarks/balanced/) |
 | v0.7.5 | 一次指定最多五个非等距插帧时刻 | [位置与耗时](docs/benchmarks/timestamps/) |
