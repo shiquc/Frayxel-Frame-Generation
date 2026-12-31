@@ -1,6 +1,7 @@
 #include "texture_host.h"
 #include "frayxel_rt_d3d11.h"
 #include <array>
+#include <cmath>
 #include "hdr_row.h"
 #include "hud_strokes.h"
 #include "phase_cases.h"
@@ -284,6 +285,52 @@ void fixedStrokes(Host& host, UINT variant) {
     require(ok, "fixed HUD strokes lost");
 }
 
+#ifdef FX_LINE_FLOW
+// Vary spacing and contrast so the correct 7.5 px displacement can be
+// distinguished from a near-stationary match to the neighboring rail.
+void movingRails(Host& host, UINT variant) {
+    constexpr UINT w = 640, h = 360;
+    auto frame = [=](double shift) {
+        Pixels pixels(w*h*4, 255);
+        for (UINT y = 0; y < h; ++y) {
+            for (UINT x = 0; x < w; ++x) {
+                const double u = x + .012*y - shift;
+                const double k = std::round(u/8);
+                const double d = std::abs(u - 8*k - .88*std::sin(1.78*k));
+                const double alpha = std::clamp(1.46-d, 0., 1.);
+                const double color = 155 + 50*std::cos(2.3*k) + 15*std::sin(.03*y);
+                auto* rgb = pixels.data() + (y*w+x)*4;
+                rgb[0] = rgb[1] = rgb[2] = uint8_t(38 + alpha*(color-38));
+            }
+        }
+        return pixels;
+    };
+    FxRtConfig c{sizeof(c)};
+    c.shaderVariant = variant;
+    auto s = open(host, c);
+    Pair p(host, w, h);
+    p.upload(frame(-3.75), frame(3.75));
+    const auto truth = frame(0);
+    FxRtResult result{sizeof(result)};
+    FxRtInput11 in{sizeof(in), 0, 2, 0, 1, 0, p.a.Get()};
+    expect(api.submit(s.get(), &in, &result), FXRT_WARMUP);
+    in = {sizeof(in), 0, 2, 1, 2, 0, p.b.Get(), {p.output.Get()}};
+    expect(api.submit(s.get(), &in, &result), FXRT_OK);
+    host.ctx->CopyResource(p.staging.Get(), p.target.Get());
+    D3D11_MAPPED_SUBRESOURCE data{};
+    check(host.ctx->Map(p.staging.Get(), 0, D3D11_MAP_READ, 0, &data));
+    UINT error = 0;
+    for (UINT y = 0; y < h; ++y) {
+        auto* row = static_cast<const uint8_t*>(data.pData) + data.RowPitch*y;
+        for (UINT x = 0; x < w; ++x)
+            error += std::abs(int(row[4*x]) - truth[4*(y*w+x)]);
+    }
+    host.ctx->Unmap(p.staging.Get(), 0);
+    // Measured MAE ~5.4 with correction and ~12.3 without on both adapters.
+    require(error < 9*w*h, "Repeated rail motion lost");
+}
+#endif
+
 void cached(Host& host, UINT variant) {
     FxRtConfig c{sizeof(c)};
     c.shaderVariant = variant;
@@ -534,6 +581,10 @@ int main(int argc, char** argv) try {
             phases(host, FXRT_BALANCED);
             fixedStrokes(host, FXRT_STANDARD);
             fixedStrokes(host, FXRT_BALANCED);
+#ifdef FX_LINE_FLOW
+            movingRails(host, FXRT_STANDARD);
+            movingRails(host, FXRT_BALANCED);
+#endif
             hdr(host, FXRT_BALANCED);
         }
         modelAndFormat(host);

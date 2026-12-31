@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frayxel · 栏杆校正对照</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#10151c;color:#edf2f7;font:15px/1.6 "Segoe UI","Microsoft Yahei",sans-serif}
+main{max-width:1264px;margin:auto;padding:22px 20px}header,nav,.line,section{display:flex;gap:12px;align-items:center}
+header,.line{justify-content:space-between}h1{font-size:21px;margin:0}small,span,footer{color:#a7b6c7;font-size:14px}
+button{background:#202b39;padding:8px 14px;border:1px solid #344457;border-radius:7px;color:#dbe7f4;cursor:pointer;font:inherit}
+button[aria-pressed=true]{background:#99e5d8;border-color:#99e5d8;color:#0e2626;font-weight:bold}button:hover{border-color:#99e5d8}
+nav{margin:16px 0 12px;flex-wrap:wrap}b{font-size:17px}#stat{font-variant-numeric:tabular-nums;font-weight:600}
+figure{flex:1;margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;align-items:center;padding:10px 0 6px}
+canvas{width:100%;display:block;image-rendering:pixelated;background:#21272f}img{width:100%;display:block;cursor:crosshair}
+.overview{position:relative}i{position:absolute;box-shadow:0 0 0 2px #65ffda,0 0 0 3px #10282b;pointer-events:none}
+footer{margin:14px 0}#tools{margin:14px 0 8px}#tools button{padding:3px 12px}a{color:#a6bccf;text-decoration:none;font-size:14px}
+@media(max-width:780px){header,.line{flex-wrap:wrap}section{gap:4px}main{padding:10px}figcaption{flex-direction:column}button{padding:6px 9px}nav{gap:5px}}
+</style>
+<main>
+<header><h1>Frayxel　<span>栏杆校正对照　/　D3D11　·　T600　·　2×</span></h1>
+<div><button id="std">标准档</button> <button id="bal">均衡档</button></div></header>
+<nav></nav>
+<div class="line"><b id="scene"></b><div id="stat"></div></div>
+<section id="zoom"></section>
+<div class="line" id="tools"><small>点击下方任一全景可同步移动取景框。点击“查看原图”可查看完整分辨率。</small>
+<div><button id="reset">回到示例</button> <button id="two">2× 放大</button> <button id="four">4× 放大</button></div></div>
+<section id="all"></section>
+<footer>上方为同一位置的像素放大图。右侧数字按整帧 RGB 平均绝对误差计算，越低越好。示例取景优先展示改善或退步明显的局部。<br>
+仅使用两端帧生成中间帧，参考帧未参与插帧。含栏杆的前三例均为游戏画面叠加合成栏杆。<br><span id="key"></span></footer>
+</main>
+<script src="standard.js"></script><script src="balanced.js"></script>
+<script>
+const el=id=>document.getElementById(id), q=new URLSearchParams(location.search)
+let tier=q.get('tier')==='balanced'?balanced:standard, k=Number(q.get('case'))||0, scale=Number(q.get('scale'))===4?4:2
+let x,y
+const buttons=standard.map((s,j)=>{
+ let b=document.createElement('button');b.textContent='0'+(j+1)+'　'+s.label;b.onclick=()=>{k=j;choose()};document.querySelector('nav').append(b);return b
+})
+const imgs=['关闭校正','开启校正','参考中间帧'].map((name,j)=>{
+ el('zoom').insertAdjacentHTML('beforeend','<figure><figcaption><b>'+name+'</b><span id="m'+j+'"></span></figcaption><canvas width="400" height="240"></canvas></figure>')
+ el('all').insertAdjacentHTML('beforeend','<figure><div class="overview"><img alt="'+name+'"><i></i></div><a target="_blank">查看原图 ↗</a></figure>')
+ const img=document.images[j]
+ img.onclick=e=>{x=Math.round(e.offsetX*img.naturalWidth/img.clientWidth);y=Math.round(e.offsetY*img.naturalHeight/img.clientHeight);render()}
+ img.onload=render
+ return img
+})
+function active(b,v){b.setAttribute('aria-pressed',String(v))}
+function render(){
+ active(el('two'),scale===2);active(el('four'),scale===4)
+ imgs.forEach((img,j)=>{
+ if(!img.complete||!img.naturalWidth)return
+ let w=400/scale,h=240/scale,W=img.naturalWidth,H=img.naturalHeight
+ let l=Math.max(0,Math.min(W-w,x-w/2)),t=Math.max(0,Math.min(H-h,y-h/2))
+ const c=document.querySelectorAll('canvas')[j].getContext('2d')
+ c.imageSmoothingEnabled=false;c.drawImage(img,l,t,w,h,0,0,400,240)
+ Object.assign(img.nextElementSibling.style,{left:l/W*100+'%',top:t/H*100+'%',width:w/W*100+'%',height:h/H*100+'%'})
+ })
+}
+function reset(){x=tier[k].x;y=tier[k].y;render()}
+function choose(keepPosition=false){
+ const s=tier[k],d=100*(s.scores[1]/s.scores[0]-1)
+ active(el('std'),tier===standard);active(el('bal'),tier===balanced);buttons.forEach((b,i)=>active(b,i===k))
+ el('scene').textContent=s.detail;el('key').textContent=s.name
+ el('stat').textContent=d===0?'开关输出逐像素一致':'整帧误差'+(d>0?'上升 ':'下降 ')+Math.abs(d).toFixed(2)+'%'
+ el('stat').style.color=d>0?'#ffae91':d<0?'#99e5d8':'#cad7e6'
+ imgs.forEach((img,j)=>{img.src=s.files[j];document.querySelectorAll("a")[j].href=s.files[j];el('m'+j).textContent=j<2?'MAE '+s.scores[j].toFixed(3):'对照基准'})
+ if(keepPosition)render();else reset()
+}
+el('std').onclick=()=>{tier=standard;choose(true)};el('bal').onclick=()=>{tier=balanced;choose(true)}
+el('reset').onclick=reset;el('two').onclick=()=>{scale=2;render()};el('four').onclick=()=>{scale=4;render()};choose()
+</script>
+</html>

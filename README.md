@@ -35,6 +35,8 @@
 
 Windows v0.9.1 支持[复用光流、按需合成](docs/integration.md#按需合成)，并改进了 SDR 画面边缘和固定文字的保护。[单后端下载与历史版本](packages/windows/)
 
+**源码 v0.9.2** 在 Windows D3D11 标准档和平衡档的全分辨率 SDR 光流中默认启用[栏杆校正](experiments/film_line_flow_win/bands/BALANCED.md)，减少重复线条在移动时的断裂。感谢 [lrylnx 的 Film Line Flow 实验](https://github.com/shiquc/Frayxel-Frame-Generation/pull/4)。上方 v0.9.1 下载包不含此改动。
+
 ## 插帧档位
 
 | 档位 | 主要特点 | 画质指数 | 插帧速度 |
@@ -103,6 +105,8 @@ Frayxel needs only the input images. It requires no game motion vectors, depth b
 | Android ARM64 / x86_64 | Vulkan | [v0.9.1 development](packages/android/Frayxel-SDK-0.9.1-Vulkan-android-dev.zip) | [Guide](native/android/INTEGRATION.md) · [Source](native/android/) |
 
 Windows v0.9.1 reuses optical flow for [on-demand composition](docs/integration.md#按需合成) and improves SDR screen borders and stationary text. [Single-backend downloads and previous versions](packages/windows/)
+
+**Source v0.9.2** enables [rail correction](experiments/film_line_flow_win/bands/BALANCED.md) for full-resolution SDR flow in the Windows D3D11 Standard and Balanced presets. Thanks to [lrylnx for the Film Line Flow experiment](https://github.com/shiquc/Frayxel-Frame-Generation/pull/4). The v0.9.1 downloads above predate this change.
 
 ### Frame generation modes
 

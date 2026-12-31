@@ -16,7 +16,7 @@ void emit(std::ostream& out, const std::string& id, const void* data, size_t len
 } // namespace
 
 int wmain(int argc, wchar_t** argv) try {
-    if (argc != 5) return 2;
+    if (argc != 6) return 2;
     std::ostringstream out;
     out << "namespace fxshader {\n";
     for (int i = 1; i <= 2; ++i) {
@@ -60,10 +60,15 @@ int wmain(int argc, wchar_t** argv) try {
     auto half = fxshader::compile("#define FX_HALF_FLOW 1\n" + source, fxshader::Luma, true);
     out << "#define FX_EMBED_COMPACT_HALF 1\n";
     emit(out, "compactHalfLuma", half->GetBufferPointer(), half->GetBufferSize());
+    const auto lines = fxshader::readSource(argv[4]);
+    for (auto entry : {"lineProfiles", "lineConsensus", "correctLines"}) {
+        auto code = fxshader::compileEntry(lines, {entry, {}}, D3DCompile);
+        emit(out, entry, code->GetBufferPointer(), code->GetBufferSize());
+    }
     out << "}\n";
     std::ofstream file;
     file.exceptions(std::ios::failbit | std::ios::badbit);
-    file.open(std::filesystem::path(argv[4]), std::ios::binary);
+    file.open(std::filesystem::path(argv[5]), std::ios::binary);
     file << out.str();
     file.close();
     return 0;

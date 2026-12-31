@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frayxel · 栏杆插帧对照</title>
+<style>
+*{box-sizing:border-box}body{background:#0d141a;color:#e1eaf1;max-width:1300px;margin:0 auto;padding:4vw;font:16px/1.65 system-ui,sans-serif}
+h1{line-height:1.25;font-size:clamp(1.65rem,3.4vw,2.7rem);margin:.4em 0}
+small{color:#77ded3;letter-spacing:.1em}p{color:#aabdc8}
+select{max-width:100%;background:#1b2935;color:inherit;font:inherit;border:1px solid #426172;border-radius:8px;padding:8px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{min-width:0}
+canvas{width:100%;display:block;image-rendering:pixelated;cursor:crosshair;aspect-ratio:16/9}
+label{display:inline-flex;align-items:center;gap:8px;margin:10px 0}summary{cursor:pointer}
+b{color:#77ded3;font-weight:500;float:right;font-variant-numeric:tabular-nums}
+footer{border-top:1px solid #40515b;margin-top:22px;padding-top:16px;color:#aabdc8}
+@media(max-width:720px){main{grid-template-columns:1fr}}
+</style>
+<small>FRAYXEL 0.9.1　 /　WINDOWS · D3D11 · T600</small>
+<h1>栏杆插帧，哪些细节保住了？</h1>
+<p>从 180 组合成复测中选取 4 个案例，包含改善、退化和未触发。每个画面都是两帧之间的中点。数字是整张图中栏杆区域的 RGB 平均绝对误差，越低越好。</p>
+<select id="choice" aria-label="案例"></select>　<label>放大 <input id="zoom" type="range" min="1" max="6" value="2"> <span id="mag"></span></label>
+<p id="desc"></p>
+<main></main>
+<footer>点击任意画面同步定位放大中心。完整方案含亮度滤波、运动门控、微型网络与线条校正。轻量版跳过神经网络，只在法向位移分歧达到 1.5 像素时尝试修正。以上为程序生成的测试图案，不能推算游戏平均收益。</footer>
+<script>
+const data=/*DATA*/[], labels=['真值中间帧','正式版基线','仅原线条校正','完整方案','轻量线条校正'], w=960,h=540;
+const sel=document.querySelector('#choice'),zoom=document.querySelector('#zoom'),main=document.querySelector('main');
+let px=.5,py=.5,images=[],left=0,topY=0,ratio=2;
+data.forEach((d,i)=>sel.add(new Option(d.label,i)));
+const panels=[0,1,3,4,2].map(i=>{
+ const el=document.createElement('section');
+ el.innerHTML='<b></b>'+labels[i]+'<canvas width="960" height="540"></canvas>';
+ main.append(el);
+ const c=el.querySelector('canvas');
+ c.onclick=e=>{const rect=c.getBoundingClientRect();px=left+(e.clientX-rect.left)/rect.width/ratio;py=topY+(e.clientY-rect.top)/rect.height/ratio;draw()};
+ return {i,c,score:el.querySelector('b')};
+});
+function draw(){
+ ratio=Number(zoom.value);
+ document.querySelector('#mag').textContent=ratio+'×';
+ const low=x=>Math.min(1-1/ratio,Math.max(0,x-.5/ratio));
+ left=low(px);topY=low(py);
+ panels.forEach(({c,i,score})=>{
+ const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(images[i],Math.round(left*w),Math.round(topY*h),Math.round(w/ratio),Math.round(h/ratio),0,0,w,h);
+ score.textContent=data[sel.value].scores[i].toFixed(3);
+ });
+}
+function load(){
+ const d=data[sel.value];px=.5;py=.5;
+ document.querySelector('#desc').textContent='栏杆间距 '+d.pitch+' px　·　两端位移 '+d.speed+' px　·　960 × 540';
+ images=d.rgb.map(buf=>{
+ const raw=atob(buf), canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+ const ctx=canvas.getContext('2d'),img=ctx.createImageData(w,h);
+ for(let j=0,k=0;j<raw.length;){for(let n=0;n<3;n++)img.data[k++]=raw.charCodeAt(j++);img.data[k++]=255}
+ ctx.putImageData(img,0,0);return canvas;
+ });draw();
+}
+sel.onchange=load;zoom.oninput=draw;load();
+</script></html>

@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
-project(Frayxel VERSION 0.9.1 LANGUAGES CXX)
+project(Frayxel VERSION 0.9.2 LANGUAGES CXX)
 option(FRAYXEL_AUTO_PAN "Use guarded long-range matches for standard full-resolution flow" ON)
+option(FRAYXEL_LINE_FLOW "Correct repeated rails in D3D11 standard and balanced SDR flow" ON)
 if(FRAYXEL_AUTO_PAN)
     add_compile_definitions(FX_AUTO_PAN)
 endif()
@@ -52,13 +53,14 @@ add_custom_command(OUTPUT "${shader_bundle}"
     COMMAND frayxel_pack_shaders
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/midpoint.hlsl"
         "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
-        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/balanced.hlsl" "${shader_bundle}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/balanced.hlsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/line_flow.hlsl" "${shader_bundle}"
     DEPENDS frayxel_pack_shaders native/shader_variants.h frayxel/midpoint.hlsl frayxel/balanced.hlsl
-        "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
+        frayxel/line_flow.hlsl "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
     VERBATIM)
 target_sources(frayxel_gpu PRIVATE "${shader_bundle}")
 target_include_directories(frayxel_gpu PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
-target_compile_definitions(frayxel_gpu PRIVATE FX_EMBED_SHADERS)
+target_compile_definitions(frayxel_gpu PRIVATE FX_EMBED_SHADERS $<$<BOOL:${FRAYXEL_LINE_FLOW}>:FX_LINE_FLOW>)
 
 add_custom_target(frayxel_assets ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -107,7 +109,7 @@ if(BUILD_TESTING)
     add_dependencies(frayxel_flow_probe frayxel_gpu)
     target_compile_features(frayxel_flow_probe PRIVATE cxx_std_17)
     target_compile_definitions(frayxel_flow_probe PRIVATE FRAYXEL_BUILD NOMINMAX WIN32_LEAN_AND_MEAN
-        FX_EMBED_SHADERS FX_FLOW_READBACK)
+        FX_EMBED_SHADERS FX_FLOW_READBACK $<$<BOOL:${FRAYXEL_LINE_FLOW}>:FX_LINE_FLOW>)
     target_include_directories(frayxel_flow_probe PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
     target_link_libraries(frayxel_flow_probe PRIVATE d3d11 dxgi d3dcompiler)
     # Run each layout in a fresh process to separate driver allocation pools.
@@ -136,7 +138,8 @@ if(BUILD_TESTING)
         "$<TARGET_FILE_DIR:frayxel_gpu>/midpoint-performance.hlsl")
     add_executable(frayxel_rt_test tests/realtime.cpp)
     target_compile_features(frayxel_rt_test PRIVATE cxx_std_17)
-    target_compile_definitions(frayxel_rt_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_definitions(frayxel_rt_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
+        $<$<BOOL:${FRAYXEL_LINE_FLOW}>:FX_LINE_FLOW>)
     target_link_libraries(frayxel_rt_test PRIVATE Frayxel::D3D11 d3d11 dxgi)
     add_test(NAME realtime_d3d11 COMMAND frayxel_rt_test)
 endif()

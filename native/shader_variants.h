@@ -63,6 +63,18 @@ inline std::string readSource(const std::filesystem::path& path) {
     return source;
 }
 
+inline ComPtr<ID3DBlob> compileEntry(const std::string& source, const Variant& v,
+                                    decltype(&D3DCompile) compiler) {
+    ComPtr<ID3DBlob> code, diagnostics;
+    HRESULT hr = compiler(source.data(), source.size(), nullptr, v.defines, nullptr, v.entry,
+                           "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);
+    if (FAILED(hr)) {
+        if (diagnostics) throw std::runtime_error(static_cast<const char*>(diagnostics->GetBufferPointer()));
+        throw std::runtime_error(std::string("Cannot compile ") + v.entry);
+    }
+    return code;
+}
+
 inline ComPtr<ID3DBlob> compile(const std::string& source, Pass pass, bool embedded = false,
 #ifdef FX_OPTIONAL_COMPILER
                                 decltype(&D3DCompile) compiler = nullptr) {
@@ -77,14 +89,7 @@ inline ComPtr<ID3DBlob> compile(const std::string& source, Pass pass, bool embed
                                                  {"FX_TIMED_PAIR", "1"}}};
     const auto& v = !embedded ? variants[pass] : pass == Coarse ? paired :
                     pass == Timed ? timedPair : variants[pass];
-    ComPtr<ID3DBlob> code, diagnostics;
-    HRESULT hr = compiler(source.data(), source.size(), nullptr, v.defines, nullptr, v.entry,
-                            "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &diagnostics);
-    if (FAILED(hr)) {
-        if (diagnostics) throw std::runtime_error(static_cast<const char*>(diagnostics->GetBufferPointer()));
-        throw std::runtime_error(std::string("Cannot compile ") + v.entry);
-    }
-    return code;
+    return compileEntry(source, v, compiler);
 }
 
 struct Bytes {

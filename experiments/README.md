@@ -8,6 +8,10 @@
 
 游戏实验开始前先查[已测录像和帧段](game_library/tested.csv)，按[查重说明](game_library/)跳过重复画面。新增录像或窗口随实验补登记，固定回归写明复测目的。
 
+## v0.9.2 Windows D3D11 栏杆校正
+
+感谢 [lrylnx 的 Metal 实验](film_line_flow/)。[Windows 移植与消融](film_line_flow_win/)后，采用无网络的[分区匹配和斜线保护](film_line_flow_win/bands/)。[标准档和平衡档](film_line_flow_win/bands/BALANCED.md)在 552 组 2× 对照中整帧误差均降低约 6.17%，其中 444 组含合成内容，108 组原始游戏画面未发生变化。[性能档](film_line_flow_win/bands/PERFORMANCE.md)出现严重退步，未接入。
+
 ## v0.9.1 微型AI 核心代码
 
 [训练、蒸馏和 HLSL 推理](microai091/)单独保留 9 参数和 13 参数线性打分、57 参数网络及教师拟合代码。可以直接运行 NumPy 自检，使用原始采样缓存可核对五组权重和着色器打分函数。

@@ -117,10 +117,32 @@ struct Transfers {
           b(d, w, h, rgba, D3D11_BIND_SHADER_RESOURCE) {}
 };
 
+#ifdef FX_LINE_FLOW
+struct LineFlow {
+    static constexpr auto format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    ComPtr<ID3D11ComputeShader> profiles, consensus, correct;
+    Texture evidence, matches;
+
+    explicit LineFlow(ID3D11Device* device)
+        // 73 displacements, 8x6 tiles along each axis. Row 0 is the global fit.
+        : evidence(device, 73, 96, format, readWrite), matches(device, 2, 9, format, readWrite) {
+        check(device->CreateComputeShader(fxshader::lineProfiles, sizeof(fxshader::lineProfiles),
+                                          nullptr, &profiles), "Line profiles");
+        check(device->CreateComputeShader(fxshader::lineConsensus, sizeof(fxshader::lineConsensus),
+                                          nullptr, &consensus), "Line consensus");
+        check(device->CreateComputeShader(fxshader::correctLines, sizeof(fxshader::correctLines),
+                                          nullptr, &correct), "Line correction");
+    }
+};
+#endif
+
 struct Frames {
     std::unique_ptr<Transfers> transfers;
     std::vector<Level> levels;
     Texture halfSource;
+#ifdef FX_LINE_FLOW
+    Texture corrected;
+#endif
     int mode;
 
     static DXGI_FORMAT lumaFormat(int mode, size_t index) {
@@ -274,6 +296,9 @@ struct FxContext {
     ComPtr<ID3D11ComputeShader> sprite, wideCoarse;
     ComPtr<ID3D11ComputeShader> halfLuma, halfRefine, halfFlow, halfPair, halfRgb, halfRgbPair;
     ComPtr<ID3D11ComputeShader> compactLuma;
+#ifdef FX_LINE_FLOW
+    std::unique_ptr<LineFlow> lines;
+#endif
     bool useHalf = false;
     enum class PanMode { Automatic, Local, Wide };
     PanMode panMode = PanMode::Automatic;
@@ -417,6 +442,24 @@ struct FxContext {
         ctx->CSSetShaderResources(2, 3, clear);
     }
 
+#ifdef FX_LINE_FLOW
+    bool useLines(bool pure) const {
+        return pure && bundle == &fxshader::standard && color == FX_COLOR_SDR && !useHalf && !pixelArt;
+    }
+
+    void correctLines() {
+        auto& level = frames->levels.front();
+        const Settings settings{level.width, level.height, 0, 0, {}};
+        auto* luma = level.luma.srv.Get();
+        run(lines->profiles.Get(), settings, 96, 1, luma, nullptr, 0, lines->evidence.uav.Get());
+        run(lines->consensus.Get(), settings, 2, 9, nullptr, lines->evidence.srv.Get(), 0, lines->matches.uav.Get());
+        run(lines->correct.Get(), settings, (level.width+31)/32, (level.height+31)/32,
+            luma, level.flow.srv.Get(), 0, frames->corrected.uav.Get(), lines->matches.srv.Get());
+        // Cached composition and all phases reuse the same corrected vectors.
+        std::swap(level.flow, frames->corrected);
+    }
+#endif
+
     void resize(UINT w, UINT h, bool pure) {
         if (std::min(w,h) < 32 || std::max(w,h) > 16384)
             throw std::invalid_argument("Invalid image dimensions");
@@ -428,6 +471,12 @@ struct FxContext {
         auto& full = frames->levels.front();
         if (!firstLevel(pure) && !full.flow.resource)
             full = Level(device.Get(), w, h, Frames::lumaFormat(lumaMode, 0));
+#ifdef FX_LINE_FLOW
+        if (useLines(pure) && !frames->corrected.resource) {
+            if (!lines) lines = std::make_unique<LineFlow>(device.Get());
+            frames->corrected = Texture(device.Get(), (w+3)/4, (h+3)/4, LineFlow::format, readWrite);
+        }
+#endif
     }
 
     void prepare(const uint8_t* a, const uint8_t* b, bool timed,
@@ -546,6 +595,9 @@ struct FxContext {
             coarse = it->flow.srv.Get();
         }
         if (detectCut) ctx->CSSetShaderResources(0, 1, images);
+#ifdef FX_LINE_FLOW
+        if (useLines(flowOnly) && !training) correctLines();
+#endif
     }
 
     void fuse(Settings settings, UINT multiplier, ID3D11UnorderedAccessView* const* outputs,
