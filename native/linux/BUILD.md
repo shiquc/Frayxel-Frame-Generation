@@ -2,7 +2,7 @@
 
 从仓库根目录或解压后的源码包根目录执行。只想运行预编译 SDK 时，直接查看 SDK 根目录的 `README.md`。
 
-Linux 使用独立的 `native/linux/CMakeLists.txt`。与 Android 共用 `native/android/` 下的 Vulkan 核心、公开头文件、宿主示例和回归测试。Linux 在 45 个通用 SPIR-V 模块上增加 3 个栏杆校正模块，源码位于 `frayxel/line_flow.hlsl`。无需安装 Android NDK。
+Linux 使用独立的 `native/linux/CMakeLists.txt`，与 Android 共用 Vulkan 核心、公开头文件、宿主示例和回归测试。默认构建 67 个 SPIR-V 模块，运动修正和合成共用 `frayxel/` 中的 HLSL，保留移动端的专用搜索内核。无需安装 Android NDK。
 
 ## 使用源码包自带的着色器
 
@@ -38,4 +38,4 @@ python3 native/linux/package.py build/Frayxel-Linux-x86_64 build/dist --shaders 
 
 - 无可用 Vulkan 设备时可用 `ctest --test-dir build/linux -R linux_abi --output-on-failure` 单独验证版本与 C 接口。仍需 Vulkan 加载器。
 - 用 `-DFRAYXEL_LINE_FLOW=OFF` 在另一个构建目录生成对照版本。在空目录执行 `python3 -B /path/to/rails.py /path/to/bin/fx_pair --control`，记录关闭校正时的误差。默认栏杆回归门限只用于开启校正的版本。
-- Android 的默认构建保留原有 45 个模块。Windows 的 D3D11 继续使用原有的纹理绑定与线程组尺寸。Linux 通过 SPIR-V 编译分支适配 Vulkan 描述符布局。
+- 用 `-DFRAYXEL_RANKED_FLOW=OFF` 关闭分档光流和新合成，用 `-DFRAYXEL_HDR_EDGES=OFF` 关闭 HDR 固定轮廓和边缘修正。修改开关时从 HLSL 重新生成，预编译头必须与三项开关一致。打包源码需启用全部三项。

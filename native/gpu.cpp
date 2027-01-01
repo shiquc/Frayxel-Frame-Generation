@@ -485,7 +485,7 @@ struct FxContext {
 
 #ifdef FX_LINE_FLOW
     bool useLines(bool pure) const {
-        return pure && bundle == &fxshader::standard && color == FX_COLOR_SDR && !useHalf && !pixelArt;
+        return pure && bundle == &fxshader::standard && !useHalf && !pixelArt;
     }
 
     void correctLines() {
@@ -503,7 +503,7 @@ struct FxContext {
 
 #ifdef FX_EMBED_RANKED_FLOW
     bool refineMotion(bool pure) const {
-        if (!pure || color != FX_COLOR_SDR || pixelArt || frames->levels.size() < 2) return false;
+        if (!pure || pixelArt || frames->levels.size() < 2) return false;
         return useHalf ? bundle == &fxshader::performance : bundle == &fxshader::standard;
     }
 

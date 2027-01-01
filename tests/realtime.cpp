@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include "hdr_row.h"
+#include "hdr_motion.h"
 #include "hud_strokes.h"
 #include "phase_cases.h"
 #include <limits>
@@ -331,17 +332,29 @@ void movingRails(Host& host, UINT variant) {
 }
 #endif
 
-void cached(Host& host, UINT variant, UINT w, UINT h) {
+void cached(Host& host, UINT variant, UINT w, UINT h, UINT color = 0) {
     FxRtConfig c{sizeof(c)};
     c.shaderVariant = variant;
-    c.options = variant == FXRT_PERFORMANCE ? FXRT_HALF_FLOW : 0;
+    c.options = color | (variant == FXRT_PERFORMANCE ? FXRT_HALF_FLOW : 0);
     auto reference = open(host, c);
     c.options |= FXRT_TIMING;
     auto stream = open(host, c);
     auto* s = stream.get();
-    Pair src(host, w, h), dst(host, w, h);
-    Pixels a(w*h*4), b(a.size()), blank(a.size());
-    for (UINT i = 0; i < a.size(); ++i) {
+    const bool fp16 = color == FXRT_SCRGB;
+    const auto fmt = fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT :
+                     color ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+    Pair src(host, w, h, false, fmt), dst(host, w, h, false, fmt);
+    const UINT pitch = w * src.bpp;
+    Pixels a(pitch*h), b(a.size()), blank(a.size());
+    if (color) {
+        std::vector<UINT> row(pitch / 4);
+        for (UINT y = 0; y < h; ++y) {
+            hdrMotion::row(row.data(), w, y, 1, src.bpp, fp16);
+            std::memcpy(a.data() + y*pitch, row.data(), pitch);
+            hdrMotion::row(row.data(), w, y, 2, src.bpp, fp16);
+            std::memcpy(b.data() + y*pitch, row.data(), pitch);
+        }
+    } else for (UINT i = 0; i < a.size(); ++i) {
         a[i] = uint8_t(i * 7 + i / 31);
         b[i] = uint8_t((i+12) * 7 + (i+12) / 31);
     }
@@ -352,7 +365,7 @@ void cached(Host& host, UINT variant, UINT w, UINT h) {
     in = {sizeof(in), 0, 0, 0, 2, 200, src.b.Get()};
     expect(fxSubmitFlowD3D11(s, &in, &result), FXRT_OK);
     require(!result.validMask && result.previousId == 1 && result.currentId == 2, "flow pair");
-    expect(fxPrepareD3D11(s, w+1, h, DXGI_FORMAT_R8G8B8A8_UNORM), FXRT_NOT_READY);
+    expect(fxPrepareD3D11(s, w+1, h, fmt), FXRT_NOT_READY);
     FxRtTiming t{sizeof(t)};
     auto check = [&](UINT n, UINT index, const FxRtPhases* ph) {
         src.upload(a, b);
@@ -372,9 +385,14 @@ void cached(Host& host, UINT variant, UINT w, UINT h) {
         D3D11_MAPPED_SUBRESOURCE mapped{};
         ::check(host.ctx->Map(src.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
         Pixels expected(a.size());
-        for (UINT y = 0; y < h; ++y)
-            std::memcpy(expected.data() + y*w*4, static_cast<uint8_t*>(mapped.pData) + y*mapped.RowPitch, w*4);
+        bool valid = true;
+        for (UINT y = 0; y < h; ++y) {
+            auto *row = static_cast<uint8_t*>(mapped.pData) + y*mapped.RowPitch;
+            std::memcpy(expected.data() + y*pitch, row, pitch);
+            if (color) valid &= hdrMotion::inRange(reinterpret_cast<const UINT*>(row), w, fp16);
+        }
         host.ctx->Unmap(src.staging.Get(), 0);
+        require(valid, "moving HDR output out of range");
         dst.compare(expected);
         while (api.pollTiming(s, &t) == FXRT_OK)
             require(t.validMask ? !t.flowMs && t.fusionMs > 0 : t.flowMs > 0 && !t.fusionMs, "split timing");
@@ -397,6 +415,8 @@ void cachedSizes(Host& host, UINT variant) {
     // level with partial 4x4 cells. Reuse the cached grid across all phases.
     cached(host, variant, 253, 141);
     cached(host, variant, 509, 281);
+    for (auto color : {FXRT_SCRGB, FXRT_HDR10_PQ})
+        cached(host, variant, hdrMotion::width, hdrMotion::height, color);
 }
 
 void phases(Host& host, UINT variant) {

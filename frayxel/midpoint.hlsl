@@ -1,6 +1,6 @@
-// Only the built-in D3D11 SDR presets use the refined grids. Keep the
+// Only the built-in presets use the refined grids. Keep the
 // standalone half-flow and four-candidate full-resolution options unchanged.
-#if defined(FX_RANKED_FLOW) && defined(FX_FLOW_ONLY) && !defined(FX_HDR)
+#if defined(FX_RANKED_FLOW) && defined(FX_FLOW_ONLY)
 #if (defined(FX_PERFORMANCE) && defined(FX_HALF_FLOW)) || (!defined(FX_PERFORMANCE) && !defined(FX_HALF_FLOW))
 #define FX_REFINED_COMPOSE
 #endif
@@ -884,29 +884,42 @@ bool colorStroke(uint2 p, float3 left, float3 right, float delta) {
 }
 #endif
 
-#if defined(FX_STANDARD_FLOW) && defined(FX_FLOW_ONLY) && !defined(FX_HDR) && !defined(FX_LEGACY_FUSION)
+#if defined(FX_STANDARD_FLOW) && defined(FX_FLOW_ONLY) && (!defined(FX_HDR) || defined(FX_HDR_EDGES))
+#define FX_EDGE_VISIBILITY
+#ifndef FX_LEGACY_FUSION
 #define FX_FIXED_EDGES
+// Edge differences must all be in the same metric, including the signed
+// spatial gradients. In particular, never decode a difference of PQ codes.
+float3 edgeMetric(float3 code) {
+#ifdef FX_HDR
+    return contrast(linearLight(code));
+#else
+    return code;
+#endif
+}
+float edgeMax(float3 d) {
+    d = abs(d);
+    return max(d.r, max(d.g, d.b));
+}
 // A single matching edge can also be part of a moving texture. Require
 // agreement at more than one neighbour before restoring a fixed stroke.
 float fixedEdgeWeight(int2 p, float delta) {
-    float3 a = imageA[p].rgb, b = imageB[p].rgb;
+    float3 a = edgeMetric(imageA[p].rgb), b = edgeMetric(imageB[p].rgb);
     float evidence = 0, stable = 0;
     [unroll] for (int i = 0; i < 4; ++i) {
         int2 offset = i == 0 ? int2(1, 0) : i == 1 ? int2(-1, 0) :
                       i == 2 ? int2(0, 1) : int2(0, -1);
         int2 q = clamp(p + offset, int2(0, 0), int2(size) - 1);
-        float3 u = imageA[q].rgb, v = imageB[q].rgb;
-        stable += saturate((0.105 - difference(u, v)) * 17);
-        float contrast = min(difference(a, u), difference(b, v));
-        float disagreement = difference(a - u, b - v);
-        evidence = max(evidence, contrast - 1.4 * disagreement - 0.65 * delta);
+        float3 u = edgeMetric(imageA[q].rgb), v = edgeMetric(imageB[q].rgb);
+        stable += saturate((0.105 - edgeMax(u - v)) * 17);
+        float edge = min(edgeMax(a - u), edgeMax(b - v));
+        float disagreement = edgeMax((a - u) - (b - v));
+        evidence = max(evidence, edge - 1.4 * disagreement - 0.65 * delta);
     }
     return saturate((evidence - 0.045) * 12) * saturate((stable - 1.4) * 0.82);
 }
 #endif
 
-#if defined(FX_STANDARD_FLOW) && defined(FX_FLOW_ONLY) && !defined(FX_HDR)
-#define FX_EDGE_VISIBILITY
 // A pan can move one source outside the image. Infer the visible side from
 // a three-point median in a strip that still has local motion support.
 float3 resolveBorder(float2 p, float3 base, float delta, float warped) {
@@ -953,7 +966,11 @@ float3 resolveBorder(float2 p, float3 base, float delta, float warped) {
     float3 donor = colorAt(src,useB);
     // Inward and return motion can agree even when the donor belongs to
     // another object. Reject large chroma changes and transfer only light.
+#ifdef FX_HDR
+    float3 deltaRGB = contrast(donor) - contrast(base);
+#else
     float3 deltaRGB = donor - base;
+#endif
     float low = min(deltaRGB.r, min(deltaRGB.g, deltaRGB.b));
     float high = max(deltaRGB.r, max(deltaRGB.g, deltaRGB.b));
     float chroma = high - low;
@@ -975,9 +992,20 @@ float3 resolveBorder(float2 p, float3 base, float delta, float warped) {
     strength *= lerp(1.0, support, risk);
 
     // Keep channel differences intact by sharing the available headroom.
+#ifdef FX_HDR
+    // Estimate confidence in bounded contrast, then apply a neutral offset
+    // in linear light. Stay between the two colors in every channel, even
+    // above reference white and for negative scRGB components.
+    float3 diff = donor - base;
+    float lower = min(0, max(diff.r, max(diff.g, diff.b)));
+    float upper = max(0, min(diff.r, min(diff.g, diff.b)));
+    float gain = min(1.0, cap / max(abs(light), 1e-6)) * strength;
+    return base + clamp(dot(diff, float3(0.25,0.5,0.25)) * gain, lower, upper);
+#else
     float lower = -min(base.r,min(base.g,base.b));
     float upper = 1-max(base.r,max(base.g,base.b));
     return base + clamp(clamp(light,-cap,cap)*strength,lower,upper);
+#endif
 }
 #endif
 
@@ -1127,6 +1155,10 @@ void compose(uint2 id : SV_DispatchThreadID) {
 #ifdef FX_FIXED_EDGES
     // Restore only conspicuous errors that neither motion projection explains.
     float delta = a.f1.z;
+#ifdef FX_HDR
+    // Similar contrast alone cannot distinguish moving specular highlights.
+    delta = max(delta, edgeMax(linearLight(imageA[id].rgb) - linearLight(imageB[id].rgb)));
+#endif
     [branch] if (delta < 0.072 && difference(rgb, raw) > 0.045 + delta) {
         float4 v = atGrid(id);
         float fa = difference(colorAt(id + v.xy, true), raw);

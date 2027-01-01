@@ -1,6 +1,7 @@
 #include "host.h"
 #include <array>
 #include "hdr_row.h"
+#include "../../../tests/hdr_motion.h"
 #include "hud_strokes.h"
 #include "phase_cases.h"
 static constexpr auto recordTimes = fxRecordPhasesVulkan;
@@ -215,7 +216,12 @@ struct Test : Host {
         start(variant, 0, false, options);
         auto reference = [&](U rate, const FxRtPhases *ph) {
             frame(0, 1, 2, 0, FXRT_RESET_BEFORE, false, row);
-            return frame(1, 2, rate, (1u << (rate-1))-1, 0, false, row, ph);
+            auto result = frame(1, 2, rate, (1u << (rate-1))-1, 0, false, row, ph);
+            if (row == hdrMotion::row)
+                for (U i = 0; i < rate - 1; ++i)
+                    require(hdrMotion::inRange(result[i].data(), w*h, format == float16),
+                            "moving HDR output out of range");
+            return result;
         };
         std::array<Batch, 7> fixed;
         for (U n = 2; n <= 6; ++n) fixed[n] = reference(n, nullptr);
@@ -614,6 +620,12 @@ int main(int argc, char **argv) try {
     t.fixedStrokes(); std::cout << "HUD OK" << std::endl;
     t.phases(); std::cout << "Phases OK" << std::endl;
     for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) { t.cached(variant); std::cout << "Cached flow variant=" << variant << " OK" << std::endl; }
+    for (auto variant : {FXRT_STANDARD, FXRT_BALANCED, FXRT_PERFORMANCE}) {
+        t.resize(hdrMotion::width, hdrMotion::height, t.rgb10);
+        t.cached(variant, hdrMotion::row, FXRT_HDR10_PQ);
+        t.resize(hdrMotion::width, hdrMotion::height, t.float16);
+        t.cached(variant, hdrMotion::row, FXRT_SCRGB);
+    }
     t.resize(129, 73, t.rgb10);
     t.cached(FXRT_STANDARD, hdrRow, FXRT_HDR10_PQ);
     t.resize(129, 73, t.float16);

@@ -1,6 +1,9 @@
 // Coarse adaptive search followed by a small refinement within the same thread group.
 Texture2D<float2> lum : register(t2);
 Texture2D<float4> prior : register(t3);
+#ifdef __spirv__
+[[vk::image_format("unknown")]]
+#endif
 RWTexture2D<float4> dst : register(u0);
 groupshared float2 costs[128];
 groupshared float4 motions[128];

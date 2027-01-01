@@ -28,15 +28,17 @@ int wmain(int argc, wchar_t** argv) try {
 #ifdef FX_AUTO_PAN
         source.insert(0, "#define FX_PAN_SUPPORT 5u\n");
 #endif
-        auto sdr = source;
 #ifdef FX_PACK_RANKED_FLOW
-        sdr.insert(0, "#define FX_RANKED_FLOW 1\n");
+        source.insert(0, "#define FX_RANKED_FLOW 1\n");
 #endif
         for (int j = 0; j < fxshader::Count; ++j) {
-            auto code = fxshader::compile(sdr, static_cast<fxshader::Pass>(j), true);
+            auto code = fxshader::compile(source, static_cast<fxshader::Pass>(j), true);
             emit(out, prefix + std::to_string(j), code->GetBufferPointer(), code->GetBufferSize());
         }
         // Only the passes which consume image colors need HDR variants.
+#ifdef FX_PACK_HDR_EDGES
+        source.insert(0, "#define FX_HDR_EDGES 1\n");
+#endif
         bool hdr[fxshader::Count]{};
         for (auto pass : {fxshader::Luma, fxshader::HalfLuma, fxshader::DetectCut, fxshader::Flow,
                           fxshader::Timed, fxshader::SingleTime, fxshader::HalfFlow,

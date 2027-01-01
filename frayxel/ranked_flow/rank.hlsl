@@ -20,8 +20,15 @@ float4 lin(Texture2D<float4> tex, float2 q) {
 
 Texture2D<float4> field : register(t2);
 Texture2D<float4> lum : register(t3);
+#ifdef __spirv__
+[[vk::image_format("unknown")]]
+#endif
 RWTexture2D<float4> dst : register(u0);
+#ifdef FX_FOUR_SRVS
+Texture2D<float4> transfer : register(t0);
+#else
 Texture2D<float4> transfer : register(t4);
+#endif
 
 // Photometric error, cycle consistency, neighborhood support, texture and penalties.
 struct Features {

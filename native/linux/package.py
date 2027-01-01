@@ -48,7 +48,10 @@ def package(stage, dest, shaders):
 
 def source_archive(dest, version, shaders):
     root = Path(__file__).resolve().parents[2]
-    paths = ['LICENSE', 'frayxel/line_flow.hlsl', 'native/linux/sample/CMakeLists.txt']
+    paths = ['LICENSE', 'frayxel/line_flow.hlsl', 'frayxel/midpoint.hlsl', 'tests/hdr_motion.h',
+             'native/linux/sample/CMakeLists.txt',
+             'native/flow_refinement.h', 'native/refinement.cmake', 'native/embed_kernels.cmake']
+    paths.extend(f.relative_to(root).as_posix() for f in (root/'frayxel/ranked_flow').glob('*.hlsl'))
     for folder, patterns in {
             'linux': ('*.cmake', '*.py', '*.md', 'CMakeLists.txt', 'check.sh', 'version.cpp'),
             'android/core': ('*.h', '*.inl', 'vk.cpp'),
@@ -63,8 +66,9 @@ def source_archive(dest, version, shaders):
                          if f.name != 'shader_variants.h')
     data = {p: (root/p).read_bytes().replace(b'\r\n', b'\n') for p in sorted(paths)}
     header = (shaders/'spv.h').read_bytes()
-    if header.count(b'alignas(4) static constexpr unsigned char k_') != 48:
-        raise ValueError('Expected the Linux bundle including rail correction')
+    if header.count(b'alignas(4) static constexpr unsigned char k_') != 67 or any(
+            b'#define FX_' + flag + b' 1\n' not in header for flag in (b'LINE_FLOW', b'RANKED_FLOW', b'HDR_EDGES')):
+        raise ValueError('Expected the complete Linux bundle including rail, ranked flow and HDR protections')
     data['prebuilt/spv.h'] = header
     data['README.md'] = data['native/linux/BUILD.md']
     prefix = f'Frayxel-Linux-{version}-source'

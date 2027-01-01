@@ -19,6 +19,18 @@
 
 构建会编译 45 个 SPIR-V 模块和两种 ABI，向 out 目录安装 SDK，再用已安装的库构建示例和测试。无参数测试检查 ELF、导出、动态依赖、16 KiB 段对齐、着色器合法性和 [实测版本的模块哈希](scripts/kernels.csv)。换用其他编译器版本可能改变哈希，需先核对生成差异。
 
+## 可选分档光流构建
+
+默认构建继续使用已实测的 45 个模块。要测试与桌面版同步的三个档位，在完整源码仓库的 `native/android` 下执行以下命令。选择独立的输出目录，避免覆盖默认版和真机记录。
+
+~~~powershell
+$work = Join-Path $env:TEMP 'frayxel-android-refined'
+.\build.cmd -RefinedDir $work
+.\test.cmd -RefinedDir $work
+~~~
+
+新版本使用 67 个模块，保留移动端搜索优化。标准档和平衡档增加候选排序、栏杆校正和 HDR 边缘保护，性能档使用轻量路径。三档均启用局部平滑和新合成。库和头文件位于 `$work\out`。在测试命令后追加 `-Serial` 和目标序列号可做设备回归。静态检查使用[独立哈希清单](scripts/kernels-refined.csv)，未完成真机画质、耗时和功耗验证。现有开发包不含这些改动。
+
 ## 设备验证
 
 使用已连接并授权的设备或已启动的模拟器。用 adb devices 查看序列号后指定单台目标，以下以模拟器为例。

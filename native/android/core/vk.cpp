@@ -1,8 +1,9 @@
 #include "scratch.h"
 #include "frayxel_rt_vk.h"
+// Select graph features from this exact bundle, including prebuilt shaders.
+#include "spv.h"
 #include "realtime_native.h"
 #include "vk_resources.h"
-#include "spv.h"
 #include "device_support.h"
 #include <memory>
 #include <map>

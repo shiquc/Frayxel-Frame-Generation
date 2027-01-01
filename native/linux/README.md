@@ -30,9 +30,11 @@ bash check.sh
 
 若 ABI 检查失败，可用 `ldd bin/fx_abi` 查看依赖。若找不到设备，运行 `vulkaninfo --summary`，或先用 `--software` 验证。软件模式仅为本次运行指定驱动，不修改系统设置。
 
-### 栏杆校正
+### 分档光流和栏杆校正
 
-标准档和平衡档的全分辨率 SDR 光流在估计结束后做一次分区匹配和斜线保护，后续按需合成复用同一张运动图。感谢 [lrylnx 的 Film Line Flow 实验](https://github.com/shiquc/Frayxel-Frame-Generation/pull/4)。性能档、半分辨率、HDR 和模型路径不执行校正。
+当前源码对 SDR、scRGB 和 HDR10 PQ 默认启用分档光流。标准档和平衡档在粗层补搜、排序并检查双向一致性，在估计结束后校正重复栏杆，合成时保护固定轮廓和画面边缘。性能档使用半分辨率光流，跳过候选排序和栏杆校正。三档都对局部运动做平滑，后续按需合成复用同一张运动图。
+
+感谢 lrylnx 的 [Film Line Flow](https://github.com/shiquc/Frayxel-Frame-Generation/pull/4) 和 [Ranked Flow v6](https://github.com/shiquc/Frayxel-Frame-Generation/pull/5)。仓库中先前发布的 Linux v0.9.2 开发包仅含 SDR 栏杆校正，使用同步后的算法需重新构建。
 
 `rails.png` 从左到右依次为标准、平衡、性能和解析参考中间帧。使用 640×360 灰度合成图，两帧间位移 7.5 像素，显示中心裁剪，误差按整幅图计算。该用例用于发现校正未生效等回归，无法代表真实游戏画质。若设备不支持紧凑亮度，示例会提示并将平衡档回退到标准档。用 `python3 -B rails.py bin/fx_pair --adapter 1` 可在另一张显卡上测试，直接执行会写入当前目录。
 

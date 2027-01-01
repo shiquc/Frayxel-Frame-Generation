@@ -2,7 +2,7 @@
 
 Windows 使用[仓库根目录的 CMake 工程](../CMakeLists.txt)，Android 使用 [NDK 工程](android/CMakeLists.txt)。已发布的库在 [SDK 下载目录](../packages/)。
 
-[Linux x86_64 Vulkan 开发版](../packages/linux/)使用独立的 [CMake 工程](linux/CMakeLists.txt)，复用下表右列的 Vulkan 实现、调度图和头文件，无需 NDK。Linux 默认开启[栏杆校正](../frayxel/line_flow.hlsl)，Android 保持原有 45 个着色器。详见 [Linux 接入与测试](linux/)和[源码构建](linux/BUILD.md)。
+[Linux x86_64 Vulkan 开发版](../packages/linux/)使用独立的 [CMake 工程](linux/CMakeLists.txt)，复用 Android 的 Vulkan 实现、调度图和头文件，无需 NDK。Windows 和 Linux 默认启用分档光流、栏杆校正和 HDR 边缘保护。[Android](android/) 用 `-RefinedDir` 单独构建，默认保留原有 45 个着色器。各端共用[运动修正调度](flow_refinement.h)和 [DXIL 与 SPIR-V 编译变体](refinement.cmake)。
 
 | 功能 | Windows x64 | Android 与 Linux Vulkan |
 |---|---|---|

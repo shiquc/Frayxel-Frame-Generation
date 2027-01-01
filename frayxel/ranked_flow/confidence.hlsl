@@ -1,7 +1,14 @@
 // Keep an exiting surface unless the original also projects inside the image.
 Texture2D<float4> original : register(t2);
 Texture2D<float2> luma : register(t3);
+#ifdef FX_FOUR_SRVS
+Texture2D<float4> candidate : register(t0);
+#else
 Texture2D<float4> candidate : register(t4);
+#endif
+#ifdef __spirv__
+[[vk::image_format("unknown")]]
+#endif
 RWTexture2D<float4> outputFlow : register(u0);
 SamplerState bilinear : register(s0);
 cbuffer Params : register(b0) {

@@ -72,6 +72,10 @@ struct Pass {
     }
 };
 
+} // namespace sdr
+#include "flow_refinement.h"
+
+namespace sdr {
 struct Graph {
     U w, h, n;
     Format input, output;
@@ -125,18 +129,9 @@ struct Graph {
     void build(Variants v) {
         std::vector<U> levels;
         const bool half = v.half && std::min(w, h) >= 40;
-        // Also cover performance streams falling back to full flow at tiny sizes.
-        const bool legacyFusion = v.performance && !half && !v.color && !model;
-        if (v.color) {
-            phaseSingle = half ? "phase_hdr_half_single" : "phase_hdr_single";
-            phasePair = half ? "phase_hdr_half_pair" : "phase_hdr_paired";
-        } else if (legacyFusion) {
-            phaseSingle = "phase_legacy_single";
-            phasePair = "phase_legacy_paired";
-        } else {
-            phaseSingle = half ? "phase_half_single" : "phase_single";
-            phasePair = half ? "phase_half_pair" : "phase_paired";
-        }
+        const auto &fusionSet = fusionKernels(v.color != 0, v.performance, half);
+        phaseSingle = fusionSet.phaseSingle;
+        phasePair = fusionSet.phasePair;
         U x = half ? (w + 1) / 2 : w, y = half ? (h + 1) / 2 : h;
         auto addLevel = [&](Format format) {
             U id = U(images.size());
@@ -218,7 +213,15 @@ struct Graph {
                               1,
                               id + 1});
             prior = id + 1;
+#ifdef FX_RANKED_FLOW
+            if (!model && (half ? v.performance : !v.performance && !v.half))
+                prior = refineLevel(images, passes, levels, U(it.base() - levels.begin() - 1), prior, half);
+#endif
         }
+#ifdef FX_LINE_FLOW
+        if (!model && !v.performance && !v.half)
+            prior = correctRails(images, passes, w, h, levels.front(), prior);
+#endif
         motion = prior;
         if (composeOnly) passes.clear();
         auto fusion = [&](U rate, U i, bool pair) {
@@ -231,15 +234,8 @@ struct Graph {
                 settings.weights[0] = settings.weights[122];
                 settings.weights[1] = settings.weights[121];
             }
-            const char *name = model ? "model" : half ? "half_flow" : "flow";
-            if (timed) name = pair ? (half ? "half_pair" : "paired") : (half ? "half_single" : "single");
-            if (legacyFusion) name = !timed ? "legacy_flow" : pair ? "legacy_paired" : "legacy_single";
-            if (v.color) {
-                settings.weights[123] = float(v.color);
-                if (!timed) name = half ? "hdr_half_flow" : "hdr_flow";
-                else if (pair) name = half ? "hdr_half_pair" : "hdr_paired";
-                else name = half ? "hdr_half_single" : "hdr_single";
-            }
+            const char *name = model ? "model" : fusionSet.select(timed, pair);
+            if (v.color) settings.weights[123] = float(v.color);
             passes.push_back({name,
                               timed ? "composeAt" : "compose",
                               settings,

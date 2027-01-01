@@ -10,6 +10,7 @@ if(FRAYXEL_NATIVE_SDR OR FRAYXEL_VULKAN)
     list(APPEND kinds spv)
 endif()
 find_program(FX_DXC dxc REQUIRED)
+include("${PROJECT_SOURCE_DIR}/native/refinement.cmake")
 set(source "${PROJECT_SOURCE_DIR}/frayxel/midpoint.hlsl")
 set(blobs "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${blobs}")
@@ -18,20 +19,22 @@ function(kernel name entry)
         set(source "${PROJECT_SOURCE_DIR}/frayxel/balanced.hlsl")
     endif()
     # Build independent timed variants so the fixed path keeps its original shader.
-    if(name MATCHES "^(hdr_|legacy_)?(paired|single|half_pair|half_single)$")
+    if(name MATCHES "${fx_timed}")
         kernel(phase_${name} ${entry} ${ARGN} -DFX_CUSTOM_PHASES=1)
     endif()
+    fx_kernel_source("${name}")
+    set_property(GLOBAL APPEND PROPERTY FX_KERNEL_NAMES "${name}")
     foreach(kind IN LISTS kinds)
         set(opts)
         if(kind STREQUAL "spv")
             set(opts -spirv -fspv-target-env=vulkan1.1 -fvk-t-shift 1 0 -fvk-s-shift 5 0 -fvk-u-shift 6 0)
-        elseif(name MATCHES "^(phase_)?(hdr_|legacy_)?(paired|single|half_pair|half_single)$")
+        elseif(entry STREQUAL "composeAt")
             # Keep phase evaluation identical for sparse and paired DXIL on T600.
             set(opts -Gis)
         endif()
         set(file "${blobs}/${name}.${kind}")
         add_custom_command(OUTPUT "${file}"
-            COMMAND "${FX_DXC}" -T cs_6_0 -DFX_AUTO_CUT=1 -E ${entry} ${ARGN} ${opts} -Fo "${file}" "${source}"
+            COMMAND "${FX_DXC}" -T cs_6_0 -DFX_AUTO_CUT=1 -E ${entry} ${ARGN} ${fx_opts} ${opts} -Fo "${file}" "${source}"
             DEPENDS "${source}" VERBATIM)
         list(APPEND kernels "${file}")
     endforeach()
@@ -74,6 +77,9 @@ kernel(hdr_half_luma luminance -DFX_HALF_FLOW=1 -DFX_HDR=1)
 kernel(hdr_half_flow compose -DFX_FLOW_ONLY=1 -DFX_HALF_FLOW=1 -DFX_HDR=1)
 kernel(hdr_half_single composeAt -DFX_FLOW_ONLY=1 -DFX_TIMED=1 -DFX_HALF_FLOW=1 -DFX_HDR=1)
 kernel(hdr_half_pair composeAt -DFX_FLOW_ONLY=1 -DFX_TIMED=1 -DFX_TIMED_PAIR=1 -DFX_HALF_FLOW=1 -DFX_HDR=1)
+fx_refinement_kernels()
+get_property(names GLOBAL PROPERTY FX_KERNEL_NAMES)
+list(JOIN names "," kernel_names)
 add_custom_target(native_kernels DEPENDS ${kernels})
 foreach(api IN LISTS probes)
     add_executable(sdr_${api} ${api}.cpp)
@@ -90,13 +96,16 @@ function(native_backend api kind)
     set(bundle "${CMAKE_CURRENT_BINARY_DIR}/${kind}.h")
     add_custom_command(OUTPUT "${bundle}"
         COMMAND ${CMAKE_COMMAND} "-DDIR=${blobs}" "-DKIND=${kind}" "-DOUT=${bundle}"
-                -P "${native}/embed_kernels.cmake"
+                "-DNAMES=${kernel_names}" -P "${native}/embed_kernels.cmake"
         DEPENDS ${kernels} "${native}/embed_kernels.cmake" VERBATIM)
     add_library(frayxel_${api} SHARED "${native}/${api}.cpp" "${bundle}")
     add_dependencies(frayxel_${api} native_kernels)
     target_include_directories(frayxel_${api} PUBLIC "$<BUILD_INTERFACE:${native}>" "$<INSTALL_INTERFACE:include>" PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_features(frayxel_${api} PRIVATE cxx_std_17)
-    target_compile_definitions(frayxel_${api} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_definitions(frayxel_${api} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
+        $<$<BOOL:${FRAYXEL_LINE_FLOW}>:FX_LINE_FLOW>
+        $<$<BOOL:${FRAYXEL_RANKED_FLOW}>:FX_RANKED_FLOW>
+        $<$<BOOL:${FRAYXEL_HDR_EDGES}>:FX_HDR_EDGES>)
     set_target_properties(frayxel_${api} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
         ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_link_libraries(sdr_${api} PRIVATE frayxel_${api} dxgi psapi)

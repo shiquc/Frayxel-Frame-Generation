@@ -1,6 +1,9 @@
 // One half-resolution pass, once per pair. Avoid crossing layers when vectors disagree.
 Texture2D<float4> field : register(t2);
 Texture2D<float2> lum : register(t3);
+#ifdef __spirv__
+[[vk::image_format("unknown")]]
+#endif
 RWTexture2D<float4> dst : register(u0);
 SamplerState bil : register(s0);
 cbuffer Params : register(b0) {
