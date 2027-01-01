@@ -331,7 +331,7 @@ void movingRails(Host& host, UINT variant) {
 }
 #endif
 
-void cached(Host& host, UINT variant) {
+void cached(Host& host, UINT variant, UINT w, UINT h) {
     FxRtConfig c{sizeof(c)};
     c.shaderVariant = variant;
     c.options = variant == FXRT_PERFORMANCE ? FXRT_HALF_FLOW : 0;
@@ -339,7 +339,6 @@ void cached(Host& host, UINT variant) {
     c.options |= FXRT_TIMING;
     auto stream = open(host, c);
     auto* s = stream.get();
-    constexpr UINT w = 253, h = 141;
     Pair src(host, w, h), dst(host, w, h);
     Pixels a(w*h*4), b(a.size()), blank(a.size());
     for (UINT i = 0; i < a.size(); ++i) {
@@ -391,6 +390,13 @@ void cached(Host& host, UINT variant) {
     in.frameId = 2;
     api.reset(s);
     expect(fxSubmitComposeD3D11(s, &in, nullptr, &result), FXRT_NOT_READY);
+}
+
+void cachedSizes(Host& host, UINT variant) {
+    // Cover both the short pyramid without a search parent and a fourth
+    // level with partial 4x4 cells. Reuse the cached grid across all phases.
+    cached(host, variant, 253, 141);
+    cached(host, variant, 509, 281);
 }
 
 void phases(Host& host, UINT variant) {
@@ -563,7 +569,7 @@ int main(int argc, char** argv) try {
         require(caps.flags & FXRT_CAP_PHASES, "phase capability");
         const auto variant = performance ? FXRT_PERFORMANCE : FXRT_STANDARD;
         require(caps.flags & FXRT_CAP_CACHED_FLOW, "cached flow capability");
-        cached(host, variant);
+        cachedSizes(host, variant);
         phases(host, variant);
         hdr(host, variant);
         if (!performance) {
@@ -577,7 +583,7 @@ int main(int argc, char** argv) try {
             bad.options = 0;
             bad.lumaMode = FX_LUMA_MIXED;
             expect(api.create(host.device.Get(), &bad, &unused), FXRT_UNSUPPORTED);
-            cached(host, FXRT_BALANCED);
+            cachedSizes(host, FXRT_BALANCED);
             phases(host, FXRT_BALANCED);
             fixedStrokes(host, FXRT_STANDARD);
             fixedStrokes(host, FXRT_BALANCED);

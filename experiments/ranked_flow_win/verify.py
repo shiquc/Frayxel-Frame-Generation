@@ -39,8 +39,32 @@ def check_ranges():
         assert 0 <= int(row['start']) < int(clip['frames']) - int(row['span'])
 
 
+def check_sdk():
+    path = HERE / 'validation.zip'
+    expected, name = path.with_suffix('.zip.sha256').read_text().split()
+    assert name == path.name and hashlib.sha256(path.read_bytes()).hexdigest() == expected
+    with ZipFile(path) as z:
+        assert z.testzip() is None
+        for tier in (0, 1, 2):
+            def hashes(mode):
+                raw = z.read(f'flow5adaptive/validation/hashes-{mode}-{tier}.csv')
+                return load(io.StringIO(raw.decode()))
+
+            lab = hashes('lab')
+            assert len(lab) == 1050
+            for mode, field, count in [('integration', 'rgba', 1050), ('off', 'original', 150)]:
+                sdk = hashes(mode)
+                keys = ('tier', 'scene', 'start', 'n', 'phase')
+                assert len({tuple(row[k] for k in keys) for row in sdk}) == len(sdk) == count
+                for actual, reference in zip(sdk, lab):
+                    assert all(actual[k] == reference[k] for k in keys)
+                    assert len(actual['rgba']) == 64 and actual['rgba'] == reference[field]
+    print('SDK outputs matched 3150 candidate and 450 baseline RGBA frames')
+
+
 def verify():
     check_ranges()
+    check_sdk()
     for name in ['research', 'records']:
         check_archive(HERE / (name + '.zip'))
     with ZipFile(HERE / 'records.zip') as z:
