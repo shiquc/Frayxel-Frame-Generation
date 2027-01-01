@@ -146,6 +146,11 @@ if(BUILD_TESTING)
         "$<TARGET_FILE_DIR:frayxel_gpu>/midpoint.hlsl")
     add_test(NAME performance_texture_parity COMMAND frayxel_texture_test
         "$<TARGET_FILE_DIR:frayxel_gpu>/midpoint-performance.hlsl")
+    add_executable(frayxel_edge_test tests/edge_precision.cpp)
+    target_compile_features(frayxel_edge_test PRIVATE cxx_std_17)
+    target_compile_definitions(frayxel_edge_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(frayxel_edge_test PRIVATE Frayxel::D3D11 d3d11 dxgi d3dcompiler)
+    add_test(NAME edge_precision COMMAND frayxel_edge_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/edge_precision.hlsl")
     add_executable(frayxel_rt_test tests/realtime.cpp)
     target_compile_features(frayxel_rt_test PRIVATE cxx_std_17)
     target_compile_definitions(frayxel_rt_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN

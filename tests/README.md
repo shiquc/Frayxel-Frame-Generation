@@ -20,6 +20,8 @@ ctest --test-dir build/native -C Release --output-on-failure
 
 三后端实时用例使用 [409×223 的移动 HDR 纹理](hdr_motion.h)，覆盖 scRGB 负值、高光、HDR10 PQ、三档 2×～6× 和缓存合成。开关对照和计时见[同步验证](../experiments/ranked_flow_win/SYNC.md)。
 
+`edge_precision` 在 D3D11 上直接执行[边界判断测试](edge_precision.hlsl)，覆盖四边的投影舍入、长轨迹选择和静止颜色保护。另见[双卡三后端复测与耗时](../experiments/edge_precision/)。
+
 ## Python
 
 ~~~powershell
