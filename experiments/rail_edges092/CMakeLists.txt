@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(RailEdges LANGUAGES CXX)
+get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(REPO "${root}" CACHE PATH "Frayxel checkout")
+set(BUNDLE "" CACHE PATH "Directory with the ranked-flow Release embedded_shaders.h")
+add_executable(bench bench.cpp)
+target_include_directories(bench PRIVATE "${REPO}/native" "${BUNDLE}")
+target_compile_features(bench PRIVATE cxx_std_17)
+target_compile_definitions(bench PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN FRAYXEL_BUILD FX_EMBED_SHADERS FX_LINE_FLOW FX_AUTO_PAN)
+target_link_libraries(bench PRIVATE d3d11 dxgi d3dcompiler)
+
+target_compile_options(bench PRIVATE /openmp)
