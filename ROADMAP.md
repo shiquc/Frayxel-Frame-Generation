@@ -56,9 +56,10 @@ Windows x64 Release，MSVC 19.43，Intel Arc B580。v0.8.2 通过 12 项 CTest�
 - [x] 标准档和平衡档的 SDR 光流合成在外侧 80 像素内检查运动方向与邻域一致性，使用受限的亮度修正减轻转动时的轮廓断裂。短边小于 192 像素时跳过修正。
 - [x] 发布 [Windows x64 完整包和三个单后端包](packages/windows/)。MSVC 19.43 Release 构建在 Intel Arc B580 上通过 15 项 CTest。三个后端均通过安装示例的导入库链接、动态加载和缺少 DLL 时的回退测试。
 
-### v0.9.2 · Windows D3D11 栏杆校正
+### v0.9.2 · Windows D3D11 栏杆校正与分档光流
 
-- [x] 标准档和平衡档在全分辨率 SDR 光流上默认使用分区匹配和斜线保护，保留性能档原路径。见[对照实验与限制](experiments/film_line_flow_win/bands/BALANCED.md)。
+- [x] 标准档和平衡档在全分辨率 SDR 光流上默认使用分区匹配和斜线保护，性能档跳过栏杆校正。见[对照实验与限制](experiments/film_line_flow_win/bands/BALANCED.md)。
+- [x] 三档 SDR 纯光流默认启用局部平滑与新合成，标准档和平衡档另加候选排序。见 [2× 至 6× 分档复测](experiments/ranked_flow_win/)。
 - [ ] 补测原生游戏密集栏杆连续横移中的闪烁、遮挡和高速误匹配。D3D12 和 Vulkan 尚未接入。
 
 ### v1.0.0 · 稳定接口

@@ -40,6 +40,8 @@ Windows v0.9.1 支持[复用光流、按需合成](docs/integration.md#按需合
 
 **源码 v0.9.2** 在 Windows D3D11 标准档和平衡档的全分辨率 SDR 光流中默认启用[栏杆校正](experiments/film_line_flow_win/bands/BALANCED.md)，减少重复线条在移动时的断裂。感谢 [lrylnx 的 Film Line Flow 实验](https://github.com/shiquc/Frayxel-Frame-Generation/pull/4)。上方 v0.9.1 下载包不含此改动。
 
+源码版同时为 Windows D3D11 SDR 纯光流开启 [2× 至 6× 分档改进](experiments/ranked_flow_win/)。标准档和平衡档加入运动候选排序，性能档使用精简方案。三档都做局部光流平滑并调整画面合成。感谢 [lrylnx 的 Ranked Flow v6](https://github.com/shiquc/Frayxel-Frame-Generation/pull/5)。现有下载包未更新。
+
 ## 插帧档位
 
 | 档位 | 主要特点 | 画质指数 | 插帧速度 |
@@ -113,6 +115,8 @@ The Linux package includes a shared library, C ABI V2 headers and a headless sam
 Windows v0.9.1 reuses optical flow for [on-demand composition](docs/integration.md#按需合成) and improves SDR screen borders and stationary text. [Single-backend downloads and previous versions](packages/windows/)
 
 **Source v0.9.2** enables [rail correction](experiments/film_line_flow_win/bands/BALANCED.md) for full-resolution SDR flow in the Windows D3D11 Standard and Balanced presets. Thanks to [lrylnx for the Film Line Flow experiment](https://github.com/shiquc/Frayxel-Frame-Generation/pull/4). The v0.9.1 downloads above predate this change.
+
+The source build also enables [2×–6× motion refinement](experiments/ranked_flow_win/) for Windows D3D11 SDR optical flow. Standard and Balanced rank additional motion candidates. Performance skips this search. All three presets smooth the motion field and adjust frame composition. Thanks to [lrylnx for Ranked Flow v6](https://github.com/shiquc/Frayxel-Frame-Generation/pull/5). Existing downloads predate this change.
 
 ### Frame generation modes
 
