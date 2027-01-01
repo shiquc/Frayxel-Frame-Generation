@@ -8,4 +8,6 @@ for w,b,o in zip(d['0.weight'],d['0.bias'],d['2.weight'][0]):
  a='+'.join('dot(f.'+c+','+vec(w[i*4:i*4+4])+')' for i,c in enumerate('abcde'))
  lines.append(f'    y+={o:.9e}f*max(0.f,{b:.9e}f+{a});')
 lines+=['    return y;','}']
-p.write_text(s.split('// BEGIN WEIGHTS')[0]+'// BEGIN WEIGHTS\n'+'\n'.join(lines)+'\n// END WEIGHTS'+s.split('// END WEIGHTS')[1])
+# The checked-in shader and its binding manifest use LF on every platform.
+source=s.split('// BEGIN WEIGHTS')[0]+'// BEGIN WEIGHTS\n'+'\n'.join(lines)+'\n// END WEIGHTS'+s.split('// END WEIGHTS')[1]
+p.write_bytes(source.encode('utf-8'))
