@@ -1,0 +1,40 @@
+{
+  "axis81": {
+    "defines": [],
+    "entry": "order81",
+    "sampler": false,
+    "sha256": "8b65e811fec0a9c0297a230f2dbf0909585ca36a1304b3db99cbe91767f72070",
+    "source": "axis81.metal",
+    "textures": [
+      "imageA",
+      "imageB",
+      "path"
+    ]
+  },
+  "ordered81": {
+    "defines": [],
+    "entry": "ordered81",
+    "sampler": false,
+    "sha256": "8defbebb119637b9252aeb8fc77e97f0eb4ef9db1cc0adcc5aff3898875da567",
+    "source": "ordered81.metal",
+    "textures": [
+      "raw",
+      "mapping"
+    ]
+  },
+  "rank81": {
+    "defines": [],
+    "entry": "rankMotion81",
+    "sampler": false,
+    "sha256": "af71e28e0b161be2d746de8eb7570477e98de3ee264734f071d01d2c0c92f12e",
+    "source": "rank81.metal",
+    "textures": [
+      "vectors",
+      "luma",
+      "nextVectors",
+      "transfer",
+      "features",
+      "mapping"
+    ]
+  }
+}

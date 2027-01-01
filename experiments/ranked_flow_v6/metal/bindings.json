@@ -1,0 +1,259 @@
+{
+  "assess81": {
+    "defines": [],
+    "entry": "assess81",
+    "sampler": false,
+    "sha256": "30598a15d459276694f9c6deacfc0f10646a796d9abe941379524bae9a756597",
+    "source": "assess81.metal",
+    "textures": [
+      "vectors",
+      "luma",
+      "assessment"
+    ]
+  },
+  "axis81": {
+    "defines": [],
+    "entry": "order81",
+    "sampler": false,
+    "sha256": "df5e06590b15ad91d9c81cf8c795093c046e96842e814681af5309959e648ffe",
+    "source": "axis81.metal",
+    "textures": [
+      "imageA",
+      "imageB",
+      "path"
+    ]
+  },
+  "conf81": {
+    "defines": [],
+    "entry": "conf81",
+    "sampler": false,
+    "sha256": "1f27aae94e45b80879814b0d2aa1557fa614ff3b55fafdb553bfffe3a005876c",
+    "source": "conf81.metal",
+    "textures": [
+      "luma",
+      "vectors",
+      "nextVectors"
+    ]
+  },
+  "elastic81": {
+    "defines": [],
+    "entry": "elastic81",
+    "sampler": false,
+    "sha256": "299a6c69191683a80af061808425e7d03f51dcab1fe14f14f6a6b22b0279f281",
+    "source": "elastic81.metal",
+    "textures": [
+      "path",
+      "affine",
+      "raw"
+    ]
+  },
+  "lift81": {
+    "defines": [],
+    "entry": "lift81",
+    "sampler": false,
+    "sha256": "5b47596b6552d576b3d2fef12f8732c9f34a4d74853cd02ea6719b3b8ef7e4de",
+    "source": "lift81.metal",
+    "textures": [
+      "luma",
+      "vectors",
+      "raw",
+      "nextVectors",
+      "mapping"
+    ]
+  },
+  "ordered81": {
+    "defines": [],
+    "entry": "ordered81",
+    "sampler": false,
+    "sha256": "0a0edf7eef2f7153317bd3c8c94580d50034ee720d50055a339ff72ec998bab7",
+    "source": "ordered81.metal",
+    "textures": [
+      "raw",
+      "mapping"
+    ]
+  },
+  "polish81": {
+    "defines": [],
+    "entry": "polish81",
+    "sampler": false,
+    "sha256": "403e88d2feca7bbd7a8a1131110c1aaaf7cb0f6232439c2d8c5cce6af69fccfd",
+    "source": "polish81.metal",
+    "textures": [
+      "luma",
+      "vectors",
+      "raw",
+      "nextVectors",
+      "mapping"
+    ]
+  },
+  "probe81": {
+    "defines": [],
+    "entry": "probe81",
+    "sampler": false,
+    "sha256": "be48bdf8e8a1659c9981878d56b26bd877524260b72b082e5b186db34256eb2a",
+    "source": "probe81.metal",
+    "textures": [
+      "luma",
+      "nextVectors"
+    ]
+  },
+  "prop81": {
+    "defines": [],
+    "entry": "prop81",
+    "sampler": false,
+    "sha256": "129e7fac0a106b4804d8cfd574c3bcf8660bcca150b8a1f07f4d3cad3349649e",
+    "source": "prop81.metal",
+    "textures": [
+      "luma",
+      "parent",
+      "initial",
+      "nextVectors"
+    ]
+  },
+  "rank81": {
+    "defines": [],
+    "entry": "rankMotion81",
+    "sampler": false,
+    "sha256": "ab0b16b917f041509363085a057eb10f5a32429a66315e33a24ac6c871cd3887",
+    "source": "rank81.metal",
+    "textures": [
+      "vectors",
+      "luma",
+      "nextVectors",
+      "transfer",
+      "mapping"
+    ]
+  },
+  "scale81": {
+    "defines": [],
+    "entry": "scale81",
+    "sampler": false,
+    "sha256": "904981f14aeaae32a702855b53b813c67613baed050230ab0f59d26d223e9971",
+    "source": "scale81.metal",
+    "textures": [
+      "path",
+      "scores"
+    ]
+  },
+  "stable81": {
+    "defines": [],
+    "entry": "stable81",
+    "sampler": false,
+    "sha256": "24df7641535e256190ae06e948e42140be95c07515fec653db02d0f07ca61c98",
+    "source": "stable81.metal",
+    "textures": [
+      "luma",
+      "vectors",
+      "nextVectors",
+      "mapping",
+      "confidence"
+    ]
+  },
+  "trace81": {
+    "defines": [],
+    "entry": "traceback81",
+    "sampler": false,
+    "sha256": "af1bfd19b7967b181d5df094dad711ffb8596c2b89d9f694d4a6c60f0ad4700d",
+    "source": "trace81.metal",
+    "textures": [
+      "scores",
+      "mapping",
+      "path"
+    ]
+  },
+  "trust81": {
+    "defines": [],
+    "entry": "trust81",
+    "sampler": false,
+    "sha256": "76ff3670ad06e15b0f299a9b9d7631e7c6cc3b65517347153d68822474798f07",
+    "source": "trust81.metal",
+    "textures": [
+      "vectors",
+      "raw",
+      "assessment",
+      "mapping",
+      "nextVectors"
+    ]
+  },
+  "video81_flow": {
+    "defines": [
+      "-DFX_AUTO_CUT=1",
+      "-DFX_PAN_SUPPORT=5u",
+      "-DFX_FLOW_ONLY=1"
+    ],
+    "entry": "compose",
+    "sampler": true,
+    "sha256": "9d30abf1fda21e51670647e7058419c55cc80dc6c4a2495b0a2825ad8fe26691",
+    "source": "video81_flow.metal",
+    "textures": [
+      "vectors",
+      "imageB",
+      "imageA",
+      "outputImage",
+      "mapping"
+    ]
+  },
+  "video81_pair": {
+    "defines": [
+      "-DFX_AUTO_CUT=1",
+      "-DFX_PAN_SUPPORT=5u",
+      "-DFX_FLOW_ONLY=1",
+      "-DFX_TIMED=1",
+      "-DFX_TIMED_PAIR=1"
+    ],
+    "entry": "composeAt",
+    "sampler": true,
+    "sha256": "bf014771b58ff8008abc8792a16a74529ead14372ec5e7b4cc58533cade88fa3",
+    "source": "video81_pair.metal",
+    "textures": [
+      "vectors",
+      "imageB",
+      "imageA",
+      "outputImage",
+      "mirroredImage",
+      "mapping"
+    ]
+  },
+  "video81_phase_pair": {
+    "defines": [
+      "-DFX_AUTO_CUT=1",
+      "-DFX_PAN_SUPPORT=5u",
+      "-DFX_FLOW_ONLY=1",
+      "-DFX_TIMED=1",
+      "-DFX_TIMED_PAIR=1",
+      "-DFX_CUSTOM_PHASES=1"
+    ],
+    "entry": "composeAt",
+    "sampler": true,
+    "sha256": "9d94b252a4d5f7041be7f7ca71af6a7934fe26e2539e3be86d0b9d9b4264b75f",
+    "source": "video81_phase_pair.metal",
+    "textures": [
+      "vectors",
+      "imageB",
+      "imageA",
+      "outputImage",
+      "mirroredImage",
+      "mapping"
+    ]
+  },
+  "video81_phase_single": {
+    "defines": [
+      "-DFX_AUTO_CUT=1",
+      "-DFX_PAN_SUPPORT=5u",
+      "-DFX_FLOW_ONLY=1",
+      "-DFX_TIMED=1",
+      "-DFX_CUSTOM_PHASES=1"
+    ],
+    "entry": "composeAt",
+    "sampler": true,
+    "sha256": "554546f93bd6a6f79cff53d06f9b39f0901e17ce7380da89eea9f07914f3b8fc",
+    "source": "video81_phase_single.metal",
+    "textures": [
+      "vectors",
+      "imageB",
+      "imageA",
+      "outputImage",
+      "mapping"
+    ]
+  }
+}
