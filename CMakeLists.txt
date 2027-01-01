@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(Frayxel VERSION 0.9.2 LANGUAGES CXX)
 option(FRAYXEL_AUTO_PAN "Use guarded long-range matches for standard full-resolution flow" ON)
 option(FRAYXEL_LINE_FLOW "Correct repeated rails in D3D11 standard and balanced SDR flow" ON)
+option(FRAYXEL_RANKED_FLOW "Enable ranked flow and the light performance path in D3D11 SDR" ON)
 if(FRAYXEL_AUTO_PAN)
     add_compile_definitions(FX_AUTO_PAN)
 endif()
@@ -47,6 +48,11 @@ add_executable(frayxel_pack_shaders native/pack_shaders.cpp native/shader_varian
 target_compile_features(frayxel_pack_shaders PRIVATE cxx_std_17)
 target_compile_definitions(frayxel_pack_shaders PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(frayxel_pack_shaders PRIVATE d3dcompiler)
+if(FRAYXEL_RANKED_FLOW)
+    target_compile_definitions(frayxel_pack_shaders PRIVATE FX_PACK_RANKED_FLOW)
+    set(ranked_sources frayxel/ranked_flow/search.hlsl frayxel/ranked_flow/rank.hlsl
+                       frayxel/ranked_flow/confidence.hlsl frayxel/ranked_flow/smooth.hlsl)
+endif()
 set(shader_bundle "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/embedded_shaders.h")
 add_custom_command(OUTPUT "${shader_bundle}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>"
@@ -56,7 +62,7 @@ add_custom_command(OUTPUT "${shader_bundle}"
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/balanced.hlsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/frayxel/line_flow.hlsl" "${shader_bundle}"
     DEPENDS frayxel_pack_shaders native/shader_variants.h frayxel/midpoint.hlsl frayxel/balanced.hlsl
-        frayxel/line_flow.hlsl "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
+        frayxel/line_flow.hlsl ${ranked_sources} "${CMAKE_CURRENT_BINARY_DIR}/midpoint-performance.hlsl"
     VERBATIM)
 target_sources(frayxel_gpu PRIVATE "${shader_bundle}")
 target_include_directories(frayxel_gpu PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")

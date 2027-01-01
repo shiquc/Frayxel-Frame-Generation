@@ -28,8 +28,12 @@ int wmain(int argc, wchar_t** argv) try {
 #ifdef FX_AUTO_PAN
         source.insert(0, "#define FX_PAN_SUPPORT 5u\n");
 #endif
+        auto sdr = source;
+#ifdef FX_PACK_RANKED_FLOW
+        sdr.insert(0, "#define FX_RANKED_FLOW 1\n");
+#endif
         for (int j = 0; j < fxshader::Count; ++j) {
-            auto code = fxshader::compile(source, static_cast<fxshader::Pass>(j), true);
+            auto code = fxshader::compile(sdr, static_cast<fxshader::Pass>(j), true);
             emit(out, prefix + std::to_string(j), code->GetBufferPointer(), code->GetBufferSize());
         }
         // Only the passes which consume image colors need HDR variants.
@@ -65,6 +69,15 @@ int wmain(int argc, wchar_t** argv) try {
         auto code = fxshader::compileEntry(lines, {entry, {}}, D3DCompile);
         emit(out, entry, code->GetBufferPointer(), code->GetBufferSize());
     }
+#ifdef FX_PACK_RANKED_FLOW
+    out << "#define FX_EMBED_RANKED_FLOW 1\n";
+    const auto folder = std::filesystem::path(argv[1]).parent_path() / "ranked_flow";
+    for (std::string pass : {"search", "rank", "confidence", "smooth"}) {
+        auto shader = fxshader::readSource(folder / (pass + ".hlsl"));
+        auto code = fxshader::compileEntry(shader, {"main", {}}, D3DCompile);
+        emit(out, "ranked_" + pass, code->GetBufferPointer(), code->GetBufferSize());
+    }
+#endif
     out << "}\n";
     std::ofstream file;
     file.exceptions(std::ios::failbit | std::ios::badbit);

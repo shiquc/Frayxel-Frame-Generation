@@ -1,3 +1,11 @@
+// Only the built-in D3D11 SDR presets use the refined grids. Keep the
+// standalone half-flow and four-candidate full-resolution options unchanged.
+#if defined(FX_RANKED_FLOW) && defined(FX_FLOW_ONLY) && !defined(FX_HDR)
+#if (defined(FX_PERFORMANCE) && defined(FX_HALF_FLOW)) || (!defined(FX_PERFORMANCE) && !defined(FX_HALF_FLOW))
+#define FX_REFINED_COMPOSE
+#endif
+#endif
+
 // All coordinates are pixel-centered (top left = 0,0). RG = A->B, BA = B->A.
 cbuffer Settings : register(b0) {
     uint2 size;
@@ -723,7 +731,12 @@ Candidate warp(float2 p, bool reverse) {
     float2 q = next;
     float miss = length(start - next);
 #else
+#ifdef FX_REFINED_COMPOSE
+    // Damp the second projection when the two samples straddle a silhouette.
+    float2 q = p - distanceToSource * motion(lerp(start, next, 0.55), reverse);
+#else
     float2 q = p - distanceToSource * motion(next, reverse);
+#endif
     float2 v = motion(q, reverse);
     // Refinement can jump from a fast silhouette to the slower background.
     // Keep the longer trajectory only if it starts inside the source and
@@ -740,7 +753,7 @@ Candidate warp(float2 p, bool reverse) {
 #endif
     Candidate c;
     float2 samplePos = q;
-#if defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)
+#if (defined(FX_FLOW_ONLY) || defined(FX_PROBE_BLEND)) && !defined(FX_REFINED_COMPOSE)
     // Blend the bilinear phase with smoothstep on moving surfaces. Keep the
     // same two texels per axis and reflect the adjusted position as a pair.
     float2 f = frac(q);
@@ -1083,7 +1096,12 @@ void compose(uint2 id : SV_DispatchThreadID) {
     // Blend absolute and relative residual contrast. The floor limits the
     // influence of quantization noise when both colors are a close match.
     float diff = residual.y - residual.x;
-    float bias = 0.175 * (clamp(4 * diff, -1, 1) + diff / (residual.x + residual.y + 0.04));
+#ifdef FX_REFINED_COMPOSE
+    const float residualWeight = 0.25;
+#else
+    const float residualWeight = 0.175;
+#endif
+    float bias = residualWeight * (clamp(4 * diff, -1, 1) + diff / (residual.x + residual.y + 0.04));
 #ifdef FX_TIMED
     // Bound the correction so neither source gets a negative coefficient.
     bias *= 2 * min(PHASE.x, PHASE.y);
@@ -1097,10 +1115,13 @@ void compose(uint2 id : SV_DispatchThreadID) {
     float2 separation = (a.opposite - id) + (b.opposite - id);
 #endif
     float miss = max(max(a.f0.z, b.f0.z), 0.25 * length(separation));
-    // Avoid washing out thin strokes for small fitting errors. Large misses
-    // with poor color agreement can still use up to half the input mean.
+    // Avoid washing out thin strokes for small fitting errors.
     float error = min(residual.x, residual.y);
     float limit = 0.10 + 0.40 * saturate(0.5 * miss + 2 * error - 0.25);
+#ifdef FX_REFINED_COMPOSE
+    // A poor fit can rely more on the unwarped blend if both inputs agree.
+    limit *= 1.0 + 0.65 * saturate(1.0 - 3.0 * a.f1.z);
+#endif
     float fallback = limit * saturate(4 * error) * saturate(miss);
     rgb = lerp(rgb, raw, fallback);
 #ifdef FX_FIXED_EDGES
