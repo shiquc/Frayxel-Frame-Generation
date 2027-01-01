@@ -8,6 +8,10 @@
 
 游戏实验开始前先查[已测录像和帧段](game_library/tested.csv)，按[查重说明](game_library/)跳过重复画面。新增录像或窗口随实验补登记，固定回归写明复测目的。
 
+## v0.9.2 分档光流
+
+感谢 lrylnx 提供 [Ranked Flow v6](ranked_flow_v6/)。[Windows 移植和离线蒸馏](ranked_flow_win/RESEARCH.md)后，标准档和平衡档采用固定打分与局部平滑，性能档保留局部平滑和新合成。参见 [2× 至 6× 实录、退步与耗时](ranked_flow_win/)。
+
 ## v0.9.2 Windows D3D11 栏杆校正
 
 感谢 [lrylnx 的 Metal 实验](film_line_flow/)。[Windows 移植与消融](film_line_flow_win/)后，采用无网络的[分区匹配和斜线保护](film_line_flow_win/bands/)。[标准档和平衡档](film_line_flow_win/bands/BALANCED.md)在 552 组 2× 对照中整帧误差均降低约 6.17%，其中 444 组含合成内容，108 组原始游戏画面未发生变化。[性能档](film_line_flow_win/bands/PERFORMANCE.md)出现严重退步，未接入。

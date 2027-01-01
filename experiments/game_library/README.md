@@ -17,6 +17,8 @@ python -m experiments.game_library.seen "$clips/5.mp4" --span 220 224
 
 帧号从 0 起，含首尾。新增测试同步更新清单，场景、结论及数据放在各自实验页。
 
+v0.9.2 [分档光流](../ranked_flow_win/)在 22 个源文件中补记 70 段 25 帧的主测试和 21 段 13 帧的额外抽样。见[帧段清单](../ranked_flow_win/clips.csv)。各倍率、不同起点和正式 DLL 的对照复用这些帧段，未重复登记。
+
 v0.9.1 在 24 段已知录像的 other_start+n 中补记了 [运动边界](../boundary091/) 的 48 个 13 帧窗口和 [Android](../android/v0.9.1/) 的 18 个 33 帧窗口。另登记 MC PvP 的 17 帧窗口。地平线 5、原神的 17 帧性能复测范围已包含在对应的 33 帧窗口内。部分窗口重叠，不能作为互相独立的新样本。+12、+16、+32 分别表示首尾差 12、16、32 帧。
 
 - scan4_start_last_stride 是[突发扫描](../bursts/results/metrics.csv)的首起点、末起点、步长，每组终点为起点加 4。selected4_starts 是 [31 组专项](windows.csv)的起点。
