@@ -12,11 +12,15 @@
 
 感谢 lrylnx 提供 [Ranked Flow v6](ranked_flow_v6/)。[Windows 移植和离线蒸馏](ranked_flow_win/RESEARCH.md)后，标准档和平衡档采用固定打分与局部平滑，性能档保留局部平滑和新合成。参见 [2× 至 6× 实录、退步与耗时](ranked_flow_win/)。
 
+[9 项与 13 项候选对照](rail_diagnostic092/rank_neighbors/)在 72 个固定实录窗口上复测标准档和平衡档。加入近邻向量后，梯度误差下降约 0.15%，整帧 RGB 误差略增，光流每批多用约 0.02 ms。保留原 9 项。
+
 ## v0.9.2 Windows D3D11 栏杆校正
 
 感谢 [lrylnx 的 Metal 实验](film_line_flow/)。[Windows 移植与消融](film_line_flow_win/)后，采用无网络的[分区匹配和斜线保护](film_line_flow_win/bands/)。[标准档和平衡档](film_line_flow_win/bands/BALANCED.md)在 552 组 2× 对照中整帧误差均降低约 6.17%，其中 444 组含合成内容，108 组原始游戏画面未发生变化。[性能档](film_line_flow_win/bands/PERFORMANCE.md)出现严重退步，未接入。
 
 [自然录像复测与双采样实验](rail092/)中，现版开关在九段录像的 4,500 张输出上没有像素差异。在现版上加入双采样后，两档框内平均误差均下降 0.094%，6× 贴栏窄条略有退步。保留 2× 研究记录，正式版维持原样。
+
+[边缘栏杆与遮挡对照](rail_edges092/)及[候选覆盖、双轨迹和历史光流诊断](rail_diagnostic092/)分别记录局部收益与退步样本。实验方案均未接入 SDK。
 
 ## v0.9.1 微型AI 核心代码
 

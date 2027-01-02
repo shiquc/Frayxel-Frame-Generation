@@ -20,7 +20,7 @@
 
 <img src="docs/images/apps/alvr.png" width="20" height="20" align="middle" alt=""> [ALVR](https://github.com/JeanueOW/ALVR) · 在 PC VR 无线串流中集成 Frayxel 插帧 · [下载](https://github.com/JeanueOW/ALVR/releases/latest) · [Beadmoce 的 B 站主页](https://space.bilibili.com/2287284)
 
-<img src="docs/images/apps/frameglide.png" width="20" height="20" align="middle" alt=""> [FrameGlide Predict（原 WindowInterp）](https://github.com/lrylnx/WindowInterp-Releases) · 在 Apple 芯片 Mac 上为游戏窗口和视频插帧 · [下载](https://github.com/lrylnx/WindowInterp-Releases/releases/latest) · [娜拉克希丝 的 B 站主页](https://space.bilibili.com/2527555)
+<img src="docs/images/apps/frameglide.png" width="20" height="20" align="middle" alt=""> [FrameGlide Predict](https://github.com/lrylnx/WindowInterp-Releases "原名 WindowInterp") · Apple 芯片 Mac 上的游戏与视频插帧 · [下载](https://github.com/lrylnx/WindowInterp-Releases/releases/latest) · [娜拉克希丝的 B 站主页](https://space.bilibili.com/2527555)
 
 <img src="docs/images/frayxel-fx.svg" width="20" height="20" align="middle" alt=""> [FXFG for ReShade](https://github.com/JeanueOW/fxfg-reshade) · 通过 ReShade 为游戏提供低延迟插帧 · [下载](https://github.com/JeanueOW/fxfg-reshade/releases/latest) · [Beadmoce 的 B 站主页](https://space.bilibili.com/2287284)
 
@@ -96,7 +96,7 @@ Frayxel needs only the input images. It requires no game motion vectors, depth b
 
 <img src="docs/images/apps/alvr.png" width="20" height="20" align="middle" alt=""> [ALVR](https://github.com/JeanueOW/ALVR) · Frayxel frame generation for wireless PC VR streaming · [Download](https://github.com/JeanueOW/ALVR/releases/latest) · [Beadmoce on Bilibili](https://space.bilibili.com/2287284)
 
-<img src="docs/images/apps/frameglide.png" width="20" height="20" align="middle" alt=""> [FrameGlide Predict (formerly WindowInterp)](https://github.com/lrylnx/WindowInterp-Releases) · Game and video interpolation on Apple silicon Macs · [Download](https://github.com/lrylnx/WindowInterp-Releases/releases/latest) · [娜拉克希丝 on Bilibili](https://space.bilibili.com/2527555)
+<img src="docs/images/apps/frameglide.png" width="20" height="20" align="middle" alt=""> [FrameGlide Predict](https://github.com/lrylnx/WindowInterp-Releases "Formerly WindowInterp · Game and video interpolation") · Frame interpolation on Apple silicon Macs · [Download](https://github.com/lrylnx/WindowInterp-Releases/releases/latest) · [娜拉克希丝 on Bilibili](https://space.bilibili.com/2527555)
 
 <img src="docs/images/frayxel-fx.svg" width="20" height="20" align="middle" alt=""> [FXFG for ReShade](https://github.com/JeanueOW/fxfg-reshade) · Low-latency frame generation for games via ReShade · [Download](https://github.com/JeanueOW/fxfg-reshade/releases/latest) · [Beadmoce on Bilibili](https://space.bilibili.com/2287284)
 

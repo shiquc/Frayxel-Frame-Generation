@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frayxel · 边缘栏杆实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#152239;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1210px;margin:auto;padding:44px 24px}h1{font-size:29px;margin:4px 0 12px}small{letter-spacing:.1em;color:#465c7c}p{color:#55657b}
+section{background:white;border:1px solid #dce3ee;padding:18px;border-radius:12px;margin:20px 0;overflow-x:auto}
+form{display:flex;gap:20px;flex-wrap:wrap}label{font-size:13px;color:#485b75}select{display:block;font:inherit;font-size:15px;color:#162b43;background:#fff;border:1px solid #bacbdc;padding:8px 10px;min-width:125px;border-radius:6px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:14px 10px;border-bottom:1px solid #e4e8ee}th{font-size:13px;color:#49607e}td:first-child,th:first-child{text-align:left}tbody tr:nth-child(4){border-top:2px solid #bcc9d7}td:last-child{font-size:13px}
+.neg{color:#087256}.pos{color:#b54027}.neg,.pos{font-weight:bold}code{color:#385774}#note{font-size:14px}strong{color:#253950}
+</style>
+<main><small>FRAYXEL　/　v0.9.2　/　D3D11 SDR　/　T600</small>
+<h1>边缘栏杆与遮挡实验</h1>
+<p>基线为 8d2c3e9。六种方案均未启用。表中数值为相对基线的累计误差变化，<span class="neg">负数表示改善</span>，<span class="pos">正数表示退步</span>。</p>
+<section><form>
+<label>样本<select id="group"><option value="real">13 段实录</option><option value="old">原合成组</option><option value="extra">补充合成组</option><option value="cross">边缘遮挡柱</option><option value="general">72 个通用窗口</option></select></label>
+<label>档位<select id="tier"><option value="0">标准</option><option value="2">平衡</option></select></label>
+<label>插帧倍率<select id="mult"><option value="0">全部</option><option value="2">2×</option><option value="4">4×</option><option value="6">6×</option></select></label>
+<label>误差区域或指标<select id="metric"></select></label>
+</form>
+<p id="note"></p><table><thead><tr><th>方案</th><th>累计变化</th><th>改善</th><th>持平</th><th>退步</th><th>单张最大增幅</th><th>对应样本</th><th>误差和变化</th></tr></thead><tbody></tbody></table></section>
+<p>前三种方案保留原光流，在边缘增加一条水平运动轨迹。后三种只比较双向光流已有的两条轨迹。所有方案都保留固定轮廓和原边缘修正。</p>
+<p>样本编号依次为片段、倍率、片段内起点、中间帧序号、栏杆样式和每帧水平位移。实录窄条含背景与空隙。合成场景单独按掩膜计分。相邻插帧差分只在同一合成批次内计算，无法直接代表闪烁程度。</p>
+</main>
+<script>
+const data=/*SUMMARY*/null;
+const el=id=>document.getElementById(id);
+const metrics={rim:'边缘贴栏',roi:'全部贴栏',edge80:'画面外沿 80 px',edge16:'画面外沿 16 px',full:'全图',gradient:'贴栏梯度',timeRim:'边缘相邻插帧差分',post:'移动柱',fixed:'固定方块',background:'背景'};
+const names=['水平轨迹混合','双端可见性检查','可见性检查与限幅','双向轨迹颜色比较','双向轨迹邻域比较','邻域比较与运动检查'];
+const pct=x=>(x>0?'+':'')+x.toFixed(5)+'%';
+function show(){
+    const choices=data.filter(r=>r[0]===+el('tier').value && r[1]===el('group').value && r[2]===+el('mult').value);
+    const field=el('metric'), selected=field.value;
+    field.replaceChildren(...choices.map(r=>new Option(metrics[r[3]],r[3])));
+    if(choices.some(r=>r[3]===selected))field.value=selected;
+    const rows=choices.find(r=>r[3]===field.value)[4];
+    const total=rows[0][1]+rows[0][2]+rows[0][3];
+    el('note').textContent='计入 '+total+' 张基线误差非零的输出。按区域误差求和后计算变化，倍率之间可能有重复时刻。';
+    const body=document.querySelector('tbody');body.replaceChildren();
+    rows.forEach(([change,a,b,c,worst,id,from,to],i)=>{
+        const tr=body.insertRow();
+        [names[i],pct(change),a,b,c,worst>0?pct(worst):'无退步',worst>0?id:'—',worst>0?from+' → '+to:'—'].forEach((v,k)=>{
+            const td=tr.insertCell();td.textContent=v;
+            if(k===1)td.className=change<0?'neg':change>0?'pos':'';
+        });
+    });
+}
+if(data){document.querySelector('form').onchange=show;show()}
+</script></html>
